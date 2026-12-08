@@ -28,14 +28,12 @@ public sealed class ClaudeCliElectionSpec : IDisposable
 
     private readonly CliPlaceholder _claude = new("claude");
     private readonly CliHome _home = new();
-    private readonly EnvironmentVariableScope _environment = new("ANTHROPIC_API_KEY", null);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose()
     {
         _home.Dispose();
-        _environment.Dispose();
         _claude.Dispose();
     }
 
@@ -154,6 +152,7 @@ public sealed class ClaudeCliElectionSpec : IDisposable
     {
         var builder = KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
+            .WithSetting(_home.Setting.Key, _home.Setting.Value)
             .WithSetting("Koan:Ai:AnthropicCli:Executable", _claude.Path)
             .WithSetting("Koan:Ai:Anthropic:ApiKey", Key)
             // The cloud source must not reach the vendor.

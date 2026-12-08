@@ -29,14 +29,12 @@ public sealed class AgyCliSpec : IDisposable
     private readonly CliPlaceholder _agy = new("agy");
     private readonly CliPlaceholder _gemini = new("gemini");
     private readonly CliHome _home = new();
-    private readonly EnvironmentVariableScope _environment = new(("GEMINI_API_KEY", null), ("GOOGLE_API_KEY", null));
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose()
     {
         _home.Dispose();
-        _environment.Dispose();
         _gemini.Dispose();
         _agy.Dispose();
     }
@@ -178,6 +176,7 @@ public sealed class AgyCliSpec : IDisposable
             new CliScript(0, request.Arguments.Contains("--version") ? "1.0.0" : Answered));
         var builder = KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
+            .WithSetting(_home.Setting.Key, _home.Setting.Value)
             .WithSetting("Koan:Ai:GeminiCli:Executable", _gemini.Path)
             .WithSetting("Koan:Ai:Agy:Executable", _agy.Path)
             // The cloud source must not reach the vendor.
@@ -209,7 +208,7 @@ public sealed class AgyCliSpec : IDisposable
         }
     }
 
-    private AgyCliAdapter Adapter(ICliProcessRunner runner) => new(new AgyOptions { Executable = _agy.Path }, null, runner);
+    private AgyCliAdapter Adapter(ICliProcessRunner runner) => new(new AgyOptions { Executable = _agy.Path }, null, runner, _home.Path);
 
     private async Task<AdapterFailureException> Fail(ICliProcessRunner runner)
     {

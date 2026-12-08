@@ -19,9 +19,14 @@ namespace Koan.AI.Cli;
 /// </summary>
 public abstract class CliAdapterBase : IChat, IAdapterProbe
 {
-    /// <summary>A CLI adapter for <paramref name="runner"/>, or the system's processes when null.</summary>
-    protected CliAdapterBase(ICliProcessRunner? runner = null)
-        => Runner = runner ?? SystemCliProcessRunner.Instance;
+    /// <summary>A CLI adapter for <paramref name="runner"/>, or the system's processes when null, reading its sign-in
+    /// under <paramref name="home"/> (the host's <see cref="AiCliOptions.Home"/>), or the process's own home when
+    /// null.</summary>
+    protected CliAdapterBase(ICliProcessRunner? runner = null, string? home = null)
+    {
+        Runner = runner ?? SystemCliProcessRunner.Instance;
+        Home = string.IsNullOrWhiteSpace(home) ? AiCliOptions.ProcessHome : home.Trim();
+    }
 
     /// <summary>How many CLI processes a source runs at once: the profile's <see cref="AiProfile.MaxConcurrent"/>,
     /// which the layer's gate holds (Ai§5 T5).</summary>
@@ -35,6 +40,10 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
 
     /// <summary>Starts the adapter's processes.</summary>
     protected ICliProcessRunner Runner { get; }
+
+    /// <summary>The home this adapter's CLI reads its sign-in under and writes its files to: a <c>~</c> in its
+    /// <see cref="CliProfile"/> stands for it, and a child is started with it as its home.</summary>
+    protected string Home { get; }
 
     /// <summary>Where the vendor installs the executable and what shows it is signed in.</summary>
     protected abstract CliProfile Cli { get; }
@@ -67,12 +76,12 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
     /// <summary>Whether the CLI at <paramref name="route"/> (its executable) is installed, answers and is signed in,
     /// with no model call (<see cref="CliReadinessProbe.Probe"/>), at reach. A signed-out CLI answers Unauthenticated.</summary>
     public virtual ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-        => CliReadinessProbe.Probe(Runner, route, Cli, ChildEnvironment, ct);
+        => CliReadinessProbe.Probe(Runner, route, Cli, ProcessEnvironment, Home, ct);
 
     /// <summary>Whether the CLI at <paramref name="route"/> is installed and signed in, from what the machine shows
     /// (<see cref="CliReadinessProbe.Check"/>): compose's answer, which starts no process. A configured API key does
     /// not sign the CLI in.</summary>
-    protected internal virtual ProbeResult Check(string route) => CliReadinessProbe.Check(route, Cli);
+    protected internal virtual ProbeResult Check(string route) => CliReadinessProbe.Check(route, Cli, Home);
 
     public async Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
     {
@@ -91,10 +100,37 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
 
     /// <summary>The executable the profile's route names, searched also where the vendor installs it.</summary>
     protected virtual CliExecutableResolution? Resolve()
-        => CliExecutableResolver.Resolve(Executable, Cli.SearchDirectories);
+        => CliExecutableResolver.Resolve(Executable, Cli.SearchDirectories, Home);
+
+    // What every child is started with: the adapter's environment, and the home when it is not the process's own, so
+    // the CLI reads the sign-in this adapter checked.
+    private IReadOnlyDictionary<string, string?>? ProcessEnvironment
+    {
+        get
+        {
+            if (PathsEqual(Home, AiCliOptions.ProcessHome)) return ChildEnvironment;
+
+            var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
+            if (ChildEnvironment is not null)
+            {
+                foreach (var (key, value) in ChildEnvironment) environment[key] = value;
+            }
+
+            environment["HOME"] = Home;
+            if (OperatingSystem.IsWindows()) environment["USERPROFILE"] = Home;
+            return environment;
+        }
+    }
+
+    private static bool PathsEqual(string left, string right)
+        => string.Equals(
+            Path.TrimEndingDirectorySeparator(left),
+            Path.TrimEndingDirectorySeparator(right),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     /// <summary>Starts the CLI with <paramref name="arguments"/> in <paramref name="workingDirectory"/>, writing
-    /// <paramref name="input"/> to its stdin and passing <see cref="ChildEnvironment"/>. An executable that is not found
+    /// <paramref name="input"/> to its stdin and passing <see cref="ChildEnvironment"/> (and <see cref="Home"/> when it
+    /// is not the process's own). An executable that is not found
     /// or does not start is <see cref="AdapterFailureKind.Unreachable"/>.</summary>
     protected async Task<CliProcess> Start(
         IReadOnlyList<string> arguments,
@@ -110,7 +146,7 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
             $"AI CLI '{Id}': the executable '{Executable}' was not found. Install it and put it on PATH, or configure its executable.",
             nodeId: AiFailure.NodeIdOf(Id));
 
-        var request = CliExecutableResolver.BuildRequest(resolution, arguments, workingDirectory, input, ChildEnvironment, timeout);
+        var request = CliExecutableResolver.BuildRequest(resolution, arguments, workingDirectory, input, ProcessEnvironment, timeout);
         try
         {
             return await Runner.Start(request, ct).ConfigureAwait(false);

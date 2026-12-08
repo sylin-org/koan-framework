@@ -21,7 +21,6 @@ public sealed class GeminiActivationSpec
     public async Task Without_any_key_the_cloud_source_is_inactive_and_its_descriptor_says_how_to_enable_it()
     {
         var ct = TestContext.Current.CancellationToken;
-        using var env = new EnvironmentVariableScope((GeminiWire.GeminiKeyVariable, null), (GeminiWire.GoogleKeyVariable, null));
         await using var server = await AiWireServer.Start(ct);
         // Not pinned by the switchboard: an unkeyed source that nothing names stays unused.
         var settings = GeminiWire.HostSettings(server, apiKey: null);
@@ -61,16 +60,18 @@ public sealed class GeminiActivationSpec
     }
 
     [Theory]
-    [InlineData(GeminiWire.GeminiKeyVariable, GeminiWire.GoogleKeyVariable)]
-    [InlineData(GeminiWire.GoogleKeyVariable, GeminiWire.GeminiKeyVariable)]
-    public async Task An_environment_key_activates_the_source_and_is_the_value_sent_on_the_wire(string setVariable, string clearedVariable)
+    [InlineData(GeminiWire.GeminiKeyVariable)]
+    [InlineData(GeminiWire.GoogleKeyVariable)]
+    public async Task An_environment_key_activates_the_source_and_is_the_value_sent_on_the_wire(string variable)
     {
         var ct = TestContext.Current.CancellationToken;
-        var envKey = "gemini-env-test-not-a-real-key-" + setVariable.Length;
-        using var env = new EnvironmentVariableScope((setVariable, envKey), (clearedVariable, null));
+        var envKey = "gemini-env-test-not-a-real-key-" + variable.Length;
         await using var server = await AiWireServer.Start(ct);
         server.Enqueue("POST", GeminiWire.GenerateContentPath, AiWireResponse.Json(GeminiWire.TextResponse("env key ok", 1, 2)));
-        await using var host = await AiWireHost.Start(GeminiWire.HostSettings(server, apiKey: null), ct);
+        // The key under its variable name, as the environment provider supplies it in a standard host.
+        var settings = GeminiWire.HostSettings(server, apiKey: null);
+        settings[variable] = envKey;
+        await using var host = await AiWireHost.Start(settings, ct);
         using var scope = host.Enter();
 
         (await host.Source(GeminiSource, ct)).Status.Serves.Should().BeTrue();

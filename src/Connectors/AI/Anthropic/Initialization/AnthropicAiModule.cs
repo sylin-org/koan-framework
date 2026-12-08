@@ -31,7 +31,8 @@ public sealed class AnthropicAiModule : KoanModule
         services.AddAiProvider(sp => new AnthropicCliAdapter(
             sp.GetRequiredService<IOptionsMonitor<AnthropicCliOptions>>().CurrentValue,
             sp.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue.ApiKey,
-            sp.GetService<ICliProcessRunner>()));
+            sp.GetService<ICliProcessRunner>(),
+            AiCliOptions.Resolve(sp)));
     }
 
     /// <summary>The bound options, calling the <c>ConnectionStrings:Anthropic</c> endpoint when one is configured.</summary>

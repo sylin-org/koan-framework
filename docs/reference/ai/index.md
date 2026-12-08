@@ -356,7 +356,9 @@ the secrets passed to the child; cancellation kills the process tree), the attac
 resolution, the static check compose reads (`CliReadinessProbe.Check`: the executable resolves and one of the
 sign-in indicators its adapter declares is present; it starts no process) and the readiness probe at reach (the
 same, and the executable answers `--version`). A CLI adapter declares its vendor's install directories and sign-in
-indicators on a `CliProfile`, and renders its prompt with the layer's `AiTranscript` (role-labelled turns) and
+indicators on a `CliProfile` (a `~/` there is the host's CLI home: `Koan:Ai:Cli:Home`, else the host's
+`USERPROFILE`/`HOME` setting, else the process's profile folder; a child started for another home receives it as its
+home variable), and renders its prompt with the layer's `AiTranscript` (role-labelled turns) and
 `AiInstructed` (the tool envelope, its parser and the schema instruction). CLI sources offer tools through that
 instructed envelope and do not advertise `Tools`; `claude`, `codex` and `gemini` stream their JSON-lines output,
 while `agy` prints its answer whole, so the layer answers a stream request to it with one chunk. A non-zero exit is an

@@ -32,7 +32,6 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     };
 
     private readonly List<AiWireHost> _hosts = [];
-    private EnvironmentScope? _environment;
 
     protected abstract WireProfile Profile { get; }
 
@@ -47,8 +46,6 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        // Machine keys must never reach a hermetic cell.
-        _environment = EnvironmentScope.WithoutProviderKeys();
         Server = await AiWireServer.Start(Ct);
     }
 
@@ -60,7 +57,6 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         }
 
         await Server.DisposeAsync();
-        _environment?.Dispose();
         GC.SuppressFinalize(this);
     }
 

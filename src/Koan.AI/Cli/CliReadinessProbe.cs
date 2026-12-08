@@ -12,17 +12,18 @@ namespace Koan.AI.Cli;
 /// </summary>
 public static class CliReadinessProbe
 {
-    /// <summary>Whether <paramref name="executable"/> resolves and is signed in, from the files and the environment
-    /// alone: it starts no process.</summary>
+    /// <summary>Whether <paramref name="executable"/> resolves and is signed in, from the files alone: it starts no
+    /// process.</summary>
     /// <param name="executable">The route: an executable name or path.</param>
     /// <param name="profile">Where the vendor installs it and what shows it is signed in.</param>
-    public static ProbeResult Check(string executable, CliProfile profile)
+    /// <param name="home">The home its sign-in files are read under (<see cref="AiCliOptions.Home"/>).</param>
+    public static ProbeResult Check(string executable, CliProfile profile, string home)
     {
         ArgumentNullException.ThrowIfNull(profile);
         try
         {
-            if (CliExecutableResolver.Resolve(executable, profile.SearchDirectories) is null) return NotInstalled(executable);
-            return SignedIn(profile) ? ProbeResult.Reached($"'{executable}' is installed and signed in.") : NotSignedIn(executable);
+            if (CliExecutableResolver.Resolve(executable, profile.SearchDirectories, home) is null) return NotInstalled(executable);
+            return SignedIn(profile, home) ? ProbeResult.Reached($"'{executable}' is installed and signed in.") : NotSignedIn(executable);
         }
         catch (Exception error)
         {
@@ -36,19 +37,21 @@ public static class CliReadinessProbe
     /// <param name="profile">Where the vendor installs it and what shows it is signed in.</param>
     /// <param name="childEnvironment">The environment the adapter passes the child, passed to <c>--version</c> too.
     /// It does not sign the CLI in: a configured key is a credential the node holds, never an auth indicator.</param>
+    /// <param name="home">The home its sign-in files are read under (<see cref="AiCliOptions.Home"/>).</param>
     /// <param name="ct">The deadline; when it passes, the answer is <see cref="AdapterReason.Unreachable"/>.</param>
     public static async ValueTask<ProbeResult> Probe(
         ICliProcessRunner runner,
         string executable,
         CliProfile profile,
         IReadOnlyDictionary<string, string?>? childEnvironment,
+        string home,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(profile);
         try
         {
-            var resolution = CliExecutableResolver.Resolve(executable, profile.SearchDirectories);
+            var resolution = CliExecutableResolver.Resolve(executable, profile.SearchDirectories, home);
             if (resolution is null) return NotInstalled(executable);
 
             var request = CliExecutableResolver.BuildRequest(resolution, ["--version"], Path.GetTempPath(), environmentVariables: childEnvironment);
@@ -69,7 +72,7 @@ public static class CliReadinessProbe
                     $"Check that '{executable}' runs from this host.");
             }
 
-            if (!SignedIn(profile)) return NotSignedIn(executable);
+            if (!SignedIn(profile, home)) return NotSignedIn(executable);
 
             return ProbeResult.Reached(version.Length > 0
                 ? $"'{executable}' {version} is installed and signed in."
@@ -91,9 +94,9 @@ public static class CliReadinessProbe
             $"'{executable}' is installed but not signed in.",
             $"Sign in with '{executable}', or configure the vendor's API key for its cloud source.");
 
-    // The one signed-in rule: an auth file present. A key in the environment is a credential, never a sign-in. A
-    // profile that declares no auth file needs no sign-in.
-    private static bool SignedIn(CliProfile profile)
+    // The one signed-in rule: an auth file present under the home. A key in the environment is a credential, never a
+    // sign-in. A profile that declares no auth file needs no sign-in.
+    private static bool SignedIn(CliProfile profile, string home)
     {
         if (profile.AuthFiles.Count == 0)
         {
@@ -101,7 +104,7 @@ public static class CliReadinessProbe
         }
 
         return profile.AuthFiles
-            .Select(CliExecutableResolver.ExpandPath)
+            .Select(file => CliExecutableResolver.ExpandPath(file, home))
             .Any(static path => path is not null && (File.Exists(path) || Directory.Exists(path)));
     }
 }

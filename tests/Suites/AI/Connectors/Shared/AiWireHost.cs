@@ -16,10 +16,11 @@ namespace Koan.AI.Connectors.Testing;
 /// <c>["Koan:Ai:OpenAI:BaseUrl"] = server.BaseUrl</c> and <c>["Koan:Ai:OpenAI:ApiKey"] = "sk-test-not-a-real-key"</c>.
 /// </summary>
 /// <remarks>
-/// <para><c>Koan:Ai:AutoDiscoveryEnabled</c> defaults to <c>false</c> so no local engine joins the topology; a setting
-/// in the dictionary wins. Settings are added last, so they override appsettings and environment variables. A
-/// hermetic spec must still set the connector's <c>ApiKey</c> explicitly: connectors fall back to their key
-/// environment variable when none is configured.</para>
+/// <para>The host is hermetic: its configuration is the settings dictionary alone, with no appsettings, environment
+/// variables or command line, so a developer's real key or <c>Koan__*</c> variable never reaches it. A key a connector
+/// reads by its variable name (<c>["ANTHROPIC_API_KEY"] = ...</c>) is a setting like any other.
+/// <c>Koan:Ai:AutoDiscoveryEnabled</c> defaults to <c>false</c> so no local engine joins the topology; a setting in
+/// the dictionary wins.</para>
 /// <para>Starting the host attaches it as the process-default <c>AppHost</c>; <see cref="Enter"/> additionally pushes
 /// it as the flow-scoped ambient provider, which concurrent hosts need. Call <see cref="Enter"/> synchronously in the
 /// spec's own flow (an <c>AsyncLocal</c> change made inside an awaited helper does not flow back to its caller) and
@@ -46,7 +47,7 @@ public sealed class AiWireHost : IAsyncDisposable
         => Start(settings, DefaultEnvironment, configureServices: null, cancellationToken);
 
     /// <summary>Builds and starts an <c>AddKoan()</c> host.</summary>
-    /// <param name="settings">Configuration entries, applied last.</param>
+    /// <param name="settings">The host's whole configuration.</param>
     /// <param name="environmentName">The host environment (for example <c>Development</c> or <c>Production</c>).</param>
     /// <param name="configureServices">Optional registrations made before <c>AddKoan()</c>, for example a pre-registered
     /// adapter singleton or a <c>TimeProvider</c>.</param>
@@ -60,8 +61,10 @@ public sealed class AiWireHost : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(environmentName);
 
+        // DisableDefaults: no appsettings, environment variables or command line join the host's configuration.
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
+            DisableDefaults = true,
             Args = [],
             EnvironmentName = environmentName
         });

@@ -35,24 +35,19 @@ public sealed class CliPlaceholder : IDisposable
 }
 
 /// <summary>
-/// A temporary directory standing in for the user's home for as long as it lives, so a CLI's sign-in is what a spec
-/// writes there and never the machine's. The home variable is the process's: specs that use it run one at a time.
+/// A temporary directory a host names as its CLI home (<see cref="Setting"/>), so a CLI's sign-in is what a spec writes
+/// there and never the machine's. It is one host's setting, not the process's home: specs that use it run side by side.
 /// </summary>
 public sealed class CliHome : IDisposable
 {
-    private static readonly string Variable = OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME";
-
-    private readonly string? _saved = Environment.GetEnvironmentVariable(Variable);
-
     /// <summary>An empty home: no CLI is signed in.</summary>
-    public CliHome()
-    {
-        Directory.CreateDirectory(Path);
-        Environment.SetEnvironmentVariable(Variable, Path);
-    }
+    public CliHome() => Directory.CreateDirectory(Path);
 
     /// <summary>The home directory.</summary>
     public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "koan-cli-home-" + Guid.NewGuid().ToString("N"));
+
+    /// <summary>The host setting that names this home (<see cref="AiCliOptions.HomeKey"/>).</summary>
+    public KeyValuePair<string, string?> Setting => new(AiCliOptions.HomeKey, Path);
 
     /// <summary>Writes the sign-in file <paramref name="relative"/> (a path under the home, as the adapter's profile
     /// declares it after <c>~/</c>).</summary>
@@ -64,11 +59,7 @@ public sealed class CliHome : IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        Environment.SetEnvironmentVariable(Variable, _saved);
-        Remove(Path);
-    }
+    public void Dispose() => Remove(Path);
 
     internal static void Remove(string directory)
     {
@@ -111,6 +102,7 @@ public abstract class AiCliConformance(string executable, string signIn) : Adapt
     protected sealed override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
     {
         Configure(host, _executable.Path, port, credential);
+        host.WithSetting(_home.Setting.Key, _home.Setting.Value);
         host.ConfigureServices(services => services.AddSingleton<ICliProcessRunner>(new PortRunner(port)));
     }
 

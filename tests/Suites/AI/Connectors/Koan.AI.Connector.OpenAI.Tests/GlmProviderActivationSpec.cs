@@ -13,7 +13,7 @@ using Koan.AI.Resilience;
 namespace Koan.AI.Connector.OpenAI.Tests;
 
 /// <summary>
-/// Provider <c>glm</c> through a real <c>AddKoan()</c> host configured purely by settings and environment: activation
+/// Provider <c>glm</c> through a real <c>AddKoan()</c> host configured purely by its own settings: activation
 /// from each key source, the published source and descriptor (what <c>GET /ai/sources</c> and the startup facts
 /// project), source-targeted routing beside <c>openai</c>, and the dialect differences that are GLM's alone.
 /// </summary>
@@ -26,7 +26,6 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     // An executable no machine has, so the Codex CLI source is not usable and only the Cloud sources answer.
     private const string NoCodexExecutable = "koan-test-no-such-codex";
 
-    private EnvironmentScope? _environment;
     private AiWireServer _glm = null!;
     private AiWireServer _openai = null!;
 
@@ -37,7 +36,6 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _environment = EnvironmentScope.WithoutProviderKeys();
         _glm = await AiWireServer.Start(Ct);
         _openai = await AiWireServer.Start(Ct);
     }
@@ -46,7 +44,6 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     {
         await _glm.DisposeAsync();
         await _openai.DisposeAsync();
-        _environment?.Dispose();
     }
 
     [Fact]
@@ -101,9 +98,11 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     [InlineData("ZHIPU_API_KEY")]
     public async Task Glm_activates_from_an_environment_key_and_sends_it_as_the_bearer_token(string variable)
     {
-        using var key = EnvironmentScope.Set([(variable, EnvFakeKey)]);
         _glm.Enqueue("POST", GlmChatPath, AiWireResponse.Json(ChatCompletionsWire.Completion("glm-5.1", "env key works", 3, 2)));
-        await using var host = await AiWireHost.Start(GlmSettings(withKey: false), Ct);
+        // The key under its variable name, as the environment provider supplies it in a standard host.
+        var settings = GlmSettings(withKey: false);
+        settings[variable] = EnvFakeKey;
+        await using var host = await AiWireHost.Start(settings, Ct);
         using var ambient = host.Enter();
 
         var node = host.Get<AdapterGraph>().Node(AiSourceSlot.NodeId("glm"));

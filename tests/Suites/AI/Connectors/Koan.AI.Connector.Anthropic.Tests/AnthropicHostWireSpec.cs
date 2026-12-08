@@ -33,7 +33,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task Without_a_key_the_provider_stays_inactive_with_an_unavailable_descriptor_and_no_network()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         // Not pinned by the switchboard: an unkeyed source that nothing names stays unused.
         var settings = AnthropicWire.HostSettings(_server, apiKey: null);
         settings.Remove("Koan:Providers:Ai");
@@ -50,7 +49,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task A_configured_key_activates_the_source_and_descriptor_and_routes_Ai_ChatResult_by_source()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey), TestContext.Current.CancellationToken);
         using var scope = host.Enter();
 
@@ -90,7 +88,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task Layer_drops_model_disallowed_sampling_and_records_the_fields_for_chat_and_stream()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         var settings = AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey);
         settings["Koan:Ai:Anthropic:DefaultModel"] = "claude-sonnet-4-6";
         await using var host = await AiWireHost.Start(settings, TestContext.Current.CancellationToken);
@@ -125,8 +122,10 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task An_environment_key_activates_the_provider_and_is_sent_as_x_api_key()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, AnthropicWire.FakeEnvKey);
-        await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, apiKey: null), TestContext.Current.CancellationToken);
+        // The key under its variable name, as the environment provider supplies it in a standard host.
+        var settings = AnthropicWire.HostSettings(_server, apiKey: null);
+        settings[AnthropicWire.ApiKeyVariable] = AnthropicWire.FakeEnvKey;
+        await using var host = await AiWireHost.Start(settings, TestContext.Current.CancellationToken);
         using var scope = host.Enter();
 
         (await host.Source(ProviderId, TestContext.Current.CancellationToken)).Status.Serves.Should().BeTrue();
@@ -142,7 +141,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task Ai_Chat_of_T_puts_native_output_config_format_on_the_wire_and_returns_the_typed_value()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey), TestContext.Current.CancellationToken);
         using var scope = host.Enter();
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json("""
@@ -177,7 +175,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task Ai_Chat_of_T_surfaces_a_refusal_as_a_corrective_failure_instead_of_a_value()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey), TestContext.Current.CancellationToken);
         using var scope = host.Enter();
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json("""
@@ -204,7 +201,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task Agent_tool_loop_round_trips_tool_use_and_coalesced_tool_results_through_the_real_runner()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         var tools = new ForecastToolProvider();
         await using var host = await AiWireHost.Start(
             AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey),
@@ -270,7 +266,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     [Fact]
     public async Task Ai_Stream_yields_only_the_text_deltas_of_the_Messages_stream()
     {
-        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey), TestContext.Current.CancellationToken);
         using var scope = host.Enter();
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Sse(AnthropicStreamingWireSpec.HelloWireStream()));

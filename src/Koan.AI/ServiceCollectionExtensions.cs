@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Koan.AI.Cli;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Options;
@@ -26,11 +27,13 @@ public static class ServiceCollectionExtensions
         {
             services.AddKoanOptions<AiOptions>(config, ConfigurationConstants.Section);
             services.AddKoanOptions<AiRetryOptions>(config, ConfigurationConstants.Retry.Section);
+            services.AddKoanOptions<AiCliOptions>(config, AiCliOptions.SectionPath);
         }
         else
         {
             services.AddKoanOptions<AiOptions>(ConfigurationConstants.Section);
             services.AddKoanOptions<AiRetryOptions>(ConfigurationConstants.Retry.Section);
+            services.AddKoanOptions<AiCliOptions>(AiCliOptions.SectionPath);
         }
 
         services.TryAddSingleton<AiProvenancePublisher>();

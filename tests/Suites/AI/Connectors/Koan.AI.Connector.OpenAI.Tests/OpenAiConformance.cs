@@ -32,9 +32,6 @@ public sealed class OpenAiConformance : OpenAiWireConformance
     protected override string Provider => "openai";
 
     /// <inheritdoc />
-    protected override IReadOnlyList<string> CredentialEnvironment => ["OPENAI_API_KEY"];
-
-    /// <inheritdoc />
     protected override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
         => host.WithSetting($"{Section}:BaseUrl", $"http://127.0.0.1:{port}")
             .WithSetting($"{Section}:ApiKey", credential)

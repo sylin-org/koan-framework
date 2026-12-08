@@ -110,10 +110,6 @@ public abstract class AiConformance : AdapterConformance
     /// <param name="scenario">What the wire answers.</param>
     protected abstract void Answer(AiWireServer server, AiCase scenario);
 
-    /// <summary>The environment variables the adapter falls back to for a credential. A spec that boots without a
-    /// credential clears them for its duration, so a developer's real key never joins.</summary>
-    protected virtual IReadOnlyList<string> CredentialEnvironment => [];
-
     /// <summary>Whether the vendor's wire has a refusal finish. One that has none (Gemini blocks, it does not refuse)
     /// answers false, and <see cref="AiCase.Refused"/> is not asked of it.</summary>
     protected virtual bool Refuses => true;
@@ -305,30 +301,21 @@ public abstract class AiConformance : AdapterConformance
     [Fact]
     public async Task CredentialPresence()
     {
-        var saved = CredentialEnvironment.ToDictionary(static name => name, static name => Environment.GetEnvironmentVariable(name));
-        try
+        // The host reads only its own settings, so a developer's key in the process environment never joins.
+        await using var boot = await Boot(AiCase.Chat, credential: string.Empty);
+        if (boot.Node.Declaration.Profile.Credential.Need != CredentialNeed.Required) return;
+
+        var failure = await Record.ExceptionAsync(async () =>
         {
-            foreach (var name in saved.Keys) Environment.SetEnvironmentVariable(name, null);
+            var chat = boot.Node.Capabilities.Get<IChat>()
+                ?? throw new InvalidOperationException($"'{boot.Node.Id}' binds no IChat.");
+            await chat.Chat(Request("Say hello."), TestContext.Current.CancellationToken);
+        });
 
-            await using var boot = await Boot(AiCase.Chat, credential: string.Empty);
-            if (boot.Node.Declaration.Profile.Credential.Need != CredentialNeed.Required) return;
-
-            var failure = await Record.ExceptionAsync(async () =>
-            {
-                var chat = boot.Node.Capabilities.Get<IChat>()
-                    ?? throw new InvalidOperationException($"'{boot.Node.Id}' binds no IChat.");
-                await chat.Chat(Request("Say hello."), TestContext.Current.CancellationToken);
-            });
-
-            Assert.NotNull(failure);
-            Assert.Equal(NodeState.Unavailable, boot.Node.Status.State);
-            Assert.Equal(AdapterReason.NotConfigured, boot.Node.Status.Reason);
-            Assert.Empty(boot.Server.Exchanges);
-        }
-        finally
-        {
-            foreach (var (name, value) in saved) Environment.SetEnvironmentVariable(name, value);
-        }
+        Assert.NotNull(failure);
+        Assert.Equal(NodeState.Unavailable, boot.Node.Status.State);
+        Assert.Equal(AdapterReason.NotConfigured, boot.Node.Status.Reason);
+        Assert.Empty(boot.Server.Exchanges);
     }
 
     private static AiChatRequest Request(string text, bool withTool = false) => new()

@@ -33,7 +33,6 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
 
     private readonly List<IDisposable> _adapters = [];
     private readonly WaitRecordingClock _clock = new();
-    private EnvironmentScope? _environment;
     private AiWireServer _server = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -43,7 +42,6 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _environment = EnvironmentScope.WithoutProviderKeys();
         _server = await AiWireServer.Start(Ct);
     }
 
@@ -55,7 +53,6 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
         }
 
         await _server.DisposeAsync();
-        _environment?.Dispose();
         GC.SuppressFinalize(this);
     }
 

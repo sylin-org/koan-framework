@@ -47,9 +47,10 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
     private readonly IReadOnlyDictionary<string, string?>? _environment;
 
     /// <summary>The Claude CLI for <paramref name="options"/>; <paramref name="apiKey"/>, the vendor's configured key,
-    /// is passed to the child as <c>ANTHROPIC_API_KEY</c> when present.</summary>
-    public AnthropicCliAdapter(AnthropicCliOptions options, string? apiKey = null, ICliProcessRunner? runner = null)
-        : base(runner)
+    /// is passed to the child as <c>ANTHROPIC_API_KEY</c> when present;
+    /// <paramref name="home"/> is the host's CLI home (<see cref="AiCliOptions.Home"/>), the process's own when null.</summary>
+    public AnthropicCliAdapter(AnthropicCliOptions options, string? apiKey = null, ICliProcessRunner? runner = null, string? home = null)
+        : base(runner, home)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _environment = string.IsNullOrWhiteSpace(apiKey)

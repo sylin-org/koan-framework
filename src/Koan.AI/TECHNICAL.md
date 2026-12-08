@@ -151,6 +151,13 @@ consume it instead of each inventing a policy.
   that streams implements `IChatStream` itself (claude, codex, gemini; agy prints its answer whole) and answers
   `Chat` with `Whole`, the same run read to its end; tools reach a CLI through the instructed envelope. A CLI that
   writes an image as a file reads it back with `NewestImage` and `Image`.
+- The CLI home is the host's (`AiCliOptions`, `Koan:Ai:Cli:Home`): a `~/` in a `CliProfile` (sign-in files, install
+  directories) and codex's image cache stand for it. Unset, it is the host's `USERPROFILE` (Windows) or `HOME` setting,
+  which the environment provider supplies in a standard host, else the process's profile folder. Each CLI module
+  factory passes `AiCliOptions.Resolve(sp)` to its adapter, and `CliReadinessProbe` and `CliExecutableResolver` take
+  the home as a parameter; nothing reads or writes the process's home variable. A child started for a home that is
+  not the process's own receives it as `HOME` (and `USERPROFILE` on Windows), so the CLI reads the sign-in Koan
+  checked. Specs name a temporary home with `Koan:Ai:Cli:Home`, so hosts side by side each see their own sign-in.
 
 ## Host contract
 

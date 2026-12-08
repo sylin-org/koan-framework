@@ -21,7 +21,6 @@ public sealed class OpenAiMediaWireSpec : IAsyncLifetime
 {
     private const string Key = "sk-test-not-a-real-key-0002";
 
-    private EnvironmentScope? _environment;
     private AiWireServer _server = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -35,14 +34,12 @@ public sealed class OpenAiMediaWireSpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _environment = EnvironmentScope.WithoutProviderKeys();
         _server = await AiWireServer.Start(Ct);
     }
 
     public async ValueTask DisposeAsync()
     {
         await _server.DisposeAsync();
-        _environment?.Dispose();
     }
 
     [Fact]

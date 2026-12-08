@@ -24,9 +24,6 @@ public sealed class GlmConformance : OpenAiWireConformance
     protected override bool ListsModels => false;
 
     /// <inheritdoc />
-    protected override IReadOnlyList<string> CredentialEnvironment => ["GLM_API_KEY", "ZHIPU_API_KEY"];
-
-    /// <inheritdoc />
     protected override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
         => host.WithSetting($"{Section}:BaseUrl", $"http://127.0.0.1:{port}{Prefix}")
             .WithSetting($"{Section}:ApiKey", credential)

@@ -61,9 +61,10 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IChatStream, IN
     private readonly IReadOnlyDictionary<string, string?>? _environment;
 
     /// <summary>The Codex CLI for <paramref name="options"/>; <paramref name="apiKey"/>, the vendor's configured key,
-    /// is passed to the child as <c>OPENAI_API_KEY</c> when present.</summary>
-    public OpenAiCliAdapter(OpenAiCliOptions? options = null, string? apiKey = null, ICliProcessRunner? processRunner = null)
-        : base(processRunner)
+    /// is passed to the child as <c>OPENAI_API_KEY</c> when present;
+    /// <paramref name="home"/> is the host's CLI home (<see cref="AiCliOptions.Home"/>), the process's own when null.</summary>
+    public OpenAiCliAdapter(OpenAiCliOptions? options = null, string? apiKey = null, ICliProcessRunner? processRunner = null, string? home = null)
+        : base(processRunner, home)
     {
         _options = options ?? new OpenAiCliOptions();
         _apiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
@@ -290,8 +291,8 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IChatStream, IN
             exit = await process.Exit(ct).ConfigureAwait(false);
         }
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var cache = string.IsNullOrWhiteSpace(home) ? null : Path.Combine(home, ".codex", "generated_images");
+        // Codex writes under the home it was started with: the adapter's.
+        var cache = string.IsNullOrWhiteSpace(Home) ? null : Path.Combine(Home, ".codex", "generated_images");
         var threadCache = cache is not null && thread is { Length: > 0 } &&
             thread.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
             ? Path.Combine(cache, thread)

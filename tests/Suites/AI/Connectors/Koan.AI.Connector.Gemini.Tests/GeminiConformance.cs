@@ -18,9 +18,6 @@ public sealed class GeminiConformance : AiConformance
     protected override string Node => "ai:gemini";
 
     /// <inheritdoc />
-    protected override IReadOnlyList<string> CredentialEnvironment => ["GEMINI_API_KEY", "GOOGLE_API_KEY"];
-
-    /// <inheritdoc />
     protected override bool Refuses => false;
 
     /// <inheritdoc />

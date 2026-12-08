@@ -34,7 +34,8 @@ public sealed class OpenAiModule : KoanModule
         services.AddAiProvider(sp => new OpenAiCliAdapter(
             sp.GetRequiredService<IOptionsMonitor<OpenAiCliOptions>>().CurrentValue,
             sp.GetRequiredService<IOptionsMonitor<OpenAiOptions>>().CurrentValue.ApiKey,
-            sp.GetService<ICliProcessRunner>()));
+            sp.GetService<ICliProcessRunner>(),
+            AiCliOptions.Resolve(sp)));
     }
 
     /// <summary>The bound options, calling the <c>ConnectionStrings:OpenAI</c> endpoint when one is configured.</summary>

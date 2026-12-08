@@ -519,7 +519,8 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var exe = CreateDummyExecutable("codex");
         var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02 };
         var threadId = "test-thread-" + Guid.NewGuid().ToString("N");
-        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        // The adapter's home, not the machine's: codex writes its image cache under the home it is started with.
+        var userHome = Path.Combine(Path.GetTempPath(), "koan-codex-home-" + Guid.NewGuid().ToString("N"));
         var threadDir = Path.Combine(userHome, ".codex", "generated_images", threadId);
 
         var runner = new RecordingCliProcessRunner(_ =>
@@ -542,7 +543,8 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         {
             var adapter = new OpenAiCliAdapter(
                 new OpenAiCliOptions { Executable = exe },
-                processRunner: runner);
+                processRunner: runner,
+                home: userHome);
 
             var response = await adapter.Imagine(
                 new ImagineRequest { Prompt = "Chalkboard sign for Crisp Lettuce", Model = "gpt-image-1" },
@@ -555,14 +557,16 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             captured.Arguments.Should().ContainInOrder("exec", "-", "--ephemeral", "--skip-git-repo-check", "--json", "-s", "workspace-write");
             captured.Arguments.Should().Contain("features.image_generation=true");
             captured.Arguments.Should().NotContain("gpt-image-1");
+            captured.EnvironmentVariables.Should().ContainKey("HOME").WhoseValue.Should().Be(userHome,
+                "a child started for a home that is not the process's own is given it");
             Directory.Exists(threadDir).Should().BeFalse("Codex thread generated_images directory must be cleaned up after reading");
             Directory.Exists(captured.WorkingDirectory).Should().BeFalse();
         }
         finally
         {
-            if (Directory.Exists(threadDir))
+            if (Directory.Exists(userHome))
             {
-                Directory.Delete(threadDir, recursive: true);
+                Directory.Delete(userHome, recursive: true);
             }
         }
     }

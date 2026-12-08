@@ -24,9 +24,11 @@ public static partial class CliExecutableResolver
     /// usual user directories, then in <paramref name="installDirectories"/>; null when none is found.</summary>
     /// <param name="toolName">A name or a path.</param>
     /// <param name="installDirectories">The adapter's declared install directories (<see cref="CliProfile.SearchDirectories"/>).</param>
+    /// <param name="home">The home a leading <c>~</c> in an install directory stands for (<see cref="AiCliOptions.Home"/>).</param>
     public static CliExecutableResolution? Resolve(
         string toolName,
-        IEnumerable<string>? installDirectories = null)
+        IEnumerable<string>? installDirectories,
+        string home)
     {
         if (string.IsNullOrWhiteSpace(toolName))
         {
@@ -89,7 +91,7 @@ public static partial class CliExecutableResolver
                 }
             }
 
-            return ResolveInstalled(trimmed, installDirectories, searchDirs);
+            return ResolveInstalled(trimmed, installDirectories, home, searchDirs);
         }
 
         foreach (var dir in searchDirs)
@@ -101,7 +103,7 @@ public static partial class CliExecutableResolver
             }
         }
 
-        return ResolveInstalled(trimmed, installDirectories, searchDirs);
+        return ResolveInstalled(trimmed, installDirectories, home, searchDirs);
     }
 
     public static CliProcessRequest BuildRequest(
@@ -287,6 +289,7 @@ public static partial class CliExecutableResolver
     private static CliExecutableResolution? ResolveInstalled(
         string toolName,
         IEnumerable<string>? installDirectories,
+        string home,
         IReadOnlyList<string> searchDirs)
     {
         if (installDirectories is null)
@@ -295,7 +298,7 @@ public static partial class CliExecutableResolver
         }
 
         var fileName = OperatingSystem.IsWindows() && !Path.HasExtension(toolName) ? toolName + ".exe" : toolName;
-        foreach (var dir in installDirectories.SelectMany(Expand))
+        foreach (var dir in installDirectories.SelectMany(declared => Expand(declared, home)))
         {
             var candidate = Path.Combine(dir, fileName);
             try
@@ -314,11 +317,11 @@ public static partial class CliExecutableResolver
         return null;
     }
 
-    /// <summary>The directories a declared path stands for: <c>~</c> and environment variables expanded, and each
-    /// <c>*</c> segment matched against existing directories, newest name first.</summary>
-    internal static IEnumerable<string> Expand(string? declared)
+    /// <summary>The directories a declared path stands for: <c>~</c> as <paramref name="home"/> and environment
+    /// variables expanded, and each <c>*</c> segment matched against existing directories, newest name first.</summary>
+    internal static IEnumerable<string> Expand(string? declared, string home)
     {
-        if (ExpandPath(declared) is not { } path)
+        if (ExpandPath(declared, home) is not { } path)
         {
             return [];
         }
@@ -337,10 +340,10 @@ public static partial class CliExecutableResolver
         return roots.Where(Directory.Exists);
     }
 
-    /// <summary><paramref name="path"/> with a leading <c>~</c> as the user's home and environment variables
-    /// expanded; null when blank. The home is the one the vendor CLIs read: <c>USERPROFILE</c> on Windows and
-    /// <c>HOME</c> elsewhere, else the profile folder.</summary>
-    internal static string? ExpandPath(string? path)
+    /// <summary><paramref name="path"/> with a leading <c>~</c> as <paramref name="home"/> and environment variables
+    /// expanded; null when blank. The home is the host's (<see cref="AiCliOptions.Home"/>), the one its CLI children
+    /// are started with.</summary>
+    internal static string? ExpandPath(string? path, string home)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -350,9 +353,6 @@ public static partial class CliExecutableResolver
         var trimmed = path.Trim();
         if (trimmed.StartsWith("~/", StringComparison.Ordinal) || trimmed.StartsWith("~\\", StringComparison.Ordinal))
         {
-            var home = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME") is { Length: > 0 } set
-                ? set
-                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!string.IsNullOrWhiteSpace(home))
             {
                 trimmed = Path.Combine(home, trimmed[2..]);

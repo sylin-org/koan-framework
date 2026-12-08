@@ -29,11 +29,13 @@ public sealed class GeminiAiModule : KoanModule
         services.AddAiProvider(sp => new GeminiCliAdapter(
             sp.GetRequiredService<IOptionsMonitor<GeminiCliOptions>>().CurrentValue,
             sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue.ApiKey,
-            sp.GetService<ICliProcessRunner>()));
+            sp.GetService<ICliProcessRunner>(),
+            AiCliOptions.Resolve(sp)));
         services.AddAiProvider(sp => new AgyCliAdapter(
             sp.GetRequiredService<IOptionsMonitor<AgyOptions>>().CurrentValue,
             sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue.ApiKey,
-            sp.GetService<ICliProcessRunner>()));
+            sp.GetService<ICliProcessRunner>(),
+            AiCliOptions.Resolve(sp)));
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env) =>

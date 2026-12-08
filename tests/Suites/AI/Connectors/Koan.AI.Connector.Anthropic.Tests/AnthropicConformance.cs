@@ -17,9 +17,6 @@ public sealed class AnthropicConformance : AiConformance
     protected override string Node => "ai:anthropic";
 
     /// <inheritdoc />
-    protected override IReadOnlyList<string> CredentialEnvironment => ["ANTHROPIC_API_KEY"];
-
-    /// <inheritdoc />
     protected override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
         => host.WithSetting("Koan:Ai:Anthropic:BaseUrl", $"http://127.0.0.1:{port}")
             .WithSetting("Koan:Ai:Anthropic:ApiKey", credential)

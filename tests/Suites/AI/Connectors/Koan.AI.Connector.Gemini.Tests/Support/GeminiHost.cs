@@ -7,17 +7,15 @@ namespace Koan.AI.Connector.Gemini.Tests.Support;
 /// <summary>
 /// A real <c>AddKoan()</c> host whose Gemini Cloud provider points at an <see cref="AiWireServer"/>, with the adapter
 /// resolved from it: the adapter only works inside a host, because its node (client, key, readiness) is declared by the
-/// AI layer. Both key variables are pinned off for the host's life, the node's model listing is answered, and every log
-/// line the host writes is captured.
+/// AI layer. The host is hermetic (<see cref="AiWireHost"/>), the node's model listing is answered, and every log line
+/// the host writes is captured.
 /// </summary>
 internal sealed class GeminiHost : IAsyncDisposable
 {
-    private readonly EnvironmentVariableScope _environment;
     private readonly AiWireHost _host;
 
-    private GeminiHost(EnvironmentVariableScope environment, AiWireHost host, RecordingLoggerProvider logs)
+    private GeminiHost(AiWireHost host, RecordingLoggerProvider logs)
     {
-        _environment = environment;
         _host = host;
         Logs = logs;
     }
@@ -39,33 +37,20 @@ internal sealed class GeminiHost : IAsyncDisposable
         TimeProvider? clock = null,
         string? apiKey = GeminiWire.FakeKey)
     {
-        var environment = new EnvironmentVariableScope((GeminiWire.GeminiKeyVariable, null), (GeminiWire.GoogleKeyVariable, null));
-        try
-        {
-            var settings = GeminiWire.HostSettings(server, apiKey);
-            tune?.Invoke(settings);
-            var logs = new RecordingLoggerProvider();
-            var host = await AiWireHost.Start(
-                settings,
-                AiWireHost.DefaultEnvironment,
-                services =>
-                {
-                    services.AddSingleton<ILoggerProvider>(logs);
-                    if (clock is not null) services.AddSingleton(clock);
-                },
-                TestContext.Current.CancellationToken);
-            return new GeminiHost(environment, host, logs);
-        }
-        catch
-        {
-            environment.Dispose();
-            throw;
-        }
+        var settings = GeminiWire.HostSettings(server, apiKey);
+        tune?.Invoke(settings);
+        var logs = new RecordingLoggerProvider();
+        var host = await AiWireHost.Start(
+            settings,
+            AiWireHost.DefaultEnvironment,
+            services =>
+            {
+                services.AddSingleton<ILoggerProvider>(logs);
+                if (clock is not null) services.AddSingleton(clock);
+            },
+            TestContext.Current.CancellationToken);
+        return new GeminiHost(host, logs);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await _host.DisposeAsync();
-        _environment.Dispose();
-    }
+    public ValueTask DisposeAsync() => _host.DisposeAsync();
 }
