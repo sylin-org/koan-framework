@@ -69,7 +69,6 @@ internal sealed class StorageWritePlan
 
 internal sealed class StorageWritePlanCache
 {
-    private ConditionalWeakTable<Type, StorageWritePlan> _plans = new();
+    private readonly ConditionalWeakTable<Type, StorageWritePlan> _plans = new();
     public StorageWritePlan For(Type type) => _plans.GetValue(type, StorageWritePlan.Build);
-    public void Invalidate() => _plans = new ConditionalWeakTable<Type, StorageWritePlan>();
 }

@@ -14,16 +14,14 @@ using Xunit;
 namespace Koan.Tests.Data.Core.Specs.Pipeline;
 
 [Collection("managed-field-registry")]
-public sealed class SegmentationFieldBridgeSpec : IDisposable
+public sealed class SegmentationFieldBridgeSpec
 {
     private sealed class Note
     {
         public string Id { get; init; } = "note-1";
     }
 
-    public SegmentationFieldBridgeSpec() => ManagedFieldRegistry.Reset();
-
-    public void Dispose() => ManagedFieldRegistry.Reset();
+    // No host and no composition: the managed-field catalog reads empty, as it does for any hostless flow.
 
     [Fact]
     public void Marked_segmentation_fields_are_evaluated_without_the_legacy_registry()

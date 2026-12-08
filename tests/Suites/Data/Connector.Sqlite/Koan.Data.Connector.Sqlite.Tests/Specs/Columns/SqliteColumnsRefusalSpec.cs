@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using Koan.Core;
-using Koan.Core.Composition;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
@@ -19,9 +18,8 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 /// Covers every Columns bind refusal B1 (missing table and missing file), B2-B6, B13-B17, B24, and operation
 /// refusals F4 (ambient partition) and F5 (analytics), asserting entity, subject, and corrective keywords.
 /// </summary>
-public sealed class SqliteColumnsRefusalSpec : IDisposable
+public sealed class SqliteColumnsRefusalSpec
 {
-    public void Dispose() => ManagedFieldRegistry.Reset();
 
     [Fact]
     public async Task B1_missing_table_and_missing_database_file_refuse_without_creating_either()
@@ -90,16 +88,12 @@ public sealed class SqliteColumnsRefusalSpec : IDisposable
                     ["Koan:Data:Sources:RefusalSrc:StorageLifecycle"] = StorageLifecycle.External.ToString(),
                     ["Koan:Data:Sources:RefusalSrc:Access"] = DataSourceAccess.ReadWrite.ToString()
                 })
-                .ConfigureServices(services =>
-                {
-                    services.AddKoan();
-                    using var _ = KoanCompositionScope.Enter(services);
+                .ConfigureServices(services => services.AddKoan(() =>
                     ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
                         StorageName: "__tenant",
                         ClrType: typeof(string),
                         AppliesTo: t => t == typeof(ManagedColumnsEntity),
-                        RequiredIsolation: DataIsolationRequirement.RowScoped));
-                })
+                        RequiredIsolation: DataIsolationRequirement.RowScoped))))
                 .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 

@@ -21,7 +21,7 @@ internal static class ProjectionExpressionAnalyzer
 
         var analysis = AnalyzeUntyped(typeof(TEntity), selector);
         ValidateReadPolicies(typeof(TEntity), analysis.Paths);
-        EntityMetadataProvider.FieldAccessEvaluator?.DemandReadPaths(typeof(TEntity), analysis.Paths);
+        (Koan.Core.Hosting.App.AppHost.Current?.GetService(typeof(IEntityFieldAccessEvaluator)) as IEntityFieldAccessEvaluator)?.DemandReadPaths(typeof(TEntity), analysis.Paths);
         return analysis;
     }
 

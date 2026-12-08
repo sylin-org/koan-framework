@@ -213,18 +213,10 @@ public sealed class EntityLifecycleBuilder<TEntity>
     {
         if (_plan is not null) return _plan;
 
-        var services = KoanCompositionScope.RequireServices($"{typeof(TEntity).Name}.Lifecycle");
-        var existing = services
-            .Where(d => d.ServiceType == typeof(EntityLifecyclePlan<TEntity>))
-            .Select(d => d.ImplementationInstance)
-            .OfType<EntityLifecyclePlan<TEntity>>()
-            .LastOrDefault();
-        if (existing is not null) return existing;
-
-        var plan = new EntityLifecyclePlan<TEntity>();
-        services.AddSingleton(plan);
-        services.AddSingleton<IEntityLifecyclePlan>(plan);
-        services.AddSingleton<IEntityStateMachineCatalog>(plan);
-        return plan;
+        return KoanCompositionScope.Declare(
+            $"{typeof(TEntity).Name}.Lifecycle",
+            static () => new EntityLifecyclePlan<TEntity>(),
+            typeof(IEntityLifecyclePlan),
+            typeof(IEntityStateMachineCatalog));
     }
 }

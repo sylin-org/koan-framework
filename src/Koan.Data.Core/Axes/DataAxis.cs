@@ -39,7 +39,7 @@ public static partial class DataAxis
         var planes = new List<AxisPlane>();
 
         // Managed-field plane (operation-sourced fields, set by the axis's OnDelete).
-        var managed = ManagedFieldRegistry.ForType(entityType);
+        var managed = ManagedFieldRegistry.ForType(entityType, services);
         foreach (var d in managed)
             planes.Add(new AxisPlane("managed-field", d.StorageName,
                 $"{d.ClrType.Name}; {(DataCapabilityIds.FormatIsolation(d.RequiredIsolation) is { } c ? c : "no-isolation")}; " +
@@ -50,7 +50,7 @@ public static partial class DataAxis
             planes.Add(new AxisPlane("name-particle", p.Axis, $"value='{p.Value}'; {p.Position}; sep='{p.Separator ?? "default"}'"));
 
         // Operation-semantics override plane (soft-delete).
-        if (OperationOverrideRegistry.ForDelete(entityType) is { } ov)
+        if (OperationOverrideRegistry.ForDelete(entityType, services) is { } ov)
             planes.Add(new AxisPlane("operation-override", ov.Field, $"OnDelete = {ov.OnDeleteValue}"));
 
         // Round-trip stored-field transforms (classification is the first consumer).

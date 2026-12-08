@@ -47,6 +47,9 @@ public sealed class KoanDataCoreModule : KoanModule
     {
         WarnRefusedEntities(services);
 
+        // SEC-0004: a malformed transition access declaration stops this host's start, whatever the module order.
+        Lifecycle.TransitionAccessDeclarations.Validate(services.GetServices<Lifecycle.IEntityStateMachineCatalog>(), services);
+
         // DATA-0183 (F0e): an Entity-family variant shares its root's table and pipeline, so a variant that declares
         // its own Layout or ReadOnly refuses startup instead of splitting the policy between surfaces.
         RefuseVariantDeclarations(KoanRegistry.GetDiscoveredImplementors(typeof(IEntity)));

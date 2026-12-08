@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using Koan.Core.Hosting.App;
+using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Lifecycle;
@@ -161,58 +163,135 @@ public sealed class EntityStateMachineSpec
         log.Should().Equal("verb:auto-close");
     }
 
+    private static readonly ClaimsPrincipal Agent = new(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Agent")], "Test"));
+    private static readonly ClaimsPrincipal Supervisor = new(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Supervisor")], "Test"));
+
+    private static void DeclareSupervisedTicket()
+        => Ticket.Lifecycle.States(t => t.Stage, sm => sm
+            .Initial(TicketStage.Draft)
+            .On("open", TicketStage.Draft, TicketStage.Open)
+            .On("close", TicketStage.Open, TicketStage.Closed, access: "Supervisor")
+            .On("resolve", TicketStage.Open, TicketStage.Resolved,
+                guard: t => !string.IsNullOrWhiteSpace(t.Resolution)));
+
     [Fact]
     public async Task States_statics_and_access_evaluator_report_and_enforce_permissions()
     {
-        var previousEvaluator = EntityMetadataProvider.TransitionAccessEvaluator;
+        // The evaluator is this host's own service: no other host sees it, and nothing restores it afterwards.
         var evaluator = new RoleAccessEvaluator();
-        EntityMetadataProvider.TransitionAccessEvaluator = evaluator;
-
-        try
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: services =>
         {
-            await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
-            {
-                Ticket.Lifecycle.States(t => t.Stage, sm => sm
-                    .Initial(TicketStage.Draft)
-                    .On("open", TicketStage.Draft, TicketStage.Open)
-                    .On("close", TicketStage.Open, TicketStage.Closed, access: "Supervisor")
-                    .On("resolve", TicketStage.Open, TicketStage.Resolved,
-                        guard: t => !string.IsNullOrWhiteSpace(t.Resolution)));
-            });
-            using var partition = runtime.UsePartition(NewPartition());
+            services.AddSingleton<IEntityTransitionAccessEvaluator>(evaluator);
+            DeclareSupervisedTicket();
+        });
+        using var partition = runtime.UsePartition(NewPartition());
 
-            evaluator.Validated.Should().ContainSingle(v =>
-                v.EntityType == typeof(Ticket) && v.Verb == "close" && v.Access == "Supervisor");
+        // The host validated its transition access declarations when it started.
+        evaluator.Validated.Should().ContainSingle(v =>
+            v.EntityType == typeof(Ticket) && v.Verb == "close" && v.Access == "Supervisor");
 
-            Ticket.States.IsDeclared.Should().BeTrue();
-            Ticket.States.All.Should().HaveCount(3);
-            Ticket.States.AllowedFrom(TicketStage.Open).Select(t => t.Verb).Should().BeEquivalentTo(["close", "resolve"]);
-            Ticket.States.Find("close")!.Access.Should().Be("Supervisor");
+        Ticket.States.IsDeclared.Should().BeTrue();
+        Ticket.States.All.Should().HaveCount(3);
+        Ticket.States.AllowedFrom(TicketStage.Open).Select(t => t.Verb).Should().BeEquivalentTo(["close", "resolve"]);
+        Ticket.States.Find("close")!.Access.Should().Be("Supervisor");
 
-            var openTicket = new Ticket { Id = "t-open", Stage = TicketStage.Open, Resolution = null };
-            var agent = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Agent")], "Test"));
-            var supervisor = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Supervisor")], "Test"));
+        var openTicket = new Ticket { Id = "t-open", Stage = TicketStage.Open, Resolution = null };
 
-            // Agent lacks Supervisor role and Resolution is empty (guard false) -> neither allowed
-            Ticket.States.AllowedFor(openTicket, agent).Should().BeEmpty();
+        // Agent lacks Supervisor role and Resolution is empty (guard false) -> neither allowed
+        Ticket.States.AllowedFor(openTicket, Agent).Should().BeEmpty();
 
-            // Supervisor can close, still cannot resolve until Resolution is set
-            Ticket.States.AllowedFor(openTicket, supervisor).Select(t => t.Verb).Should().Equal("close");
+        // Supervisor can close, still cannot resolve until Resolution is set
+        Ticket.States.AllowedFor(openTicket, Supervisor).Select(t => t.Verb).Should().Equal("close");
 
-            await new Ticket { Id = "t-persist", Stage = TicketStage.Draft }.Save();
-            await Ticket.Transition("t-persist", "open");
+        await new Ticket { Id = "t-persist", Stage = TicketStage.Draft }.Save();
+        await Ticket.Transition("t-persist", "open");
 
-            // Access check denies agent
-            var denied = async () => await Ticket.Transition("t-persist", "close", agent);
+        // Access check denies agent
+        var denied = async () => await Ticket.Transition("t-persist", "close", Agent);
+        (await denied.Should().ThrowAsync<Refusal>()).Which.Reason.Kind.Should().Be(ReasonKind.Gated);
+
+        // Supervisor succeeds
+        var closed = await Ticket.Transition("t-persist", "close", Supervisor);
+        closed.Stage.Should().Be(TicketStage.Closed);
+    }
+
+    [Fact]
+    public async Task A_transition_access_evaluator_gates_only_the_host_that_registered_it()
+    {
+        // Two hosts side by side declare the same transition. Host A registers an evaluator; host B registers none.
+        var evaluator = new RoleAccessEvaluator();
+        await using var gated = await DataCoreRuntimeFixture.Create(configureServices: services =>
+        {
+            services.AddSingleton<IEntityTransitionAccessEvaluator>(evaluator);
+            DeclareSupervisedTicket();
+        });
+        await using var ungated = await DataCoreRuntimeFixture.Create(configureServices: _ => DeclareSupervisedTicket());
+        var partition = NewPartition();
+
+        using (AppHost.PushScope(gated.Services))
+        using (gated.UsePartition(partition))
+        {
+            await new Ticket { Id = "t-iso", Stage = TicketStage.Draft }.Save();
+            await Ticket.Transition("t-iso", "open");
+            var denied = async () => await Ticket.Transition("t-iso", "close", Agent);
             (await denied.Should().ThrowAsync<Refusal>()).Which.Reason.Kind.Should().Be(ReasonKind.Gated);
-
-            // Supervisor succeeds
-            var closed = await Ticket.Transition("t-persist", "close", supervisor);
-            closed.Stage.Should().Be(TicketStage.Closed);
+            Ticket.States.AllowedFor(new Ticket { Id = "t-probe", Stage = TicketStage.Open }, Agent).Should().BeEmpty();
         }
-        finally
+
+        using (AppHost.PushScope(ungated.Services))
+        using (ungated.UsePartition(partition))
         {
-            EntityMetadataProvider.TransitionAccessEvaluator = previousEvaluator;
+            // Host B declares access but has no evaluator: it warned once at start and lets the transition proceed (O14).
+            ungated.Services.GetRequiredService<TransitionAccessNotice>().Warned.Should().BeTrue();
+            Ticket.States.AllowedFor(new Ticket { Id = "t-probe", Stage = TicketStage.Open }, Agent)
+                .Select(t => t.Verb).Should().Equal("close");
+            await new Ticket { Id = "t-iso", Stage = TicketStage.Draft }.Save();
+            await Ticket.Transition("t-iso", "open");
+            (await Ticket.Transition("t-iso", "close", Agent)).Stage.Should().Be(TicketStage.Closed);
+        }
+
+        gated.Services.GetRequiredService<TransitionAccessNotice>().Warned.Should().BeFalse();
+        evaluator.Validated.Should().ContainSingle("only host A's declaration reached host A's evaluator");
+    }
+
+    [Fact]
+    public async Task A_malformed_access_on_a_contributed_transition_refuses_when_the_merged_plan_is_built()
+    {
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: services =>
+        {
+            services.AddSingleton<IEntityTransitionAccessEvaluator>(new StrictAccessEvaluator());
+            services.AddSingleton<IEntityLifecycleContributor>(new MalformedAccessContributor());
+        });
+        using var partition = runtime.UsePartition(NewPartition());
+
+        var save = async () => await new GuidTicket { Stage = TicketStage.Draft }.Save();
+
+        (await save.Should().ThrowAsync<Exception>()).Which.ToString().Should().Contain(StrictAccessEvaluator.Malformed);
+    }
+
+    private sealed class StrictAccessEvaluator : IEntityTransitionAccessEvaluator
+    {
+        public const string Malformed = "malformed transition access";
+
+        public void ValidateDeclaration(Type entityType, string verb, string accessExpression)
+        {
+            if (accessExpression.Contains('!'))
+                throw new InvalidOperationException($"{Malformed}: {entityType.Name}.{verb} '{accessExpression}'");
+        }
+
+        public bool Allows(Type entityType, string verb, string accessExpression, ClaimsPrincipal? user) => true;
+    }
+
+    private sealed class MalformedAccessContributor : IEntityLifecycleContributor
+    {
+        public bool AppliesTo(EntityDescriptor entity) => entity.EntityType == typeof(GuidTicket);
+
+        public void Configure<TEntity>(EntityLifecycleBuilder<TEntity> lifecycle) where TEntity : class
+        {
+            if (lifecycle is not EntityLifecycleBuilder<GuidTicket> tickets) return;
+            tickets.States(t => t.Stage, sm => sm
+                .Initial(TicketStage.Draft)
+                .On("close", TicketStage.Draft, TicketStage.Closed, access: "Supervisor!"));
         }
     }
 

@@ -5,6 +5,7 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Analytics;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -25,6 +26,20 @@ public sealed class MultiHostIsolationSpec
     }
 
     public sealed record IsolationNoteEvent(string Source);
+
+    // Managed fields and operation overrides are declared for this type only; no spec stores it.
+    public sealed class IsolationManaged : Entity, IAmbientExempt;
+
+    private static void DeclareManaged(string field)
+    {
+        ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
+            field, typeof(string), static type => type == typeof(IsolationManaged)));
+        OperationOverrideRegistry.Register(new OperationOverrideDescriptor(
+            $"{field}_deleted", true, static type => type == typeof(IsolationManaged)));
+    }
+
+    private static string[] ManagedFields()
+        => [.. ManagedFieldRegistry.ForType(typeof(IsolationManaged)).Select(static field => field.StorageName)];
 
     public sealed class IsolationConfiguredEntity : Entity, IConfiguredEntity, IAmbientExempt
     {
@@ -95,6 +110,7 @@ public sealed class MultiHostIsolationSpec
 
         using var hostA = BuildHost(_ =>
         {
+            DeclareManaged("__iso_a");
             Analytics.Question<IsolationNote, string>("host-a-only", q => q.Count());
             IsolationNote.EventGateway.On<IsolationNoteEvent>((_, occ, _) =>
             {
@@ -168,14 +184,11 @@ public sealed class MultiHostIsolationSpec
             hostAEvents.Should().Equal("from-a");
             hostBEvents.Should().BeEmpty("Host A events must never invoke Host B subscribers");
 
-            // Resetting Host A's EventGateway (including IConfiguredEntity subscriptions) must not remove Host B's subscriptions.
+            // An IConfiguredEntity subscription is declared once per host, so each host delivers to its own.
             using (AppHost.PushScope(hostA.Services))
             {
-                IsolationNote.EventGateway.Reset();
-                IsolationConfiguredEntity.EventGateway.Reset();
-
                 var cfgAcceptanceA = await new IsolationConfiguredEntity { Name = "cfg-a" }.Events.Raise(new IsolationNoteEvent("direct-cfg-a"));
-                (await cfgAcceptanceA.WaitForSettlement()).Delivered.Should().Be(0);
+                (await cfgAcceptanceA.WaitForSettlement()).Delivered.Should().Be(1);
             }
 
             using (AppHost.PushScope(hostB.Services))
@@ -192,6 +205,8 @@ public sealed class MultiHostIsolationSpec
 
             hostBEvents.Should().Equal("from-b");
             hostAEvents.Should().Equal("from-a");
+            IsolationConfiguredEntity.Observed.Select(static entry => entry.Source)
+                .Should().Contain("cfg-a:direct-cfg-a").And.Contain("cfg-b:direct-cfg-b");
 
             // 3. JobScheduleCatalog + JobEventCatalog isolation
             using (AppHost.PushScope(hostA.Services))
@@ -227,7 +242,23 @@ public sealed class MultiHostIsolationSpec
             Volatile.Read(ref hostBCanonCommitted).Should().Be(1);
             Volatile.Read(ref hostACanonCommitted).Should().Be(0);
 
-            // 5. RoleEventCatalog isolation
+            // 5. ManagedFieldCatalog + OperationOverrideCatalog isolation
+            using (AppHost.PushScope(hostA.Services))
+            {
+                ManagedFields().Should().Equal("__iso_a");
+                OperationOverrideRegistry.ForDelete(typeof(IsolationManaged))!.Field.Should().Be("__iso_a_deleted");
+            }
+
+            using (AppHost.PushScope(hostB.Services))
+            {
+                ManagedFields().Should().BeEmpty();
+                OperationOverrideRegistry.ForDelete(typeof(IsolationManaged)).Should().BeNull();
+            }
+
+            ManagedFieldRegistry.ForType(typeof(IsolationManaged), hostA.Services).Should().ContainSingle();
+            ManagedFieldRegistry.ForType(typeof(IsolationManaged), hostB.Services).Should().BeEmpty();
+
+            // 6. RoleEventCatalog isolation
             using (AppHost.PushScope(hostA.Services))
             {
                 var rolesA = hostA.Services.GetRequiredService<RoleCollection>();
@@ -249,6 +280,86 @@ public sealed class MultiHostIsolationSpec
             await hostB.StopAsync();
             await hostA.StopAsync();
         }
+    }
+}
+
+[Collection("Multi-host isolation")]
+public sealed class MultiHostCompositionInFlowSpec
+{
+    [Fact]
+    public void A_host_composing_while_another_host_is_bound_reads_and_declares_only_its_own_catalogs()
+    {
+        using var hostA = Build(() => Declare("__flow_a"));
+        string[] seenWhileComposing = [];
+
+        IHost hostC;
+        using (AppHost.PushScope(hostA.Services))
+        {
+            ManagedFields().Should().Equal("__flow_a");
+
+            // Host C composes inside host A's flow: its reads see only its own composition, and its declarations land
+            // in its own catalogs, never in host A's.
+            hostC = Build(() =>
+            {
+                seenWhileComposing = ManagedFields();
+                OperationOverrideRegistry.ForDelete(typeof(MultiHostIsolationSpec.IsolationManaged)).Should().BeNull();
+                Declare("__flow_c");
+            });
+        }
+
+        // A built host joins the flow that built it, so host A is bound again to read its catalogs.
+        using (AppHost.PushScope(hostA.Services))
+        {
+            ManagedFields().Should().Equal("__flow_a");
+            OperationOverrideRegistry.ForDelete(typeof(MultiHostIsolationSpec.IsolationManaged))!.Field.Should().Be("__flow_a_deleted");
+        }
+
+        using (hostC)
+        using (AppHost.PushScope(hostC.Services))
+        {
+            seenWhileComposing.Should().BeEmpty();
+            ManagedFields().Should().Equal("__flow_c");
+            OperationOverrideRegistry.ForDelete(typeof(MultiHostIsolationSpec.IsolationManaged))!.Field.Should().Be("__flow_c_deleted");
+        }
+    }
+
+    [Fact]
+    public void A_declaration_outside_any_composition_is_refused_and_reaches_no_host()
+    {
+        using var host = Build(() => Declare("__bound_only"));
+        using (AppHost.PushScope(host.Services))
+        {
+            var late = () => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
+                "__late", typeof(string), static type => type == typeof(MultiHostIsolationSpec.IsolationManaged)));
+
+            late.Should().Throw<InvalidOperationException>().WithMessage("*ManagedFieldRegistry.Register*AddKoan*");
+            ManagedFields().Should().Equal("__bound_only");
+        }
+    }
+
+    private static void Declare(string field)
+    {
+        ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
+            field, typeof(string), static type => type == typeof(MultiHostIsolationSpec.IsolationManaged)));
+        OperationOverrideRegistry.Register(new OperationOverrideDescriptor(
+            $"{field}_deleted", true, static type => type == typeof(MultiHostIsolationSpec.IsolationManaged)));
+    }
+
+    private static string[] ManagedFields()
+        => [.. ManagedFieldRegistry.ForType(typeof(MultiHostIsolationSpec.IsolationManaged)).Select(static field => field.StorageName)];
+
+    private static IHost Build(Action declare)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Koan:Environment"] = "Test",
+            ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
+            ["Koan:Jobs:Mode"] = "Inline",
+            ["Koan:Jobs:EnableWorker"] = "false",
+        });
+        builder.Services.AddKoan(declare);
+        return builder.Build();
     }
 }
 

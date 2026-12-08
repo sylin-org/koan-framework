@@ -126,8 +126,9 @@ public sealed class WebModule : KoanModule
 
         // SEC-0004: fail fast at boot — compile every [Access] declaration now and aggregate all malformed ones
         // into one exception, so a typo can never reach production as a silently-open or silently-denied gate.
-        Koan.Data.Core.Model.EntityMetadataProvider.TransitionAccessEvaluator = new EntityTransitionAccessEvaluator();
-        Koan.Data.Core.Model.EntityMetadataProvider.FieldAccessEvaluator = new EntityFieldAccessEvaluator();
+        // This host's access evaluators. A host that composes Data without Web registers none.
+        services.TryAddSingleton<Koan.Data.Core.Lifecycle.IEntityTransitionAccessEvaluator, EntityTransitionAccessEvaluator>();
+        services.TryAddSingleton<Koan.Data.Core.Model.IEntityFieldAccessEvaluator, EntityFieldAccessEvaluator>();
         Authorization.AccessGateRegistrar.Validate();
 
         // Ensure MVC discovers controllers from this assembly and projects [Command] endpoints

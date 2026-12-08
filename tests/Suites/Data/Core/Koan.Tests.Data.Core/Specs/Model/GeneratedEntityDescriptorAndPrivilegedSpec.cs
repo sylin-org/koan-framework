@@ -187,24 +187,18 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
         traitDescriptor.IsAudited.Should().BeTrue();
         traitDescriptor.StreamsChanges.Should().BeFalse();
 
-        OperationOverrideRegistry.ResetForTesting();
-        try
-        {
-            var dynamicDescriptor = EntityDescriptor.For(typeof(OverrideSoftDeleteEntity));
-            dynamicDescriptor.IsSoftDelete.Should().BeFalse();
+        // The override is declared into a composition of this spec's own, never into another host's catalog.
+        using var composition = Koan.Core.Composition.KoanCompositionScope.Enter(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
+        var dynamicDescriptor = EntityDescriptor.For(typeof(OverrideSoftDeleteEntity));
+        dynamicDescriptor.IsSoftDelete.Should().BeFalse();
 
-            OperationOverrideRegistry.Register(new OperationOverrideDescriptor(
-                "__deleted",
-                true,
-                static t => t == typeof(OverrideSoftDeleteEntity)));
+        OperationOverrideRegistry.Register(new OperationOverrideDescriptor(
+            "__deleted",
+            true,
+            static t => t == typeof(OverrideSoftDeleteEntity)));
 
-            // R37: a host's delete override is the remove's fact (EntityLifecycleContext.RowKept), not the type's.
-            dynamicDescriptor.IsSoftDelete.Should().BeFalse();
-        }
-        finally
-        {
-            OperationOverrideRegistry.ResetForTesting();
-        }
+        // R37: a host's delete override is the remove's fact (EntityLifecycleContext.RowKept), not the type's.
+        dynamicDescriptor.IsSoftDelete.Should().BeFalse();
     }
 
     [Fact]

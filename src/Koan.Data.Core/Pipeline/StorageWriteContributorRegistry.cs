@@ -18,12 +18,6 @@ public static class StorageWriteContributorRegistry
         Composition().Register(contributor);
     }
 
-    public static void Reset()
-    {
-        Current()?.Reset();
-        (AppHost.Current?.GetService(typeof(StorageWritePlanCache)) as StorageWritePlanCache)?.Invalidate();
-    }
-
     private static StorageWriteContributorCatalog Composition()
     {
         var services = KoanCompositionScope.RequireServices("Storage write-contributor registration");
@@ -57,11 +51,6 @@ public static class StorageWriteContributorRegistry
                 if (_snapshot.Any(item => string.Equals(item.Id, contributor.Id, StringComparison.Ordinal))) return;
                 _snapshot = [.. _snapshot, contributor];
             }
-        }
-
-        public void Reset()
-        {
-            lock (_gate) _snapshot = [];
         }
     }
 }

@@ -153,16 +153,6 @@ public static class DataAxisExpander
         ledger.Claim(fieldName, axisId, services);
     }
 
-    /// <summary>Test-support: clear the cross-host field-ownership ledger (pair with the registries' Reset so a unit
-    /// spec sees a clean slate). Production never calls this.</summary>
-    public static void ResetForTesting()
-    {
-        if (!Koan.Core.Composition.KoanCompositionScope.TryGetServices(out var services)) return;
-        services.Where(static descriptor => descriptor.ServiceType == typeof(DataAxisOwnershipCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<DataAxisOwnershipCatalog>().LastOrDefault()?.Reset();
-    }
-
     private sealed class DataAxisOwnershipCatalog
     {
         private readonly object _gate = new();
@@ -187,11 +177,6 @@ public static class DataAxisExpander
                         "Choose a distinct field name; a managed field has one owner per host.");
                 _fieldOwners[fieldName] = axisId;
             }
-        }
-
-        public void Reset()
-        {
-            lock (_gate) _fieldOwners.Clear();
         }
     }
 }

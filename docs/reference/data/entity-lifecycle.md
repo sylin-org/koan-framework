@@ -127,6 +127,10 @@ builder.Services.AddKoan(() =>
 - Invoke transitions directly in code with `await ticket.Transition("resolve", t => t.Resolution = "Fixed", ct)`
   or `await CaseTicket.Transition(id, "resolve", ct)`, plus overloads accepting `ClaimsPrincipal user` and/or
   `string partition` (for example `CaseTicket.Transition(id, "resolve", partition, user, ct: ct)`).
+- A transition run with a `user`, and `.AllowedFor(instance, user)`, are gated by the host's own
+  `IEntityTransitionAccessEvaluator`, which `Sylin.Koan.Web` registers. The host checks every declared
+  `access` token when it starts (and a lifecycle contributor's when its plan is built), so a malformed one stops
+  that host. A host with no evaluator warns once at start and lets the transition proceed ungated.
 - Commit-safe side-effect bridges (transactional Outbox):
   - `.AfterTransition(...)`, `.Emits(ctx => ...)` (exposing `ctx.Prior` and `ctx.Current`), and
     `Lifecycle.EmitsOnRemove<TEvent>(...)` (when `Sylin.Koan.Communication` is referenced) plus

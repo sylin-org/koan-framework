@@ -132,6 +132,44 @@ public sealed class ComposedCatalogSpec
         }
     }
 
+    private interface IProbeView
+    {
+        IReadOnlyList<string> Names { get; }
+    }
+
+    private sealed class AliasedProbeCatalog : IProbeView
+    {
+        public List<string> Added { get; } = [];
+        public IReadOnlyList<string> Names => Added;
+    }
+
+    [Fact]
+    public void A_declaration_with_aliases_registers_the_one_catalog_under_each_alias()
+    {
+        var services = new ServiceCollection();
+        services.AddKoan(() =>
+        {
+            KoanCompositionScope.Declare("Probe.Aliased", static () => new AliasedProbeCatalog(), typeof(IProbeView)).Added.Add("a");
+            KoanCompositionScope.Declare("Probe.Aliased", static () => new AliasedProbeCatalog(), typeof(IProbeView)).Added.Add("b");
+        });
+
+        using var provider = services.BuildServiceProvider();
+
+        var catalog = provider.GetRequiredService<AliasedProbeCatalog>();
+        provider.GetServices<IProbeView>().Should().ContainSingle().Which.Should().BeSameAs(catalog);
+        catalog.Names.Should().Equal("a", "b");
+    }
+
+    [Fact]
+    public void An_alias_the_catalog_does_not_implement_is_refused()
+    {
+        using var _ = KoanCompositionScope.Enter(new ServiceCollection());
+
+        var act = () => KoanCompositionScope.Declare("Probe.BadAlias", static () => new ProbeCatalog(), typeof(IProbeView));
+
+        act.Should().Throw<ArgumentException>().WithMessage("*IProbeView*");
+    }
+
     [Fact]
     public void Attach_is_idempotent_and_needs_no_open_composition()
     {

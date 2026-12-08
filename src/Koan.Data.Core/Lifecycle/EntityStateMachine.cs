@@ -207,7 +207,6 @@ internal sealed class EntityStateMachineMetadata<TEntity, TState> : IFreezableSt
         public required string? GuardMessage { get; init; }
         public required Action<TEntity>? Stamp { get; init; }
         public required EntityTransitionInfo Info { get; init; }
-        public bool AccessValidated { get; set; }
         public List<Func<EntityLifecycleContext<TEntity>, ValueTask>> AfterHandlers { get; } = [];
     }
 
@@ -273,15 +272,15 @@ internal sealed class EntityStateMachineMetadata<TEntity, TState> : IFreezableSt
         var normalizedAccess = string.IsNullOrWhiteSpace(access) ? null : access.Trim();
         var fromSnapshot = from.ToArray();
 
-        var accessValidated = false;
-        if (normalizedAccess is not null && EntityMetadataProvider.TransitionAccessEvaluator is { } evaluator)
-        {
-            evaluator.ValidateDeclaration(typeof(TEntity), normalizedVerb, normalizedAccess);
-            accessValidated = true;
-        }
-
         lock (_gate)
         {
+            // A frozen machine belongs to an active host: a plan merged from it (a lifecycle contributor's) shares this
+            // machine, so a rule added there would change the host's machine under it.
+            if (_frozen)
+                throw new InvalidOperationException(
+                    $"{typeof(TEntity).Name}.{StatePropertyName} is already active and can no longer be changed. " +
+                    "Declare its transitions while the host is being composed.");
+
             foreach (var existing in _rules)
             {
                 if (!string.Equals(existing.Verb, normalizedVerb, StringComparison.OrdinalIgnoreCase))
@@ -318,7 +317,6 @@ internal sealed class EntityStateMachineMetadata<TEntity, TState> : IFreezableSt
                 GuardMessage = guardMessage,
                 Stamp = stamp,
                 Info = info,
-                AccessValidated = accessValidated,
             };
 
             _rules.Add(rule);
@@ -332,19 +330,6 @@ internal sealed class EntityStateMachineMetadata<TEntity, TState> : IFreezableSt
         lock (_gate)
         {
             if (_frozen) return;
-
-            var evaluator = EntityMetadataProvider.TransitionAccessEvaluator;
-            if (evaluator is not null)
-            {
-                foreach (var rule in _rules)
-                {
-                    if (rule.Access is not null && !rule.AccessValidated)
-                    {
-                        evaluator.ValidateDeclaration(typeof(TEntity), rule.Verb, rule.Access);
-                        rule.AccessValidated = true;
-                    }
-                }
-            }
 
             _initialStates = [.. _initialStates];
             _rules = [.. _rules];
@@ -651,8 +636,13 @@ internal static class EntityStateMachineLookup
 {
     public static IEntityStateMachineCatalog? TryGetCatalog<TEntity>()
         where TEntity : class
+        => TryGetCatalog<TEntity>(out _);
+
+    /// <summary>The bound host's catalog for <typeparamref name="TEntity"/>, with the host that declared it.</summary>
+    public static IEntityStateMachineCatalog? TryGetCatalog<TEntity>(out IServiceProvider? host)
+        where TEntity : class
     {
-        var services = AppHost.Current;
+        var services = host = AppHost.Current;
         if (services is null) return null;
 
         if (services.GetService(typeof(EntityLifecyclePlan<TEntity>)) is IEntityStateMachineCatalog direct)
@@ -670,11 +660,12 @@ internal static class EntityStateMachineLookup
         return null;
     }
 
-    public static IEntityStateMachineCatalog RequireCatalog<TEntity>()
+    public static (IEntityStateMachineCatalog Catalog, IServiceProvider Host) RequireCatalog<TEntity>()
         where TEntity : class
-        => TryGetCatalog<TEntity>()
-           ?? throw new InvalidOperationException(
-               $"No state machine is declared for '{typeof(TEntity).Name}'. Declare one via {typeof(TEntity).Name}.Lifecycle.States(...).");
+        => TryGetCatalog<TEntity>(out var host) is { } catalog && host is not null
+            ? (catalog, host)
+            : throw new InvalidOperationException(
+                $"No state machine is declared for '{typeof(TEntity).Name}'. Declare one via {typeof(TEntity).Name}.Lifecycle.States(...).");
 
     public static (IEntityStateMachineMetadata Machine, EntityTransitionInfo Info, object? FromState) ResolveTransition<TEntity>(
         IEntityStateMachineCatalog catalog,
@@ -717,12 +708,16 @@ internal static class EntityStateMachineLookup
             $"Unknown transition '{trimmedVerb}' on {typeof(TEntity).Name}."));
     }
 
-    public static void CheckAccess(Type entityType, EntityTransitionInfo info, ClaimsPrincipal? user)
+    /// <summary>
+    /// Gates a transition run with <paramref name="user"/> through the access evaluator of <paramref name="host"/>, the
+    /// host whose catalog declared it. A host with no evaluator gates nothing; it warned once at start (O14).
+    /// </summary>
+    public static void CheckAccess(IServiceProvider host, Type entityType, EntityTransitionInfo info, ClaimsPrincipal? user)
     {
         if (user is null || string.IsNullOrWhiteSpace(info.Access))
             return;
 
-        if (EntityMetadataProvider.TransitionAccessEvaluator is { } evaluator
+        if (host.GetService(typeof(IEntityTransitionAccessEvaluator)) is IEntityTransitionAccessEvaluator evaluator
             && !evaluator.Allows(entityType, info.Verb, info.Access, user))
         {
             throw new Refusal(Reason.Gated(

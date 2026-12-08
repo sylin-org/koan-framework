@@ -156,7 +156,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<Koan.Data.Core.Relationships.IRelationshipMetadata, Koan.Data.Core.Relationships.RelationshipMetadataService>();
         services.TryAddSingleton<Koan.Data.Core.Relationships.IRelationshipQueryExecutor, Koan.Data.Core.Relationships.RelationshipQueryExecutor>();
         services.TryAddSingleton<Koan.Data.Core.Relationships.RelationshipGraphLoader>();
-        Koan.Data.Core.Model.EntityMetadataProvider.RelationshipMetadataAccessor = sp => sp.GetRequiredService<Koan.Data.Core.Relationships.IRelationshipMetadata>();
+        // One notice per host when a transition declares access and the host has no access evaluator (O14).
+        services.TryAddSingleton<Lifecycle.TransitionAccessNotice>();
 
         // Auto-register transaction support (AI-0020) - "Reference = Intent" pattern
         Transactions.TransactionServiceCollectionExtensions.AddKoanTransactions(services);

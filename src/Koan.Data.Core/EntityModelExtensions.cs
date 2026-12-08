@@ -70,11 +70,12 @@ public readonly struct EntityStateStatics<TEntity>
     public IReadOnlyList<EntityTransitionInfo> AllowedFor(TEntity instance, ClaimsPrincipal? user = null)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        var catalog = EntityStateMachineLookup.TryGetCatalog<TEntity>();
+        var catalog = EntityStateMachineLookup.TryGetCatalog<TEntity>(out var host);
         if (catalog is null || catalog.StateMachines.Count == 0) return [];
 
         var result = new List<EntityTransitionInfo>();
-        var evaluator = EntityMetadataProvider.TransitionAccessEvaluator;
+        // The gate is the host's that declared the catalog; a host with no evaluator gates nothing (O14).
+        var evaluator = host?.GetService(typeof(IEntityTransitionAccessEvaluator)) as IEntityTransitionAccessEvaluator;
 
         foreach (var machine in catalog.StateMachines)
         {
@@ -1138,7 +1139,7 @@ internal static class EntityStateTransitionExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(verb);
 
         using var partitionScope = partition is null ? null : EntityContext.Partition(partition);
-        var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
+        var (catalog, host) = EntityStateMachineLookup.RequireCatalog<TEntity>();
         var shape = EntityOperations<TEntity>.Current;
         var id = EntityDescriptor.For<TEntity>().GetId(entity)
             ?? throw new InvalidOperationException($"Entity '{typeof(TEntity).Name}' must have an identity before transitioning.");
@@ -1178,7 +1179,7 @@ internal static class EntityStateTransitionExecutor
                 }
 
                 var heldWorking = CloneForTransition(entity);
-                var (heldSm, heldInfo, _) = PrepareTransition(catalog, heldWorking, verb, user, mutate);
+                var (heldSm, heldInfo, _) = PrepareTransition(catalog, host, heldWorking, verb, user, mutate);
                 using (heldSm.EnterTransitionDispatch(heldInfo.Verb))
                 {
                     var saved = await shape.Upsert(heldWorking, ct).ConfigureAwait(false);
@@ -1191,7 +1192,7 @@ internal static class EntityStateTransitionExecutor
         var versionToken = EntityDescriptor.For<TEntity>().Version;
         var observedVersion = versionToken?.Get(entity);
         var working = CloneForTransition(entity);
-        var (sm, info, fromState) = PrepareTransition(catalog, working, verb, user, mutate);
+        var (sm, info, fromState) = PrepareTransition(catalog, host, working, verb, user, mutate);
 
         if (EntityContext.Current?.Deferring is null
             && shape is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
@@ -1252,7 +1253,7 @@ internal static class EntityStateTransitionExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(verb);
 
         using var partitionScope = partition is null ? null : EntityContext.Partition(partition);
-        var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
+        var (catalog, host) = EntityStateMachineLookup.RequireCatalog<TEntity>();
         var shape = EntityOperations<TEntity>.Current;
 
         if (!EntityContext.InTransaction
@@ -1265,7 +1266,7 @@ internal static class EntityStateTransitionExecutor
             {
                 var current = await shape.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
-                var (sm, info, _) = PrepareTransition(catalog, current, verb, user, mutate);
+                var (sm, info, _) = PrepareTransition(catalog, host, current, verb, user, mutate);
                 using (sm.EnterTransitionDispatch(info.Verb))
                 {
                     var saved = await shape.Upsert(current, ct).ConfigureAwait(false);
@@ -1291,7 +1292,7 @@ internal static class EntityStateTransitionExecutor
                 var current = await shape.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
                 var observedVersion = versionToken?.Get(current);
-                var (sm, info, fromState) = PrepareTransition(catalog, current, verb, user, mutate);
+                var (sm, info, fromState) = PrepareTransition(catalog, host, current, verb, user, mutate);
                 var guardExpr = BuildCasGuard<TEntity>(EntityDescriptor.For<TEntity>(), id, sm.StatePropertyName, fromState, versionToken, observedVersion);
                 if (versionToken is not null)
                     versionToken.Set(current, NextVersion(versionToken, observedVersion));
@@ -1328,7 +1329,7 @@ internal static class EntityStateTransitionExecutor
         {
             var current = await shape.GetBoxed(id, ct).ConfigureAwait(false)
                 ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
-            var (sm, info, _) = PrepareTransition(catalog, current, verb, user, mutate);
+            var (sm, info, _) = PrepareTransition(catalog, host, current, verb, user, mutate);
             using (sm.EnterTransitionDispatch(info.Verb))
             {
                 return await shape.Upsert(current, ct).ConfigureAwait(false);
@@ -1338,6 +1339,7 @@ internal static class EntityStateTransitionExecutor
 
     private static (IEntityStateMachineMetadata Machine, EntityTransitionInfo Info, object? FromState) PrepareTransition<TEntity>(
         IEntityStateMachineCatalog catalog,
+        IServiceProvider host,
         TEntity entity,
         string verb,
         ClaimsPrincipal? user,
@@ -1345,7 +1347,7 @@ internal static class EntityStateTransitionExecutor
         where TEntity : class
     {
         var (sm, info, fromState) = EntityStateMachineLookup.ResolveTransition(catalog, verb, entity);
-        EntityStateMachineLookup.CheckAccess(typeof(TEntity), info, user);
+        EntityStateMachineLookup.CheckAccess(host, typeof(TEntity), info, user);
 
         mutate?.Invoke(entity);
         sm.ApplyStampBoxed(info.Verb, fromState, entity);

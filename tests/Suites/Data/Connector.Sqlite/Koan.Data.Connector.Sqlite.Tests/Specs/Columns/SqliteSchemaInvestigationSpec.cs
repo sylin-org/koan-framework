@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.Composition;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Diagnostics;
@@ -15,9 +14,8 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 /// returns refusals as findings, handles absent files/tables without creating them, works under a managed
 /// scope, and leaves the readiness memo untouched.
 /// </summary>
-public sealed class SqliteSchemaInvestigationSpec : IDisposable
+public sealed class SqliteSchemaInvestigationSpec
 {
-    public void Dispose() => ManagedFieldRegistry.Reset();
 
     [Fact]
     public async Task Columns_and_document_reports_succeed_with_zero_row_io_and_no_readiness_on_managed_readwrite()
@@ -63,16 +61,12 @@ public sealed class SqliteSchemaInvestigationSpec : IDisposable
                     ["Koan:Data:Sources:Absent:Adapter"] = "sqlite",
                     ["Koan:Data:Sources:Absent:ConnectionString"] = absentCs
                 })
-                .ConfigureServices(services =>
-                {
-                    services.AddKoan();
-                    using var _ = KoanCompositionScope.Enter(services);
+                .ConfigureServices(services => services.AddKoan(() =>
                     ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
                         StorageName: "__tenant",
                         ClrType: typeof(string),
                         AppliesTo: t => t == typeof(ScopedDocumentEntity),
-                        RequiredIsolation: DataIsolationRequirement.RowScoped));
-                })
+                        RequiredIsolation: DataIsolationRequirement.RowScoped))))
                 .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 

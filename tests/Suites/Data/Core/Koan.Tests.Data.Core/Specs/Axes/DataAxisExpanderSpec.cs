@@ -7,7 +7,6 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
-using Koan.Data.Axes.Tests.Support;
 using Koan.Data.Core.Axes;
 using Koan.Data.Core.Pipeline;
 using Microsoft.Extensions.DependencyInjection;
@@ -99,19 +98,20 @@ public sealed class DataAxisExpanderSpec : IDisposable
     [Fact]
     public void Reads_then_Field_equals_Field_then_Reads()
     {
-        AxisRegistries.ResetAll();
+        // Each order composes its own collection, so neither sees the other's declaration.
+        var readsFirstServices = new ServiceCollection();
         DataAxisExpander.ExpandAxes(new[]
         {
             new Axis().Named("a").AppliesTo(t => t == typeof(Doc)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__a")).Field("__a", typeof(bool)),
-        }, _services);
-        var readsFirst = Shape(ManagedFieldRegistry.ForType(typeof(Doc)).Single());
+        }, readsFirstServices);
+        var readsFirst = Shape(ManagedFieldRegistry.AllIn(readsFirstServices).Single());
 
-        AxisRegistries.ResetAll();
+        var fieldFirstServices = new ServiceCollection();
         DataAxisExpander.ExpandAxes(new[]
         {
             new Axis().Named("a").AppliesTo(t => t == typeof(Doc)).Field("__a", typeof(bool)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__a")),
-        }, _services);
-        var fieldFirst = Shape(ManagedFieldRegistry.ForType(typeof(Doc)).Single());
+        }, fieldFirstServices);
+        var fieldFirst = Shape(ManagedFieldRegistry.AllIn(fieldFirstServices).Single());
 
         fieldFirst.Should().Be(readsFirst);   // identical regardless of verb order — derivation is a post-Declare resolve pass
     }

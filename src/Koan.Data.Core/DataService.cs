@@ -187,6 +187,8 @@ public sealed class DataService : IDataService
             contributor.Configure(new Lifecycle.EntityLifecycleBuilder<TEntity>(merged));
         }
 
+        // A contributor's transitions are validated by this host's evaluator, as the declared plans were at start.
+        if (merged is not null) Lifecycle.TransitionAccessDeclarations.Validate(merged, _sp);
         return merged ?? plan;
     }
 

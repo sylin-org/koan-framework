@@ -4,7 +4,6 @@ using System.Threading;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
-using Koan.Data.Axes.Tests.Support;
 using Koan.Data.Core.Axes;
 using Koan.Data.Core.Pipeline;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,8 +19,7 @@ namespace Koan.Data.Axes.Tests;
 /// </summary>
 public sealed class ExplainSpec : IDisposable
 {
-    public ExplainSpec() => AxisRegistries.ResetAll();
-    public void Dispose() { _show.Value = false; AxisRegistries.ResetAll(); }
+    public void Dispose() => _show.Value = false;
 
     public sealed class Doc : Koan.Data.Core.Model.Entity { }
     public sealed class Plain : Koan.Data.Core.Model.Entity { }

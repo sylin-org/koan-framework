@@ -157,7 +157,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _fieldTransforms = fieldTransforms ?? new StorageFieldTransformPlan([]);
         _fieldTransform = _fieldTransforms.For(typeof(TEntity));
         _isEntityFamily = EntityTypeCatalog.HasVariants(typeof(TEntity));
-        _managed = ManagedFieldRegistry.ForType(typeof(TEntity));
+        _managed = services is null
+            ? ManagedFieldRegistry.ForType(typeof(TEntity))
+            : ManagedFieldRegistry.ForType(typeof(TEntity), services);
         _scope = scope ?? DataSubjectScope.Empty;
         _sourcePlan = sourcePlan ?? DataSourcePlan.Default;
         _operationHorizon = operationHorizon;
@@ -190,7 +192,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             && !HasIsolationContributor && EqualityShapeIsPushable();
         // The delete operation-override (soft-delete) is a per-(type) constant — registered boot-time, AppliesTo is a
         // static predicate — so resolve it ONCE here (mirrors _managed), not per delete (no per-op registry lock).
-        _deleteOverride = OperationOverrideRegistry.ForDelete(typeof(TEntity));
+        _deleteOverride = services is null
+            ? OperationOverrideRegistry.ForDelete(typeof(TEntity))
+            : OperationOverrideRegistry.ForDelete(typeof(TEntity), services);
         _notYetDeleted = _deleteOverride is null ? null : NotYetOverridden(_deleteOverride);
         _lifecycle = lifecycle;
     }

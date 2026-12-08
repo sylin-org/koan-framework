@@ -282,14 +282,16 @@ public sealed class VectorFilteringSpec
         }
 
         // OperationSourced managed-field predicate is excluded by CombineWriteStamped and does NOT fail compose.
-        ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-            StorageName: "__v6_archived",
-            ClrType: typeof(bool),
-            AppliesTo: t => t == typeof(ScopedPlainDoc)));
         await using (var sp = Build<ScopedPlainDoc>("op-sourced", plainFactory, s =>
             s.AddSingleton<IReadFilterContributor>(new StaticScopeContributor(typeof(ScopedPlainDoc),
-                Filter.Eq("__v6_archived", "live")))))
+                Filter.Eq("__v6_archived", "live"))),
+            declare: () => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
+                StorageName: "__v6_archived",
+                ClrType: typeof(bool),
+                AppliesTo: t => t == typeof(ScopedPlainDoc)))))
+        using (AppHost.PushScope(sp))
         {
+            // The managed field is this host's declaration, so the compose reads it while this host is bound.
             sp.GetRequiredService<IVectorService>().TryGetRepository<ScopedPlainDoc, string>().Should().NotBeNull();
         }
     }
@@ -383,13 +385,18 @@ public sealed class VectorFilteringSpec
     private static ServiceProvider Build<TEntity>(
         string spaceName,
         IVectorStoreFactory factory,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null,
+        Action? declare = null)
         where TEntity : class, IEntity<string>
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddKoan(koan => koan.Data.Source("Default").Vector<TEntity>(s => s.Name(spaceName).Dimensions(2)));
+        services.AddKoan(koan =>
+        {
+            koan.Data.Source("Default").Vector<TEntity>(s => s.Name(spaceName).Dimensions(2));
+            declare?.Invoke();
+        });
         services.RemoveAll<IVectorAdapterFactory>();
         services.AddSingleton<IVectorAdapterFactory>(factory);
         configure?.Invoke(services);

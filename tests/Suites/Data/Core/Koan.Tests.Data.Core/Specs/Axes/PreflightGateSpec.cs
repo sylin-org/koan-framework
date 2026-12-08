@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Axes.Tests.Support;
 using Koan.Data.Core.Axes;
 using Koan.Data.Core.Pipeline;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,11 +15,8 @@ namespace Koan.Data.Axes.Tests;
 /// ambient-gated equality axis (tenancy) yields no boot fold, and an app with no axis at all is untouched. The
 /// environment-aware warn/refuse behavior is proven end-to-end against a real boot in the tenancy suite.
 /// </summary>
-public sealed class PreflightGateSpec : IDisposable
+public sealed class PreflightGateSpec
 {
-    public PreflightGateSpec() => AxisRegistries.ResetAll();
-    public void Dispose() => AxisRegistries.ResetAll();
-
     [Fact]
     public void No_read_contributor_at_all_is_a_no_op()
     {

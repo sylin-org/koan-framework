@@ -1,16 +1,17 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Koan.Core.Composition;
-using Koan.Core.Hosting.App;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Abstractions.Pipeline;
 
 /// <summary>Host-owned managed-field declarations behind Koan's terse composition facade.</summary>
+/// <remarks>
+/// <see cref="Register"/> declares into the catalog of the host being composed and throws outside a composition.
+/// Reads answer from the open composition first, then the bound host; a hostless read sees no fields.
+/// </remarks>
 public static class ManagedFieldRegistry
 {
-    private static readonly ManagedFieldCatalog FallbackCatalog = new();
-
     public static bool IsEmpty => Current()?.IsEmpty ?? true;
 
     public static IReadOnlyList<ManagedFieldDescriptor> All => Current()?.All ?? [];
@@ -26,6 +27,18 @@ public static class ManagedFieldRegistry
     {
         ArgumentNullException.ThrowIfNull(entityType);
         return Current()?.ForType(entityType) ?? [];
+    }
+
+    /// <summary>
+    /// The managed fields that apply to <paramref name="entityType"/> on the host <paramref name="services"/> belongs to.
+    /// A reader that already holds its host's provider reads that host's catalog rather than the calling flow's.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IReadOnlyList<ManagedFieldDescriptor> ForType(Type entityType, IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(services);
+        return (services.GetService(typeof(ManagedFieldCatalog)) as ManagedFieldCatalog)?.ForType(entityType) ?? [];
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -55,69 +68,18 @@ public static class ManagedFieldRegistry
                 nameof(name));
     }
 
-    /// <summary>Clears only the current composition, active host, or standalone test fallback; never changes another host.</summary>
-    public static void Reset() => ResetForTesting();
-
-    /// <summary>Clears only the current composition, active host, or standalone test fallback; never changes another host.</summary>
-    public static void ResetForTesting()
-    {
-        if (TryGetHostCatalog(out var hostCatalog))
-        {
-            hostCatalog.Reset();
-            return;
-        }
-        if (KoanCompositionScope.TryGetServices(out var services))
-        {
-            FindAttached(services)?.Reset();
-            return;
-        }
-        FallbackCatalog.Reset();
-    }
-
     private static ManagedFieldCatalog Composition()
-        => KoanCompositionScope.TryGetServices(out var services)
-            ? Attach(services)
-            : FallbackCatalog;
+        => KoanCompositionScope.Declare("ManagedFieldRegistry.Register", static () => new ManagedFieldCatalog());
 
     private static ManagedFieldCatalog Attach(IServiceCollection services)
-    {
-        var catalog = FindAttached(services);
-        if (catalog is not null) return catalog;
-        catalog = new ManagedFieldCatalog();
-        services.AddSingleton(catalog);
-        return catalog;
-    }
+        => KoanCompositionScope.Attach(services, static () => new ManagedFieldCatalog());
 
     private static ManagedFieldCatalog? FindAttached(IServiceCollection services)
-        => services.Where(static descriptor => descriptor.ServiceType == typeof(ManagedFieldCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance).OfType<ManagedFieldCatalog>().LastOrDefault();
+        => KoanCompositionScope.Find<ManagedFieldCatalog>(services);
 
-    private static ManagedFieldCatalog? Current()
-    {
-        if (TryGetHostCatalog(out var hostCatalog))
-            return hostCatalog;
-        if (KoanCompositionScope.TryGetServices(out var services))
-            return FindAttached(services);
-        return FallbackCatalog;
-    }
-
-    private static bool TryGetHostCatalog(out ManagedFieldCatalog hostCatalog)
-    {
-        try
-        {
-            if (AppHost.Current?.GetService(typeof(ManagedFieldCatalog)) is ManagedFieldCatalog catalog)
-            {
-                hostCatalog = catalog;
-                return true;
-            }
-        }
-        catch (ObjectDisposedException)
-        {
-            // A previous test or stopped host may still sit in AppHost.Current after disposal.
-        }
-        hostCatalog = null!;
-        return false;
-    }
+    // The open composition's catalog first, then the bound host's; a hostless read sees nothing because nothing can
+    // have been declared without a host.
+    private static ManagedFieldCatalog? Current() => KoanCompositionScope.Find<ManagedFieldCatalog>();
 
     internal sealed class ManagedFieldCatalog
     {
@@ -147,15 +109,6 @@ public static class ManagedFieldRegistry
         public IReadOnlyList<ManagedFieldDescriptor> ForType(Type type) =>
             _isEmpty ? [] : _byType.GetValue(type, Build).All;
 
-        public void Reset()
-        {
-            lock (_gate)
-            {
-                _descriptors.Clear();
-                _byType = new ConditionalWeakTable<Type, TypeFields>();
-                _isEmpty = true;
-            }
-        }
 
         private TypeFields Build(Type type)
         {

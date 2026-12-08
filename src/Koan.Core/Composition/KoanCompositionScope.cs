@@ -64,6 +64,20 @@ public static class KoanCompositionScope
     }
 
     /// <summary>
+    /// Declares into the composed catalog <typeparamref name="T"/> exactly as <see cref="Declare{T}(string, Func{T})"/>
+    /// does, and when this declaration creates the catalog also registers the same instance under each of
+    /// <paramref name="aliases"/>, so a host resolving one of the catalog's interfaces reaches the very object declared into.
+    /// </summary>
+    /// <exception cref="ArgumentException">An alias is not implemented by the created catalog.</exception>
+    public static T Declare<T>(string operation, Func<T> create, params Type[] aliases) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        ArgumentNullException.ThrowIfNull(aliases);
+        var services = RequireServices(operation);
+        return SemanticCompositionSession.GetOrCreate(services).FindOrAddCatalog(services, create, operation, aliases);
+    }
+
+    /// <summary>
     /// Attaches the composed catalog <typeparamref name="T"/> to <paramref name="services"/>: finds the one it holds
     /// or adds the one <paramref name="create"/> makes. Module registration uses it so constructor-injected readers
     /// always resolve a catalog, declared into or not. Idempotent per collection; no open composition is required.

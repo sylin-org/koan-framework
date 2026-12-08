@@ -107,9 +107,18 @@ internal sealed class SemanticCompositionSession
     /// refused once this composition has frozen: the catalog then belongs to a built host and no longer changes.
     /// </summary>
     public T FindOrAddCatalog<T>(IServiceCollection services, Func<T> create, string? operation) where T : class
+        => FindOrAddCatalog(services, create, operation, aliases: []);
+
+    /// <summary>
+    /// As <see cref="FindOrAddCatalog{T}(IServiceCollection, Func{T}, string?)"/>; a catalog this call creates is also
+    /// registered under each of <paramref name="aliases"/> as the same instance.
+    /// </summary>
+    public T FindOrAddCatalog<T>(IServiceCollection services, Func<T> create, string? operation, IReadOnlyList<Type> aliases)
+        where T : class
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(create);
+        ArgumentNullException.ThrowIfNull(aliases);
         lock (services)
         {
             if (operation is not null && IsFrozen)
@@ -128,7 +137,16 @@ internal sealed class SemanticCompositionSession
             {
                 catalog = create() ?? throw new InvalidOperationException(
                     $"The factory for composed catalog '{typeof(T).FullName}' returned null.");
+                foreach (var alias in aliases)
+                {
+                    if (alias is null || !alias.IsInstanceOfType(catalog))
+                        throw new ArgumentException(
+                            $"Composed catalog '{typeof(T).FullName}' cannot be registered as '{alias?.FullName ?? "null"}'.",
+                            nameof(aliases));
+                }
+
                 services.AddSingleton(catalog);
+                foreach (var alias in aliases) services.AddSingleton(alias, catalog);
             }
 
             index[typeof(T)] = catalog;

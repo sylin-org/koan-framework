@@ -233,7 +233,7 @@ public readonly struct EntityScope<TEntity>
         if (ProjectionExpressionAnalyzer.TryExtractSingleFieldPath(selector, out var fieldPath))
         {
             ProjectionExpressionAnalyzer.ValidateFieldPolicy(typeof(TEntity), fieldPath);
-            EntityMetadataProvider.FieldAccessEvaluator?.DemandReadPaths(typeof(TEntity), [fieldPath]);
+            (Koan.Core.Hosting.App.AppHost.Current?.GetService(typeof(IEntityFieldAccessEvaluator)) as IEntityFieldAccessEvaluator)?.DemandReadPaths(typeof(TEntity), [fieldPath]);
             return EntityOperations<TEntity>.Current.Aggregate<TResult>(BuildQuery(), kind, fieldPath, ct);
         }
 

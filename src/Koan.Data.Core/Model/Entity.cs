@@ -21,16 +21,16 @@ public abstract partial class EntityBase : IEntity
 
     internal static IRelationshipMetadata ResolveRelationshipService()
     {
-        var accessor = EntityMetadataProvider.RelationshipMetadataAccessor;
         var services = Koan.Core.Hosting.App.AppHost.Current;
-        if (accessor != null && services != null)
-        {
-            return accessor(services);
-        }
-
         // Child edges are the host catalog's (data 2): without a host there is none to read.
-        throw new InvalidOperationException(
-            "Relationship navigation reads the host's Entity catalog. Compose the host with builder.Services.AddKoan() first.");
+        if (services is null)
+            throw new InvalidOperationException(
+                "Relationship navigation reads the host's Entity catalog. Compose the host with builder.Services.AddKoan() first.");
+
+        return services.GetService(typeof(IRelationshipMetadata)) as IRelationshipMetadata
+            ?? throw new InvalidOperationException(
+                "Relationship navigation reads the host's Entity catalog, and this host does not compose Koan Data. " +
+                "Reference Koan.Data.Core and compose the host with builder.Services.AddKoan().");
     }
 }
 
