@@ -19,7 +19,7 @@ Do not read the whole ledger or every spec. Read what the card cites.
 ## 2. State (2026-12-08)
 
 - Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0`, `S1` and `S2` are committed. S1-Q1 is answered: the owner
-  accepted the [read-window sketch](docs/initiatives/data-spine/READ-WINDOW.md) (2026-12-08); its cards `RW1` to `RW7` run after `C1`.
+  accepted the [read-window sketch](docs/initiatives/data-spine/READ-WINDOW.md) (2026-12-08); its cards `RW1` to `RW7` run after `C1`. The test-host cards `T1` to `T6` ([TEST-HOSTS.md](docs/initiatives/adapter-convergence/TEST-HOSTS.md)) run before `C1` (owner, 2026-12-08).
   The owner prefers realignment over patches: a defect in a structure an `RW` card removes stays a red spec until then. .NET 10, Windows, PowerShell 7.
 - Local `dev` is far ahead of every remote. **Never push.** The owner decides when (ledger, decision `O1`).
 - ARCH-0151: every adapter card is done (record 14 of 14, vector 11 of 11, AI, auth, cache, messaging,
@@ -40,24 +40,30 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | 3 | `S2` | The last legacy fakes | Sonnet | Done (build 0 errors; Data.Core 1066/1066; Redis cache 23 + 1 skipped) |
 | 4 | `Z1` | Delete the bridges | Sonnet | Not started |
 | 5 | `M3` | No ambient read below the entry | Sonnet | Not started |
-| 6 | `C1` ⚑ | Certification of the converged tree | Haiku runs, Opus triages | Not started |
-| 7 | `RW1` | Read window: acceptance specs, red | Sonnet | Not started |
-| 8 | `RW2` ⚑ | Read window: the window as a contract axis | Opus | Not started |
-| 9 | `RW3` ⚑ | Read window: the plan | Opus | Not started |
-| 10 | `RW4` ⚑ | Read window: one executor, the continuation machine | Opus | Not started |
-| 11 | `RW5` | Read window: consumers off their own planners | Sonnet | Not started |
-| 12 | `RW6` | Read window: deletions | Sonnet | Not started |
-| 13 | `RW7` ⚑ | Read window: sorted streams seek (`R79`) | Opus, owner `O4` | Not started |
-| 14 | `F1` ⚑ | The HTTP source tool, on Qdrant and Weaviate | Opus | Not started |
-| 15 | `F2` | Port Chroma, Milvus, the search-engine base, CouchDB | Sonnet | Not started |
-| 16 | `F3` ⚑ | Non-HTTP factories: measure and propose, no code | Opus | Not started |
-| 17 | `E8` | Failure by code in RedisVector and MongoAtlasVector | Sonnet | Not started |
-| 18 | `Z2` | Measure against the baseline | Haiku | Not started |
-| 19 | `Z3` | Documents, skills, records | Sonnet | Not started |
-| 20 | `C2` ⚑ | Final certification and close | Opus | Not started |
+| 6 | `T1` | Test hosts: measure one boot | Sonnet | Not started |
+| 7 | `T2` ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | Not started |
+| 8 | `T3` | Test hosts: discovery once per process | Sonnet | Not started |
+| 9 | `T4` ⚑ | Test hosts: the host owns its scope (parallel runs safe) | Opus, owner `O9` | Not started |
+| 10 | `T5` | Test hosts: the remaining process state moves into the host | Sonnet | Not started |
+| 11 | `T6` | Test hosts: one host per shape, parallel runs on | Sonnet | Not started |
+| 12 | `C1` ⚑ | Certification of the converged tree | Haiku runs, Opus triages | Not started |
+| 13 | `RW1` | Read window: acceptance specs, red | Sonnet | Not started |
+| 14 | `RW2` ⚑ | Read window: the window as a contract axis | Opus | Not started |
+| 15 | `RW3` ⚑ | Read window: the plan | Opus | Not started |
+| 16 | `RW4` ⚑ | Read window: one executor, the continuation machine | Opus | Not started |
+| 17 | `RW5` | Read window: consumers off their own planners | Sonnet | Not started |
+| 18 | `RW6` | Read window: deletions | Sonnet | Not started |
+| 19 | `RW7` ⚑ | Read window: sorted streams seek (`R79`) | Opus, owner `O4` | Not started |
+| 20 | `F1` ⚑ | The HTTP source tool, on Qdrant and Weaviate | Opus | Not started |
+| 21 | `F2` | Port Chroma, Milvus, the search-engine base, CouchDB | Sonnet | Not started |
+| 22 | `F3` ⚑ | Non-HTTP factories: measure and propose, no code | Opus | Not started |
+| 23 | `E8` | Failure by code in RedisVector and MongoAtlasVector | Sonnet | Not started |
+| 24 | `Z2` | Measure against the baseline | Haiku | Not started |
+| 25 | `Z3` | Documents, skills, records | Sonnet | Not started |
+| 26 | `C2` ⚑ | Final certification and close | Opus | Not started |
 
 **A ⚑ card** holds a design ruling or a review. If you are not an Opus-class model, you may still do `Z0`,
-`S2`, `Z1`, `M3`, `RW1`, `RW5`, `RW6`, `F2`, `E8`, `Z2`, `Z3` and the running part of `C1`. At a ⚑ card you cannot do, stop and
+`S2`, `Z1`, `M3`, `T1`, `T3`, `T5`, `T6`, `RW1`, `RW5`, `RW6`, `F2`, `E8`, `Z2`, `Z3` and the running part of `C1`. At a ⚑ card you cannot do, stop and
 report that the queue waits for it.
 
 **After each card:** set its row here and in the ledger's status table to Done with the commit hash and one
@@ -90,7 +96,7 @@ work.
 
 ## 5. What the owner decides, not you
 
-These are recorded in the ledger under "Owner decisions" as `O1` to `O6`. None blocks the queue before the
+These are recorded in the ledger under "Owner decisions" as `O1` to `O9`. None blocks the queue before the
 card named beside it.
 
 | # | Question | Blocks |
@@ -101,3 +107,6 @@ card named beside it.
 | `O4` | How null sort values are segmented when a sorted stream seeks (`R79`); reframed by the read window | `RW7` |
 | `O5` | The size gap after `Z2`: accept with revised estimates, or new cards | `C2` |
 | `O6` | What `dev` becomes on release (2.x or a new major), and the compatibility text in `CLAUDE.md` | release, after `C2` |
+| `O7` | The test host's default store: InMemory, or SQLite in memory per host so SQL paths stay tested | `T2` |
+| `O8` | Which Entities boot readies a table for: every Entity the host composed, or only those on its default route | `T2` |
+| `O9` | A hostless Entity call (no host scope in the flow): throw `MissingHost`, or the entry point always enters the scope so it cannot happen | `T4` |

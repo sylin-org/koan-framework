@@ -67,7 +67,13 @@ work; `C1` and `Z2` are proof and counting and may run on Haiku.
 | S2 | The last legacy fakes | Sonnet | S1 |
 | Z1 | Delete the bridges | Sonnet | S2 |
 | M3 | No ambient read below the entry | Sonnet | Z1 |
-| C1 ⚑ | Certification of the converged tree | Haiku to run, Opus to triage | M3 |
+| T1 | Test hosts: measure one boot | Sonnet | M3 |
+| T2 ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | T1 |
+| T3 | Test hosts: discovery once per process | Sonnet | T2 |
+| T4 ⚑ | Test hosts: the host owns its scope | Opus, owner `O9` | T3 |
+| T5 | Test hosts: the remaining process state moves into the host | Sonnet | T4 |
+| T6 | Test hosts: one host per shape, parallel runs on | Sonnet | T5 |
+| C1 ⚑ | Certification of the converged tree | Haiku to run, Opus to triage | T6 |
 | RW1 | Read window: acceptance specs, red | Sonnet | C1 |
 | RW2 ⚑ | Read window: the window as a contract axis | Opus | RW1 |
 | RW3 ⚑ | Read window: the plan | Opus | RW2 |
@@ -210,6 +216,138 @@ ARCH-0152 §3: the facade captures `EntityContext` once; nothing below it reads 
 **Exit.** No read classified "below" remains. PLAN.md records M3 closed in this reduced form.
 
 **Proof.** Build; `Koan.Tests.Data.Core`; the suites of each project you changed; `forge-verify -Adapter Mongo`.
+
+## T · Test hosts: boot cost and parallel runs (queued 2026-12-08, before C1)
+
+Why: a Data.Core test that boots a host costs 2 to 6 s, and 94 test projects run serially. `Koan.Tests.Data.Core` no
+longer finishes inside its 15-minute bound, and `C1` would spend hours measuring that cost. The cause and the plan are in
+[TEST-HOSTS.md](../TEST-HOSTS.md): a read-only research pass, 22 findings verified, none measured yet.
+
+Two separate causes:
+- **Boot cost.** `TablesAtBoot` readies a table for every Entity in the process, about 279, against one persistent
+  SQLite file. Discovery repeats per boot. Workers start in every host. Data.Core has no shared fixtures.
+- **Serial runs.** `AppHost._global` is last-writer-wins. `KoanIntegrationHost.Start` enters its scope only while it
+  starts. There are 322 direct test writes to `AppHost.Current`, plus static fallback catalogs and `Reset` hooks.
+
+The owner accepts break and rebuild here. A rule is held by an API's shape, never by a guard. Owner decisions `O7` to
+`O9` block the cards named beside them.
+
+## T1 · Measure one boot
+
+1. Record `KoanStartupTimeline` stage durations for one host-booting Data.Core spec, three ways:
+   - SQLite elected, as today;
+   - `Koan:Data:Sources:Default:Adapter=inmemory`;
+   - SQLite with a fresh, empty file.
+2. Record, from a TRX of each run (`--logger trx`), the per-class host count and duration of `Koan.Tests.Data.Core`
+   for both halves.
+
+   Split the suite into two bounded halves:
+   - half A: `FullyQualifiedName~.Specs.Streaming.|FullyQualifiedName~.Specs.Transfers.|FullyQualifiedName~.Specs.Entities.`
+   - half B: the rest.
+
+3. Write the numbers into `TEST-HOSTS.md` §1, and rank the causes by measured time. A cause the measurement does not
+   confirm is struck, not kept.
+
+No code change. **Exit.** §1 holds measured stage times. **Proof.** The numbers and the TRX files, kept under
+`artifacts/test-hosts/`.
+
+## T2 ⚑ · The test host shape, and tables at boot per host
+
+Owner decisions `O7` (test default store) and `O8` (which Entities boot readies) apply.
+
+1. **`Koan.Testing.Hosting`.** `KoanIntegrationHost.Builder.Build` gives each host a fresh temporary content root,
+   deleted on dispose, so a file route belongs to one host by construction. The default store is the `O7` answer,
+   unless the spec names a store. The background workers (jobs, embeddings, TTL purge, outbox sweeper, health probe)
+   are off unless the spec asks for one, through one builder verb. `SpecStores.Host` and `DataCoreRuntimeFixture` use
+   that builder.
+2. **`Koan.Data.Core`.** `TablesAtBoot` takes its Entities from the host's composition (the `O8` answer), not from the
+   process-wide discovery registry, and compiles the set once per host shape. A relational provider readies the set
+   in one connection.
+3. Every suite whose spec relied on the shared `.koan/data/Koan.sqlite`, or on a worker running by default, names
+   what it needs. The suites that fail are fixed one by one.
+
+**Exit.** Measured boot time per host, against T1. **Proof.**
+- build;
+- `Koan.Testing` tests;
+- `Koan.Tests.Data.Core`, both halves;
+- `Koan.Data.Connector.Sqlite.Tests`;
+- the suites that changed;
+- `forge-verify -DockerFree -NoBuild`, both planes.
+
+## T3 · Discovery once per process
+
+The assembly closure, the `Koan.*.dll` scan and the reflection manifest (`AppBootstrapper.cs:149-199`,
+`RegistryManifestLoader.cs:49,148,163`) are facts about loaded types. They are computed once per process, in one lazy
+owner keyed by the set of loaded assemblies. An `Assembly.Load` that failed is not retried on the next boot. Per-host
+filtering stays per host.
+
+This is the one process-level owner the T track keeps: it holds facts about types, not a host's values.
+
+**Proof.** The second boot's discovery time, against T1. Then build, `Koan.Core.Tests`, `Koan.Tests.Integration.Bootstrap`.
+
+## T4 ⚑ · The host owns its scope
+
+Owner decision `O9` (a hostless Entity call) applies. This card makes parallel runs safe.
+
+1. **Core commit (HANDOFF §0.5).** Delete `AppHost._global`, the `Current` setter and `Attach`:
+   - `AppHost.Current` is the flow scope or nothing;
+   - the host binder starts hosted services inside the host's scope;
+   - the application entry point (`RunAsync`, `StartKoan`) enters the scope for the root flow.
+
+   A read with no scope follows `O9`.
+2. **Testing.** `Builder.Start`, `KoanDataSpec.Boot`, `DataCoreRuntimeFixture`, `SpecStores.Host` and
+   `AdapterConformance.Boot` enter the host's scope in the caller's flow before they await start, and leave it on
+   dispose. That is the `KoanTestHost` shape. Deleting the setter turns the 322 test writes into compile errors, and
+   each becomes that shape.
+3. **A concurrency spec, red then green**, as R06-01 did: two hosts start at once and write the same Entity type.
+   Each reads only its own rows, and one stops while the other keeps working.
+4. A dated note in `R06-foundation-capability-ring.md` lifts its stop condition (`:91`), citing this card.
+
+**Proof.**
+- build;
+- `aot-lint`;
+- `Koan.Core.Tests`;
+- `Koan.Testing` tests;
+- `Koan.Tests.Data.Core`, both halves;
+- the concurrency spec;
+- the suites the compile errors touched.
+
+## T5 · The remaining process state moves into the host
+
+Each item has one owner, and each ends without a `Reset`:
+- **The eight fallback catalogs and their `CreateSeededFrom`:** `EventGateway`, `RoleLifecycle`, `AnalyticsCatalog`,
+  `CanonEntityGateway`, `JobEvent`, `JobScheduleRegistry`, `EntitySchedulePlan` and `ManagedFieldRegistry`.
+  Registration requires a composition scope, as `EntityLifecycleBuilder.cs:212-227` does.
+- **`KoanEnv`'s process snapshot.** A hostless read computes from the process environment.
+- **`KoanStartupTimeline`, `ProvenanceRegistry.Instance`, `AppBootstrapper._registrySummary` and its static test
+  seam** live on the composition session.
+- **`EntityMetadataProvider`'s access evaluators** become per-host services.
+- **`EmbeddingRegistry` and `MediaAnalysisRegistry`** become per-host plans. Their `ResetForTesting` is deleted.
+- **`AggregateConfigs.Reset` and `TestHooks`** are deleted with their call sites.
+- **Environment variables that tests set** reach Koan only through host configuration (`Configuration.cs:96-110`).
+  The specs pass in-memory configuration instead.
+
+**Proof.** Build; the overlap spec for each registry that moved (a registration in host A does not run in host B); the
+suites touched.
+
+## T6 · One host per shape, and parallel runs on
+
+1. Data.Core heavy classes boot one host per host shape, in a class or collection fixture, and keep tests apart by
+   partition:
+   - `EntityStreamingSpec`: one fixture per capability profile; a reset that changes only rows does not reboot;
+   - `EntityTransferDsl.Spec`: four shapes;
+   - the three Z1 migrations (`SpecStores`).
+2. Remove `DisableTestParallelization` from every project whose shared state is gone. The order is in TEST-HOSTS.md §3:
+   - Data.Core and the suites whose only reason was `AppHost`, after T4;
+   - the rest, after T5.
+
+   A project with a fixed port or container contention stays serial and is listed, with its reason.
+3. Remove the "disable parallelization" step from `tests/README.md` "Adding a suite" and from
+   `docs/engineering/test-authoring.md:56`.
+
+**Exit.** `Koan.Tests.Data.Core` runs whole, inside its bound, ten times in a row, green. Record the time against T1.
+
+**Proof.** Those ten runs; every project whose attribute was removed, run twice.
 
 ## C1 ⚑ · Certification of the converged tree
 

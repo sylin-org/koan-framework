@@ -97,6 +97,12 @@ Update these three lines before you start a task, so an interruption leaves an a
 | S2 | The last legacy fakes | Done | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (10m37s); `Koan.Cache.Adapter.Redis.Tests` 23 passed, 1 skipped (Docker); no `IDataAdapterFactory`/`IRecordStoreFactory` in tests, samples, tools, templates |
 | Z1 | Delete the bridges | Not started | | |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
+| T1 | Test hosts: measure one boot | Not started | | |
+| T2 | Test hosts: the test host shape, tables at boot per host | Not started | | |
+| T3 | Test hosts: discovery once per process | Not started | | |
+| T4 | Test hosts: the host owns its scope | Not started | | |
+| T5 | Test hosts: the remaining process state moves into the host | Not started | | |
+| T6 | Test hosts: one host per shape, parallel runs on | Not started | | |
 | C1 | Certification of the converged tree | Not started | | |
 | RW1 | Read window: acceptance specs, red | Not started | | |
 | RW2 | Read window: the window as a contract axis | Not started | | |
@@ -222,7 +228,7 @@ shape (ground rule 11), never a new check.
 | R85 | read-window sweep (2026-12-08) | `CascadeByParentIds` re-reads numbered page 1 while deleting and stops when page 1 holds no admitted row (`EntityOperations.KeyErased.cs:108-134`), leaving admitted rows behind. Reported by the sweep; not yet verified by a spec. | `EntityOperations.KeyErased` | Card `RW1` (red spec), green in `RW5` |
 ## Owner decisions
 
-Six are waiting (2026-12-08). None blocks the phase 5 queue before the card named in its last column. The
+Nine are waiting (2026-12-08). None blocks the phase 5 queue before the card named in its last column. The
 recommendation is the consultant's; the decision is the owner's.
 
 | # | Question | Recommendation | Blocks |
@@ -233,6 +239,9 @@ recommendation is the consultant's; the decision is the owner's.
 | O4 | `R79`, reframed by the read window: a sorted stream seeks through `Keyset`; how are null sort values segmented, given provider-defined null placement? | Options and costs to be written by `RW7` | `RW7` |
 | O5 | The size gap `Z2` will report: accept with revised estimates, or ask for cards? | Decide after `Z2` and `F3`, on the per-adapter explanations | `C2` |
 | O6 | What `dev` becomes on release (2.x or a new major), and whether `CLAUDE.md`'s compatibility text or the "no consumers, break and rebuild" rule governs | Decide before the release, after `C2` | release |
+| O7 | The test host's default store (card `T2`): InMemory, or SQLite in memory per host so the SQL paths stay tested in Data.Core | Consultant: InMemory as the default, with SQLite in memory a one-verb choice for the specs that test SQL paths; the relational suites keep their own stores | Blocks `T2` |
+| O8 | Which Entities boot readies a table for (card `T2`): every Entity the host composed, or only those on its default route | Consultant: every Entity the host composed that routes to a source holding transactions; the per-host set is compiled once per shape | Blocks `T2` |
+| O9 | A hostless Entity call, with no host scope in the flow (card `T4`): throw `MissingHost`, or have every entry point enter the scope so it cannot happen | Consultant: both. Entry points (`RunAsync`, `StartKoan`, the test host) enter the scope, and a read that still finds none throws `MissingHost` naming the entry point | Blocks `T4` |
 
 Stated by the owner on 2026-12-08: "I'm completely fine with architecture realignment regardless of splash damage or
 break-and-rebuild needs." A defect found in a structure the [read-window sketch](../data-spine/READ-WINDOW.md) removes is
