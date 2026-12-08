@@ -227,6 +227,10 @@ recommendation is the consultant's; the decision is the owner's.
 | O5 | The size gap `Z2` will report: accept with revised estimates, or ask for cards? | Decide after `Z2` and `F3`, on the per-adapter explanations | `C2` |
 | O6 | What `dev` becomes on release (2.x or a new major), and whether `CLAUDE.md`'s compatibility text or the "no consumers, break and rebuild" rule governs | Decide before the release, after `C2` | release |
 
+Stated by the owner on 2026-12-08: "I'm completely fine with architecture realignment regardless of splash damage or
+break-and-rebuild needs." A defect found in a structure the [read-window sketch](../data-spine/READ-WINDOW.md) removes is
+therefore carried into the rebuild as a red acceptance spec, not patched in place (sketch §7).
+
 Decided on 2026-12-02: the core and data specs are accepted, and the owner decided the five family questions;
 each page's section 12 (auth: section 7) holds the full text.
 

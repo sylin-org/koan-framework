@@ -159,17 +159,42 @@ in the wrong place, and each would be unrepresentable in it.
 - **Cost.** When the store cannot judge the comparison, every call of a continuation reads the whole candidate set:
   correct, recorded, and quadratic for a long stream. The shape makes that visible; it does not make it cheap.
 
-## 7. If accepted: the cards it implies
+## 7. If accepted: break and rebuild
 
-No card is written until this is ruled. In dependency order:
+The owner's standing direction (2026-12-08): architecture realignment is preferred regardless of splash damage or
+rebuild cost. So the defects in §4 are **not** patched in today's structure: each would be fixed inside one of the
+decision points the shape removes. They become the acceptance of the rebuild. No card is written until the sketch is
+ruled. In dependency order:
 
-1. **Fix a, b, e** as defects with failing specs first, in today's structure. They lose rows now.
-2. **The plan type**: filter classes, comparison judge, take kind, continuation rule, one fact; compiled per host
-   shape. Its own specs, no executor moved.
-3. **Executors onto the plan**, one commit each: stream, keyset page (closes S1-Q1), numbered page, count, aggregate
-   fallback, mutation feeds.
-4. **Consumers off their own planners**: Web's second in-memory window and counterpart branching, the relationship
-   executor, job claims, full-text and hybrid search onto *widen*.
-5. **R79** through `Keyset` once its three blockers are settled (owner decision `O4` changes shape).
+1. **Baseline first.** `C1` (certification of the converged tree) runs before the rebuild, so the rebuild has a
+   whole-tree result to be measured against. `S2` and `Z1` land before it as queued: `Z1` deletes the legacy branch,
+   one decision point fewer to move.
+2. **Acceptance specs, red.** Written against the public verbs (`AllStream`, `QueryStream`, `Page`, `Query`,
+   `Count`, `Search`, cascade delete), so they survive every internal change: a stream across an expired row in a
+   full batch (`R83`); a counterpart read that must not see expired rows (`R84`); a cascade whose first page holds no
+   admitted row (`R85`); a store fake whose string comparison is case-insensitive while Koan's is ordinal, read by
+   stream and by keyset page with and without a residual (rule 1); a full-text and a hybrid search whose residual
+   empties the first take (widen). They stay red until step 5; nothing in the old structure is changed to turn
+   them green.
+3. **The window becomes a contract axis.** `QueryDefinition` gains a seek (today it is ANDed into `Filter`, which is
+   how a store can push the comparison while Koan orders). A store accepts the comparison (seek and order) and its
+   take as one unit or declines it whole; per-axis `SortHandled`/`PaginationHandled` reporting goes, and with it the
+   relational non-prefix sort (§4 d). Every `IStoreQuery` adapter is rebuilt onto it, record and vector alike.
+4. **The plan.** Filter classes from `ReadScopeFold.Compose` provenance (pinned, movable, Koan-only), the comparison
+   judge, the take kind (result or batch), the continuation rule (seek or widen), the fixed Koan stage order and one
+   fact. Compiled per host shape from store declarations. Its own specs.
+5. **One executor: the continuation machine.** It replaces `QueryStreamCoordinator`, the keyset and numbered paths
+   of `Data.Page`, `FilterPushdownCoordinator.Finalize`'s per-axis fallback, the aggregate and count fallbacks and
+   `QueryCandidates`' post-window scope filter. The step-2 specs turn green here, and S1-Q1 closes.
+6. **Consumers off their own planners**: Web's second in-memory window and its counterpart branching, the MCP
+   tool executor's copy of it, the relationship executor, the job ledger's claim loop, mutation feeds (cascade,
+   set-null, purge, mass delete) onto the seek continuation, full-text and hybrid search onto widen.
+7. **Deletions**, no shims: `QueryFallbackFacts` and the `StreamExecution` vocabulary (one fact replaces both),
+   `MaterializedAllCandidates`, `RepositoryHandledPagination`, `EnsureOrderForPage` and `EnsureTotalOrder` (one
+   total-order stage), DATA-0170's refusal (a dated amendment to that ADR), and every refusal for a missing
+   mechanism that is not marked `Required`.
+8. **R79** through `Keyset` once its three blockers (§5) are settled; owner decision `O4` becomes "how are null
+   sort values segmented", not "page or materialise".
 
-Card 1 can run now. Cards 2 to 5 overlap `Z1` (which deletes the legacy branch) and should follow it.
+`M3` (ambient reads below the entry) is independent and can run beside steps 2 to 4. `C2` certifies the result
+against step 1's baseline.
