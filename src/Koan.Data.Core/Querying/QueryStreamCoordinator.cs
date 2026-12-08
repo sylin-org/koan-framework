@@ -155,6 +155,7 @@ internal static class QueryStreamCoordinator
             ? identityFirst
             : null;
         object? cursor = null;
+        object? previousPageLast = null;
         var pageNumber = 1;
         var selectedRecorded = false;
         while (true)
@@ -241,6 +242,16 @@ internal static class QueryStreamCoordinator
                 cursor = last;
                 continue;
             }
+
+            // A numbered-page provider that ignores the requested page hands the same rows back forever. The
+            // receipt says it handled pagination, so trust would run to int.MaxValue; refuse when the page
+            // does not advance instead.
+            if (Equals(last, previousPageLast))
+                throw Reject<TEntity>(facts, provider,
+                    Infrastructure.Constants.Diagnostics.Reasons.InvalidStreamReceipt,
+                    "The provider returned the same page for a later page number; it must apply the requested page before materialization.",
+                    batchSize);
+            previousPageLast = last;
 
             // Qualified adapters currently express OFFSET/Skip as Int32. The next provider request
             // would calculate pageNumber * batchSize, so refuse before that multiplication can wrap.

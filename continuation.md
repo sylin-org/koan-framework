@@ -22,9 +22,11 @@
 ## 2. Exact Repository & Epic State (2026-12-07)
 
 - **Workspace:** `E:\repo\github\sylin-org\koan-framework` (.NET 10, Windows, pwsh).
-- **Git branch:** `dev` at `V16` (`V16a` `9b60fe5c7`, `V15` `3b2964073`, `V14` `19cce0358`, `V13` `26d2b3af4`, `V12` `55e2239fc`, `V11` `6b190a7dd`, `V10` `7b11d1e72`, `V9` `374af0272`, `V8` `03fee0f4a`, `V7` `567177152`, `V6` `e3d062c3d`, `V5` `9deb6d927`, `V4` `f4957d2db`, `V3` `0794e1965`, `V2` `066995315`, `V1b` `3a24b68c0`, `V1a` `393cd9101`).
-  - Pre-existing untracked script at repo root: `AGY-Q01-Trial2.ps1` (keep untouched and untracked).
-- **Verified committed progress:** **`103 / 106` cards (`97.2%`)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining; **the Vector phase is complete (`V1`–`V16`, `11/11` stores)** with `forge-verify -All -Plane vector` **11/11 GREEN** at an equal **45** conformance methods each; `VectorCaps`, `VectorAdapterNaming`, and the legacy adapter bridge are deleted.
+- **Git branch:** `dev`, no remote push. Latest work: the vector close (`V16`), the data-spine milestones, and ARCH-0153 `A1` + the streaming fixture shape. `AGY-Q01-Trial2.ps1` stays untracked.
+- **Three initiatives are active, in this order:**
+  - **ARCH-0151 adapter convergence:** record plane `14/14` and vector plane `11/11` stores converged; vector phase `V1`–`V16` complete (`forge-verify -All -Plane vector` GREEN at an equal 45 conformance methods each). `R69` was closed by ARCH-0152 M1c. Remaining: Phase 5 `Z1`–`Z3` (delete the record legacy bridges, re-measure, archive).
+  - **ARCH-0152 data spine:** `M1` (contracts, binding inversion, R69) and `M2` (facet registry; Vector, Search, Policy and Storage facets; `M2c` recorded) are committed. Remaining: `M3` (one operation plan below the entry) and `M5`.
+  - **ARCH-0153 data plane:** ADR `63be9523c`; `A1` `00cb3c0fe` (provider identity on `IAdapterFactory`). `EntityStreamingSpec` is **56/56** by rebooting the host per capability shape (`d76c45724`); its fake is still legacy. A stream guard now refuses a numbered-page provider that does not advance (`QueryStreamCoordinator`). Remaining: migrate the streaming and transfer fakes and the packaging probe, delete `IDataAdapterFactory` / `IRecordStoreFactory` / `LegacyPath`, then the other seven accepted decisions (`ScopeIdentity`, variant state machine, vector pipeline split, composed conformance, options schema, naming service, failure codes).
 
 | Phase | Cards | State | Progress |
 |---|---|---|---|
@@ -42,19 +44,19 @@
 
 ## 3. Work Queue (execute one bounded closed unit at a time)
 
-### Unit 1 (Immediate): ARCH-0152 `M2a` (Entity descriptor facet contract and registry)
-- The data spine plan is [docs/initiatives/data-spine/PLAN.md](docs/initiatives/data-spine/PLAN.md); M1 is complete and **R69 is closed** (the vector register has no open row).
-- **`M2a`**: introduce `IEntityFacet` with a pillar-owned `Compile(Type)`, expose `Facet<T>()` from `EntityDescriptor`, and keep the current members internally until the last facet moves. Then move one pillar facet at a time (`M2b`: Vector, Search, AI, Web/MCP, Classification, Data/Mapping), one commit each.
-- Proof for `M2a`: descriptor equality specs, mapping compiler, registry generator, `aot-lint`, Data core.
+### Unit 1 (Immediate): finish the streaming/transfer store migration, then delete the legacy adapter contract
+- **Where it is:** `EntityStreamingSpec` is green (56/56) on its legacy fake because the fixture reboots the host after each `_repository.Reset(...)`, so compiled capabilities match the declared posture. Wrapping the fake in a primitive `IDataStore` + `IStoreQuery<TEntity,TKey>` (the interface `PrimitivePath` actually reads) is the next attempt; it must reproduce the fake's `SupportsBoundedPaging`, `SupportsOptimizedCount`, `SupportsProjection`, `FilterSupport` and `FilterExecution` exactly.
+- **A guard now exists:** `QueryStreamCoordinator` refuses a numbered-page provider whose page does not advance instead of trusting the receipt to `int.MaxValue`. A wrapper that claims `PaginationHandled` but ignores the page now rejects; it does not spin.
+- **Then:** migrate `EntityTransferDsl.Spec` and the packaging probe, delete `IDataAdapterFactory`, `IRecordStoreFactory` and `LegacyPath`, and rerun Data core plus the affected connector suites.
+- **Then:** ARCH-0152 `M3`/`M5`, then ARCH-0151 `Z1`–`Z3`.
 - Check `§0.5` Core commit isolation before editing any `src/Koan.Core*` or `src/Koan.Testing` file.
-- Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder, and check for a lingering `Koan.Tests.Data.Core.exe` holding the test binary.
-- Adapter-convergence reminder: after ARCH-0152, the remaining phase 5 work there is `Z1`–`Z3` (delete the record legacy bridges, re-measure, archive ARCH-0151).
+- Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder, and check for a lingering `Koan.Tests.Data.Core.exe` holding the test binary. Never launch the 29-reboot streaming suite without a bounded timeout.
 
 ---
 
 ### Final Unit: Phase 5 Close (`Z1`–`Z3`)
 - Per `docs/initiatives/adapter-convergence/README.md`:
-  - **`Z1`**: delete remaining bridges (`LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IDescribesCapabilities` for non-data families — confirm `0` callers left).
+  - **`Z1`**: delete remaining bridges (`LegacyPath` and the legacy adapter contract after the fake migration, `IDescribesCapabilities` for non-data families — confirm `0` callers left). `LegacyStoreAmbient` and `CurrentDataOperation` are already deleted (ARCH-0152 M4).
   - **`Z2`**: re-measure adapter sizes & removal counts vs `BASELINE.md` and run the full solution verification suite.
   - **`Z3`**: ensure all Consolidation Register rows are closed, mark `ARCH-0151` and adapter standards `"implemented"`, archive the initiative, AND refresh adapter-authoring documentation for both humans and agents onto the converged contracts: update `docs/engineering/adding-a-connector.md` and `docs/engineering/adapter-standards.md` (covering all 9 adapter kinds), update `.agents/skills/koan-create-adapter/SKILL.md`, rewrite `references/{data,document,vector,ai}.md`, and author the 5 missing agent playbooks (`key-value.md`, `storage.md`, `cache.md`, `messaging.md`, `auth.md`).
 
