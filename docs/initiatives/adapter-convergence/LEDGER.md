@@ -19,7 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `T2b`, then `T2c` (owner, 2026-12-08: the test-host cards come first). Card `M3` is parked in `git stash` (`M3 parked: ...`): implemented, Mongo 181/181, Jobs, Cache green; its Data.Core proof showed one streaming failure, not yet explained, and the rest of the suite overran its bound. It resumes after `T6`, when Data.Core is fast. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **Next task:** card `T4` (owner, 2026-12-08: the test-host cards come first). Card `M3` is parked in `git stash` (`M3 parked: ...`): implemented, Mongo 181/181, Jobs, Cache green; its Data.Core proof showed one streaming failure, not yet explained, and the rest of the suite overran its bound. It resumes after `T6`, when Data.Core is fast. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
 > **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
 > **Latest slices:** `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
@@ -98,8 +98,8 @@ Update these three lines before you start a task, so an interruption leaves an a
 | Z1 | Delete the bridges | Done | `7485ef750` (core), `37c7db196` (naming), this commit (data) | build 0 errors; `Koan.Core.Tests` 599/599; `Koan.Tests.Data.Core` 1069/1069 (four bounded runs); `aot-lint` OK; `forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45); exit grep empty |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
 | T1 | Test hosts: measure one boot | Done | this commit | TEST-HOSTS.md §1: start 9.1-11.4 s on the shared SQLite file (2,858 tables), 2.0 s on a fresh file, 65-105 ms on InMemory; discovery under 0.1 s; per-class TRX moved to `T2` |
-| T2 | Test hosts: the test host shape, tables at boot per host | In progress: `T2a` done | `ea7a97053`, `649cee91c`, `128cfebfa` | Data.Core 1,073/1,073 in 1 m 29 s, one run (was about 34 min); `T2b` (`TablesAtBoot` per host) and `T2c` (workers off) next |
-| T3 | Test hosts: discovery once per process | Not started | | |
+| T2 | Test hosts: the test host shape, tables at boot per host | Done (reduced: per-host Entity set is `R92`; workers moved to `T5`) | `ea7a97053`, `649cee91c`, `128cfebfa`, `e6b006308` | Data.Core 1,073/1,073 in one run (was about 34 min); SQLite connector 3 m 47 s (was 7 m 23 s) |
+| T3 | Test hosts: discovery once per process | Done | `bb90cc612` | `AddKoan()` 47-55 ms per boot (was 65-80); Data.Core 1,073/1,073 in 1 m 13 s |
 | T4 | Test hosts: the host owns its scope | Not started | | |
 | T5 | Test hosts: the remaining process state moves into the host | Not started | | |
 | T6 | Test hosts: one host per shape, parallel runs on | Not started | | |
@@ -230,6 +230,7 @@ shape (ground rule 11), never a new check.
 | R87 | Z1 (2026-12-08) | `IDataRepositoryTraits` / `DataRepositoryTraits` have no implementer and no reader: the deleted reflective `DataCapabilities.FromRepository` was the only one. Its doc still calls it transitional for legacy repositories | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
 | R88 | Z1 (2026-12-08) | `IMutationOutcomeRepository<,>` has no implementer in `src`; its readers (`LegacyPath`, the reflective reader) are deleted. The store path serves `UpsertWithOutcome` for every store (`PrimitivePath` sets `MutationOutcomes`). Text that named it as a seam is corrected in `Z1` | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
 | R89 | Z1 (2026-12-08) | `DataCapabilities.Primitive` and `StorePathCapabilities.Primitive` are true on every bound path now that `PrimitivePath` is the only path; the flag distinguishes nothing | `Koan.Data.Abstractions` capability model | Delete in `Z3`, with the `Primitive` capability id if one is published |
+| R92 | T2b (2026-12-08) | `TablesAtBoot` readies every Entity the process discovered, not the Entities the host composed (`O8`): no per-host Entity set exists (`EntityCatalog`, `DataApplicationManifest` and `KoanRegistry` are process-wide in membership). On SQLite the boot now costs under 0.5 s and on the InMemory test default nothing | Data composition | A host-scoped Entity set, compiled at composition; then `TablesAtBoot`, `TtlPurgeService` and `LexicalIndexHealthContributor` read it |
 
 ## Owner decisions
 
@@ -4925,3 +4926,31 @@ SqliteVec 45).
 **Not done in T2a.** File routes that resolve against the process working directory instead of the content root (Json
 data, local storage, the SQLite cache, storage replica state, the blob spill, classification keys) are not isolated
 by the new content root. They move to card `T5` with the rest of the process state.
+
+### 2026-12-08 — Phase 5 (T2b, T2c, T3): SQLite readiness pooled, workers moved to T5, discovery once per process
+
+**T2b (`e6b006308`).** A SQLite source opened every read-only connection unpooled, and readiness validates each
+Entity's table twice (before and after provisioning), so a boot that readied about 150 tables opened about 300 fresh
+native connections with their pragmas. The read-only connection is now pooled, and its string is registered with the
+others, so disposal still clears the pool and releases the file. A fresh-file boot starts in **0.44 s instead of 1.4 s**
+(probe, boots 2 to 4). `Koan.Data.Connector.Sqlite.Tests` **367/367 in 3 m 47 s** (was 7 m 23 s); `forge-verify` Sqlite
+record 33/33 in 10.2 s (was 24.5 s), SqliteVec vector 45/45.
+
+The per-host Entity set of `O8` is **not** done, and it is not a one-line change: `EntityCatalog`,
+`DataApplicationManifest` and `KoanRegistry` are all process-wide in membership (`EntityDescriptor.BuildCatalog`
+reads the static `Declared` set), so "the Entities this host composed" does not exist as a narrower set yet. With
+InMemory as the test default `TablesAtBoot` does nothing, and on SQLite it now costs under half a second, so the
+narrowing is register row `R92`, not a T card.
+
+**T2c moved to `T5`.** T1 measured background workers as no boot cost. Turning them off by default is about isolation
+between hosts, not speed, and the research found no single switch to reuse: `Koan:BackgroundServices:Enabled` stops
+only Jobs and the outbox sweeper, while TTL purge, the embedding worker and the health probes each have their own
+option, and three Data/AI specs wait on a worker running by default. One Core-owned worker switch goes into `T5`.
+
+**T3 (`bb90cc612`).** The assembly closure (loaded assemblies, their references, the embedded module manifest, the
+loose `Koan.*.dll` files, and the manifest loader over each) was rebuilt on every `AddKoan()`, retrying every failed
+`Assembly.Load` and reading every `Koan.*.dll` from disk. One process-level owner in `AppBootstrapper` computes it once
+and reuses it while the number of loaded assemblies is unchanged; a boot that finds more computes again, and a spec
+that replaces the manifest loader always computes. `AddKoan()` costs **47 to 55 ms instead of 65 to 80 ms** per boot.
+Proof: build 0 errors; `Koan.Core.Tests` 608/608; `Koan.Tests.Integration.Bootstrap` 25/25; `Koan.Tests.Data.Core`
+**1,073/1,073 in 1 m 13 s**.

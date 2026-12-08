@@ -41,8 +41,8 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | 4 | `Z1` | Delete the bridges | Sonnet | Done (`7485ef750` core, `37c7db196`, data commit; exit grep empty; Data.Core 1069/1069 (four bounded runs)) |
 | 5 | `M3` | No ambient read below the entry | Sonnet | Parked in `git stash` until after `T6` (Data.Core proof pending: one streaming failure to explain); ledger drafts in `local/m3-parked/` |
 | 6 | `T1` | Test hosts: measure one boot | Sonnet | Done (TEST-HOSTS.md §1) |
-| 7 | `T2` ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | In progress: `T2a` done (Data.Core 1 m 29 s); `T2b`, `T2c` next |
-| 8 | `T3` | Test hosts: discovery once per process | Sonnet | Not started |
+| 7 | `T2` ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | Done (reduced; `R92`, workers to `T5`) |
+| 8 | `T3` | Test hosts: discovery once per process | Sonnet | Done (`bb90cc612`) |
 | 9 | `T4` ⚑ | Test hosts: the host owns its scope (parallel runs safe) | Opus, owner `O9` | Not started |
 | 10 | `T5` | Test hosts: the remaining process state moves into the host | Sonnet | Not started |
 | 11 | `T6` | Test hosts: one host per shape, parallel runs on | Sonnet | Not started |

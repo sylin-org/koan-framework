@@ -324,6 +324,9 @@ Each item has one owner, and each ends without a `Reset`:
 - **`EntityMetadataProvider`'s access evaluators** become per-host services.
 - **`EmbeddingRegistry` and `MediaAnalysisRegistry`** become per-host plans. Their `ResetForTesting` is deleted.
 - **`AggregateConfigs.Reset` and `TestHooks`** are deleted with their call sites.
+- **Background workers** (moved from `T2`, 2026-12-08): one Core-owned switch every hosted worker honours, off in test
+  hosts unless a spec asks. Today `Koan:BackgroundServices:Enabled` stops only Jobs and the outbox sweeper; TTL purge,
+  the embedding worker and the health probes each read their own option.
 - **Environment variables that tests set** reach Koan only through host configuration (`Configuration.cs:96-110`).
   The specs pass in-memory configuration instead.
 
