@@ -100,110 +100,10 @@ public static class AppBootstrapper
         KoanStartupTimeline.Mark(KoanStartupStage.BootstrapStart);
         _bootFailures = new List<ModuleFailure>();
         _bootFacts = new List<KoanFact>();
-        // Build a closure of loaded + referenced assemblies and populate AssemblyCache
-        var set = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
-        var cache = AssemblyCache.Instance;
+        // The closure of loaded and referenced assemblies is a fact about the process, computed once (T3).
         var verboseAssemblies = string.Equals(Environment.GetEnvironmentVariable("KOAN_VERBOSE_ASSEMBLIES"), "1", StringComparison.OrdinalIgnoreCase);
-        var assemblyLog = new List<(Assembly Assembly, string LoadContext)>();
-        var discoveredAssemblies = new List<Assembly>();
-        // TIER A (fail-fast.json): assembly-closure load failures stay LENIENT — Assembly.Load of
-        // referenced names routinely fails for legitimate reasons (ref-only/trimmed/platform-specific
-        // assemblies; Spring @ConditionalOnClass / ReflectionTypeLoadException precedent) — but are now
-        // COUNTED and surfaced in the KOAN_VERBOSE_ASSEMBLIES output instead of vanishing entirely.
-        var lenientAssemblySkips = 0;
-
-        bool AddAsm(Assembly a, bool isDiscovery = false)
-        {
-            string name;
-            try
-            {
-                name = a.GetName().Name ?? "";
-            }
-            catch (CultureNotFoundException)
-            {
-                // Assembly.GetName() materializes the culture, and a globalization-invariant process
-                // cannot construct one for a satellite resource assembly (Microsoft.Data.SqlClient ships
-                // eleven). A satellite carries resources and no code, so it is never a Koan module —
-                // skip it on the same lenient terms as an unresolvable reference, rather than letting a
-                // localized dependency abort discovery for the whole application.
-                lenientAssemblySkips++;
-                return false;
-            }
-
-            if (!set.ContainsKey(name))
-            {
-                set[name] = a;
-                cache.AddAssembly(a); // Cache for reuse by other components
-                var alc = AssemblyLoadContext.GetLoadContext(a)?.Name ?? "<default>";
-                assemblyLog.Add((a, alc));
-                if (isDiscovery)
-                {
-                    discoveredAssemblies.Add(a);
-                }
-                InvokeManifestLoader(a);
-                return true;
-            }
-            return false;
-        }
-
-        foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) AddAsm(a);
-        if (Assembly.GetEntryAssembly() is { } entry) AddAsm(entry);
-        if (Assembly.GetExecutingAssembly() is { } exec) AddAsm(exec);
-
-        var changed = true; var guard = 0;
-        while (changed && guard++ < 5)
-        {
-            changed = false;
-            var current = set.Values.ToList();
-            foreach (var asm in current)
-            {
-                AssemblyName[] refs;
-                try { refs = asm.GetReferencedAssemblies(); } catch { lenientAssemblySkips++; continue; }
-                foreach (var rn in refs)
-                {
-                    if (set.ContainsKey(rn.Name!)) continue;
-                    // TIER A: an absent reference is a counted skip; a manifest-loader failure is not (ARCH-0138).
-                    if (TryScan(() => Assembly.Load(rn), a => AddAsm(a), out var skipped)) changed = true;
-                    if (skipped) lenientAssemblySkips++;
-                }
-            }
-        }
-
-        // Reference=Intent modules (X-aot-substrate). A connector referenced via <ProjectReference> but never
-        // symbol-used is omitted from the compiled metadata (so the reference fixpoint above can't see it), and
-        // under a single-file publish it leaves no loose Koan.*.dll on disk to scan. The build embeds the Koan
-        // module list (the same @(ReferencePath) Koan-filter that drives the composition lockfile) as the
-        // "koan.modules.manifest" resource in the app assembly — which DOES survive single-file bundling, unlike
-        // the loose DLLs and the .deps.json (DependencyContext.Default is null under single-file). Load each.
-        // Assembly.Load is a no-op for already-loaded assemblies, so this is safe to run unconditionally.
-        lenientAssemblySkips += LoadIntentModulesFromManifest(AddAsm);
-
-        // Loose Koan.*.dll fallback: a directory deployment that drops a module assembly NOT in the embedded
-        // manifest (e.g. a side-loaded plugin, or a consumer that doesn't import the Koan build targets) is
-        // still discovered. No-op under single-file (no loose DLLs).
-        try
-        {
-            var baseDir = AppContext.BaseDirectory;
-            foreach (var file in Directory.GetFiles(baseDir, "Koan.*.dll"))
-            {
-                // TIER A: a bad file is a counted skip; a manifest-loader failure is not (ARCH-0138).
-                TryScan(
-                    () =>
-                    {
-                        var asmName = AssemblyName.GetAssemblyName(file);
-                        return set.ContainsKey(asmName.Name!) ? null : Assembly.Load(asmName);
-                    },
-                    a => AddAsm(a, isDiscovery: true),
-                    out var skipped);
-                if (skipped) lenientAssemblySkips++;
-            }
-        }
-        catch (Exception exception) when (exception is not KoanBootException)
-        {
-            lenientAssemblySkips++; /* TIER A: ignore base-dir scan failure, counted */
-        }
-
-        EmitAssemblySummary(assemblyLog, discoveredAssemblies, verboseAssemblies, lenientAssemblySkips);
+        var closure = AssemblyClosure();
+        EmitAssemblySummary(closure.Log.ToList(), closure.Discovered.ToList(), verboseAssemblies, closure.LenientSkips);
 
         // Build provenance is host-owned application composition, not assembly discovery. Register it
         // before pillar modules so provider elections can distinguish direct intent from
@@ -332,6 +232,148 @@ public static class AppBootstrapper
            || string.Equals(name, "Microsoft", StringComparison.OrdinalIgnoreCase)
            || string.Equals(name, "netstandard", StringComparison.OrdinalIgnoreCase)
            || string.Equals(name, "mscorlib", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly object ClosureGate = new();
+    private static AssemblyClosureResult? _closure;
+
+    /// <summary>
+    /// The closure of loaded and referenced assemblies, with every assembly in it handed to the manifest loader once.
+    /// These are facts about the process's types, not about a host, so one owner computes them once and every later
+    /// boot reuses them. A boot that finds more loaded assemblies than the last computation saw computes again, and
+    /// an <c>Assembly.Load</c> that failed is not retried by the next boot. Per-host filtering stays per host. A
+    /// spec that replaces the manifest loader (<see cref="ManifestLoaderInvocationOverrideForTests"/>) always computes.
+    /// </summary>
+    private static AssemblyClosureResult AssemblyClosure()
+    {
+        var cacheable = ManifestLoaderInvocationOverrideForTests is null;
+        lock (ClosureGate)
+        {
+            if (cacheable && _closure is { } known && known.LoadedCount == AppDomain.CurrentDomain.GetAssemblies().Length)
+                return known with { Discovered = [] };
+
+            var computed = ComputeAssemblyClosure();
+            if (cacheable) _closure = computed;
+            return computed;
+        }
+    }
+
+    private static AssemblyClosureResult ComputeAssemblyClosure()
+    {
+        // Build a closure of loaded + referenced assemblies and populate AssemblyCache
+        var set = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+        var cache = AssemblyCache.Instance;
+        var assemblyLog = new List<(Assembly Assembly, string LoadContext)>();
+        var discoveredAssemblies = new List<Assembly>();
+        // TIER A (fail-fast.json): assembly-closure load failures stay LENIENT — Assembly.Load of
+        // referenced names routinely fails for legitimate reasons (ref-only/trimmed/platform-specific
+        // assemblies; Spring @ConditionalOnClass / ReflectionTypeLoadException precedent) — but are now
+        // COUNTED and surfaced in the KOAN_VERBOSE_ASSEMBLIES output instead of vanishing entirely.
+        var lenientAssemblySkips = 0;
+
+        bool AddAsm(Assembly a, bool isDiscovery = false)
+        {
+            string name;
+            try
+            {
+                name = a.GetName().Name ?? "";
+            }
+            catch (CultureNotFoundException)
+            {
+                // Assembly.GetName() materializes the culture, and a globalization-invariant process
+                // cannot construct one for a satellite resource assembly (Microsoft.Data.SqlClient ships
+                // eleven). A satellite carries resources and no code, so it is never a Koan module —
+                // skip it on the same lenient terms as an unresolvable reference, rather than letting a
+                // localized dependency abort discovery for the whole application.
+                lenientAssemblySkips++;
+                return false;
+            }
+
+            if (!set.ContainsKey(name))
+            {
+                set[name] = a;
+                cache.AddAssembly(a); // Cache for reuse by other components
+                var alc = AssemblyLoadContext.GetLoadContext(a)?.Name ?? "<default>";
+                assemblyLog.Add((a, alc));
+                if (isDiscovery)
+                {
+                    discoveredAssemblies.Add(a);
+                }
+                InvokeManifestLoader(a);
+                return true;
+            }
+            return false;
+        }
+
+        foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) AddAsm(a);
+        if (Assembly.GetEntryAssembly() is { } entry) AddAsm(entry);
+        if (Assembly.GetExecutingAssembly() is { } exec) AddAsm(exec);
+
+        var changed = true; var guard = 0;
+        while (changed && guard++ < 5)
+        {
+            changed = false;
+            var current = set.Values.ToList();
+            foreach (var asm in current)
+            {
+                AssemblyName[] refs;
+                try { refs = asm.GetReferencedAssemblies(); } catch { lenientAssemblySkips++; continue; }
+                foreach (var rn in refs)
+                {
+                    if (set.ContainsKey(rn.Name!)) continue;
+                    // TIER A: an absent reference is a counted skip; a manifest-loader failure is not (ARCH-0138).
+                    if (TryScan(() => Assembly.Load(rn), a => AddAsm(a), out var skipped)) changed = true;
+                    if (skipped) lenientAssemblySkips++;
+                }
+            }
+        }
+
+        // Reference=Intent modules (X-aot-substrate). A connector referenced via <ProjectReference> but never
+        // symbol-used is omitted from the compiled metadata (so the reference fixpoint above can't see it), and
+        // under a single-file publish it leaves no loose Koan.*.dll on disk to scan. The build embeds the Koan
+        // module list (the same @(ReferencePath) Koan-filter that drives the composition lockfile) as the
+        // "koan.modules.manifest" resource in the app assembly — which DOES survive single-file bundling, unlike
+        // the loose DLLs and the .deps.json (DependencyContext.Default is null under single-file). Load each.
+        // Assembly.Load is a no-op for already-loaded assemblies, so this is safe to run unconditionally.
+        lenientAssemblySkips += LoadIntentModulesFromManifest(AddAsm);
+
+        // Loose Koan.*.dll fallback: a directory deployment that drops a module assembly NOT in the embedded
+        // manifest (e.g. a side-loaded plugin, or a consumer that doesn't import the Koan build targets) is
+        // still discovered. No-op under single-file (no loose DLLs).
+        try
+        {
+            var baseDir = AppContext.BaseDirectory;
+            foreach (var file in Directory.GetFiles(baseDir, "Koan.*.dll"))
+            {
+                // TIER A: a bad file is a counted skip; a manifest-loader failure is not (ARCH-0138).
+                TryScan(
+                    () =>
+                    {
+                        var asmName = AssemblyName.GetAssemblyName(file);
+                        return set.ContainsKey(asmName.Name!) ? null : Assembly.Load(asmName);
+                    },
+                    a => AddAsm(a, isDiscovery: true),
+                    out var skipped);
+                if (skipped) lenientAssemblySkips++;
+            }
+        }
+        catch (Exception exception) when (exception is not KoanBootException)
+        {
+            lenientAssemblySkips++; /* TIER A: ignore base-dir scan failure, counted */
+        }
+
+
+        return new AssemblyClosureResult(
+            assemblyLog,
+            discoveredAssemblies,
+            lenientAssemblySkips,
+            AppDomain.CurrentDomain.GetAssemblies().Length);
+    }
+
+    private sealed record AssemblyClosureResult(
+        IReadOnlyList<(Assembly Assembly, string LoadContext)> Log,
+        IReadOnlyList<Assembly> Discovered,
+        int LenientSkips,
+        int LoadedCount);
 
     /// <summary>
     /// The one tolerance policy of the scan prongs (ARCH-0138). <paramref name="load"/> failing (an absent reference,
