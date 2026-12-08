@@ -238,10 +238,10 @@ moves.
   far: the four selection-only DuckDb/SQLite fakes, the shared `NonIsolatingFakeAdapterFactory` (now a primitive
   `IDataStore` over a per-container dictionary), its host-spec dependents (`OverlappingHostEntrySpec`,
   `AggregateConfigHostOwnershipSpec`, `DataAdapterParticipationSpec`), and their registrations in
-  `ValueKeyDispatchSpec`, `EntityPolymorphismRuntime.Spec` and `DataCoreRuntimeFixture`. Proof:
-  `Koan.Tests.Data.Core` **1,066/1,066**. Remaining fakes: `SourceBindingSpec`, `DataProviderCatalogSpec`,
-  `DataProviderSetupSpec`, `SourcePolicySpec`, `EntityStreamingSpec`, `EntityTransferDsl.Spec` and the packaging
-  probe. Then `LegacyPath` and the legacy adapter contract go.
+  `ValueKeyDispatchSpec`, `EntityPolymorphismRuntime.Spec` and `DataCoreRuntimeFixture`, plus `SourceBindingSpec`'s
+  `ProbeFactory` (now a primitive `IDataStore`). Proof: `Koan.Tests.Data.Core` **1,066/1,066**. Remaining fakes:
+  `DataProviderCatalogSpec`, `DataProviderSetupSpec`, `SourcePolicySpec`, `EntityStreamingSpec`,
+  `EntityTransferDsl.Spec` and the packaging probe. Then `LegacyPath` and the legacy adapter contract go.
 
 ## Definition of done
 

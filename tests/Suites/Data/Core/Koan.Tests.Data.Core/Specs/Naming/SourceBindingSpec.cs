@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Routing;
@@ -132,7 +133,7 @@ public sealed class SourceBindingSpec
             b.GetRequiredService<SourceBindings>().For(typeof(Alpha)).Variants.Variant(null).Container.Value.Should().Be("second");
     }
 
-    private static ServiceProvider Build(IDataAdapterFactory factory, int? repositoryEntries = null)
+    private static ServiceProvider Build(IDataStoreFactory factory, int? repositoryEntries = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
@@ -142,7 +143,7 @@ public sealed class SourceBindingSpec
         return services.BuildServiceProvider();
     }
 
-    private sealed class ProbeFactory : IDataAdapterFactory
+    private sealed class ProbeFactory : IDataStoreFactory
     {
         private int _composed;
         private int _created;
@@ -151,6 +152,7 @@ public sealed class SourceBindingSpec
         public string? Anchor { get; init; }
         public int Composed => Volatile.Read(ref _composed);
         public int Created => Volatile.Read(ref _created);
+        public StoreProfile Profile { get; } = new();
         public List<string> Names { get; } = [];
         public Func<Task>? Nested { get; set; }
         public Type? AlsoName { get; set; }
@@ -164,22 +166,24 @@ public sealed class SourceBindingSpec
             }
         };
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
+        public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
         {
             Interlocked.Increment(ref _created);
-            return new ProbeRepository<TEntity, TKey>(this, sp);
+            return new ProbeStore<TEntity, TKey>(this, services);
         }
     }
 
-    private sealed class ProbeRepository<TEntity, TKey>(ProbeFactory factory, IServiceProvider services) : IDataRepository<TEntity, TKey>
+    private sealed class ProbeStore<TEntity, TKey>(ProbeFactory factory, IServiceProvider services) : IDataStore<TEntity, TKey>
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
         private string Name(Type type) => factory.ResolveStorage(type, EntityContext.Current?.Partition, services);
 
-        public async Task<TEntity?> Get(TKey id, CancellationToken ct = default)
+        public async Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
         {
             factory.Names.Add(Name(typeof(TEntity)));
             if (factory.AlsoName is { } other) factory.Names.Add(Name(other));
@@ -191,13 +195,24 @@ public sealed class SourceBindingSpec
             return null;
         }
 
-        public Task<IReadOnlyList<TEntity?>> GetMany(IEnumerable<TKey> ids, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<TEntity> Upsert(TEntity model, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> Delete(TKey id, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> DeleteAll(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => throw new NotSupportedException();
-        public IBatchSet<TEntity, TKey> CreateBatch() => throw new NotSupportedException();
+        public Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
+            => Task.CompletedTask;
+
+        public Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
+            => Task.FromResult(false);
+
+        public Task<long?> Clear(ContainerName container, CancellationToken ct) => Task.FromResult<long?>(0);
+
+        public IAsyncEnumerable<StoredRecord<TEntity>> Scan(
+            ScanRequest request,
+            ContainerName container,
+            CancellationToken ct) => AsyncEnumerable();
+
+        private static async IAsyncEnumerable<StoredRecord<TEntity>> AsyncEnumerable()
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
     }
+
 }
