@@ -9,12 +9,13 @@ framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-08
   status: draft
-  scope: design sketch, no code. Tested against the tree at 76cd3e5ed by a read-only sweep of five areas (165 decision sites) and a critic pass; line numbers were read from that tree. Proposed answer to S1-Q1 in the adapter-convergence ledger; nothing here is ruled.
+  scope: design sketch, no code. Tested against the tree at 76cd3e5ed by a read-only sweep of five areas (165 decision sites) and a critic pass; line numbers were read from that tree. Accepted 2026-12-08 as the answer to S1-Q1.
 ---
 
 # Sketch: the read window and its continuation
 
-**Status.** Proposal, not a ruling. It answers open question S1-Q1 (keyset pages that refuse in `Data.Page`) and
+**Status.** Accepted by the owner on 2026-12-08; the work is cards `RW1` to `RW7` in
+[phase 5](../adapter-convergence/tasks/phase-5-close.md). Originally a proposal. It answers open question S1-Q1 (keyset pages that refuse in `Data.Page`) and
 names the owner that the register rows R76, R79, R80 and R82 are each missing. It belongs under
 [ARCH-0153](../../decisions/ARCH-0153-data-plane-decisions-expressed-once.md) ("decisions expressed once"), so it
 is partly owner decision `O3`.

@@ -20,7 +20,8 @@ This page closes three things in one queue: the adapter convergence
 ([ARCH-0152](../../../decisions/ARCH-0152-data-kernel-one-binding-and-pillar-facets.md), plan in
 [data-spine/PLAN.md](../../data-spine/PLAN.md)), and the first item of
 [ARCH-0153](../../../decisions/ARCH-0153-data-plane-decisions-expressed-once.md). It replaces the "Z1 to Z3" row
-of the [README](../README.md) with the cards below.
+of the [README](../README.md) with the cards below. The `RW` cards, added on 2026-12-08 when the owner accepted
+[the read-window sketch](../../data-spine/READ-WINDOW.md), rebuild every Entity read after `C1`.
 
 ## What the review of 2026-12-08 found
 
@@ -67,11 +68,18 @@ work; `C1` and `Z2` are proof and counting and may run on Haiku.
 | Z1 | Delete the bridges | Sonnet | S2 |
 | M3 | No ambient read below the entry | Sonnet | Z1 |
 | C1 ⚑ | Certification of the converged tree | Haiku to run, Opus to triage | M3 |
+| RW1 | Read window: acceptance specs, red | Sonnet | C1 |
+| RW2 ⚑ | Read window: the window as a contract axis | Opus | RW1 |
+| RW3 ⚑ | Read window: the plan | Opus | RW2 |
+| RW4 ⚑ | Read window: one executor, the continuation machine | Opus | RW3 |
+| RW5 | Read window: consumers off their own planners | Sonnet | RW4 |
+| RW6 | Read window: deletions | Sonnet | RW5 |
+| RW7 ⚑ | Read window: sorted streams seek (`R79`) | Opus, owner decision `O4` | RW6 |
 | F1 ⚑ | The HTTP source tool, proved on Qdrant and Weaviate | Opus | C1 |
 | F2 | Port the other HTTP-routed factories | Sonnet | F1 reviewed |
 | F3 ⚑ | Non-HTTP factories: measure and propose, no code | Opus | F2 |
 | E8 | Failure by code in the two vector adapters | Sonnet | C1 |
-| Z2 | Measure against the baseline | Haiku | F2, E8 |
+| Z2 | Measure against the baseline | Haiku | F2, E8, RW6 |
 | Z3 | Documents, skills and records | Sonnet | Z2 |
 | C2 ⚑ | Final certification and close | Opus | Z3 |
 
@@ -223,6 +231,152 @@ regression that needs a design answer stops the queue with the question written 
 
 **Exit.** The table is complete, and every regression is fixed or has an owner question. Record the totals:
 projects, specs passed, failed, skipped.
+
+## RW · The read window (accepted 2026-12-08)
+
+The owner accepted [the read-window sketch](../../data-spine/READ-WINDOW.md) on 2026-12-08, and with it the
+standing direction that realignment is preferred regardless of splash damage. These cards rebuild every Entity read
+onto one window and one continuation. Read the sketch's §3 before any of them: its three rules, the continuation
+machine, the filter classes and the fixed Koan stage order are the specification. The cards do not restate them.
+
+Two rules for every RW card:
+
+- **No patch in the old structure.** A defect in a decision point the rebuild removes stays red until the card
+  that removes that point. If a card seems to need a fix in a structure a later RW card deletes, write the question
+  and stop.
+- **Red specs are explicit, not skipped.** Acceptance specs carry `[Fact(Explicit = true)]` (xUnit v3; precedent:
+  `CachePillarBootstrapSpec.cs:41`) until the card that turns them green removes the flag. A card's exit names the
+  specs it un-flagged. Nothing else marks a spec as expected to fail.
+
+## RW1 · Acceptance specs, red
+
+Write the acceptance of the rebuild against public verbs only (`AllStream`, `QueryStream`, `Page` keyset and
+numbered, `Query`, `Count`, `Search`, cascade delete), so the specs survive every internal change. Owner:
+`Koan.Tests.Data.Core`, new folder `Specs/ReadWindow/`, one class per rule, store fakes built like S1's
+`FakeStreamingStore` (an `IDataStore` with or without `IStoreQuery`, knobs that describe a store).
+
+| Spec | Row | Proves |
+|---|---|---|
+| A stream across an expired row in a full batch returns every live row | `R83` | rule 2, batch take before a Koan filter; store declares no comparison on the TTL member |
+| A keyset page across an expired row fills to its size and returns a `Next` | `R83` | rule 2 |
+| A counterpart read does not return an expired row | `R84` | filter classes (TTL is movable, counterpart pinned) |
+| A cascade whose first page holds no admitted row deletes every admitted row | `R85` | seek continuation for mutation feeds |
+| Stream and keyset page over a store whose string comparison is case-insensitive while Koan's is ordinal, with and without a residual: no row skipped or repeated | S1-Q1 | rule 1 |
+| A keyset page on a store that cannot compare, cannot page, or cannot apply the whole filter returns the right rows and records where the comparison was judged | S1-Q1 | §5, served not refused |
+| A full-text search and a hybrid search whose residual empties the first take still return `limit` hits when they exist | §4 f | widen |
+| A keyset page's load lifecycle runs only on the rows the caller receives | §4 g | stage order |
+| A filter on a transformed field is evaluated after reverse, on stream, query and count | §4 h | stage order |
+
+Run each with explicit tests included and record its failure message in the ledger entry: a spec that passes on
+today's code is wrong or proves nothing; rewrite it until it fails for the stated reason.
+
+**Exit.** Every spec exists, fails for its reason, and is `Explicit`. `Koan.Tests.Data.Core` is otherwise green.
+**Proof.** Build; `Koan.Tests.Data.Core` (15-minute bound); the explicit run with its failure list.
+
+## RW2 ⚑ · The window as a contract axis
+
+Today the seek is ANDed into `QueryDefinition.Filter`, which is how a store can push the comparison while Koan
+orders; and a store reports each axis handled on its own, which is how the relational store can push a non-prefix
+of a sort (`RelationalStore.Queries.cs:208-246`).
+
+1. `QueryDefinition` gains the window: order, seek (a `Keyset` continuation key, or none) and take, with the take's
+   kind (result or batch). The seek leaves `Filter`.
+2. `IStoreQuery` declares, per host shape, whether it judges the comparison for a given order and accepts the take
+   with it. A store accepts the whole window or declines it whole; there is no partial sort.
+3. The receipt shrinks to what verifies a lie: rows returned, whether the window was applied as accepted, count work.
+   `SortHandled`, `PaginationHandled` and `MaterializedAllCandidates` go.
+4. Rebuild the four implementers in the same card: `RelationalStore` (seven stores), `MongoStore`, `CouchbaseStore`,
+   `CouchDbStore`; and `PrimitivePath`'s store-less shaping becomes "the store declines the window". Each spells the
+   seek natively or declines it.
+
+The old executors still run in this card; adapt them mechanically to the new contract (read the window from the
+definition instead of the filter) and change no decision they make. That is the one exception to "no patch":
+compiling against the new contract is not a fix.
+
+**Ruling needed before work (Opus).** Whether the declaration is per order (some members comparable, others not)
+or per store; how a provider-defined null placement is declared. Write the answer into the ledger entry first.
+**Proof.** Build; `aot-lint.ps1`; `Koan.Tests.Data.Core`; `Koan.Data.Relational.Tests`; `forge-verify -Plane record`
+for every adapter (Docker, one at a time); the four connector test projects. **Exit.** No store reports a sort or a
+page per axis. Stop for review.
+
+## RW3 ⚑ · The plan
+
+One immutable read plan, compiled per host shape and read shape, owned by `Koan.Data.Core` beside the pipeline:
+
+- filter classes from `ReadScopeFold.Compose` provenance: pinned (refuse when the store declines it), movable,
+  Koan-only; `ReadScopeFilter`'s single merged filter goes;
+- the comparison judge (store or Koan) from the store's RW2 declaration;
+- the take kind and the continuation rule (seek or widen; none for a one-shot read);
+- the fixed Koan stage order of sketch §3; the examination cap as a property of the cut;
+- one fact per read, naming where the comparison and the take were judged. It replaces `StreamExecution`,
+  `query:{entity}` (`QueryFallbackFacts`) and the stream strategy fact. Its subject must not collide with another
+  fact's (`R82`).
+
+One total-order stage derives the tie-break (`R76`): `EnsureOrderForPage`, `EnsureTotalOrder` and `Keyset`'s own
+tie-break become one. Decide the tie-break's direction here (`Keyset` follows the last member; streams append
+ascending `Id`) and write the ruling down.
+
+**Proof.** Build; the plan's own specs (every store posture of RW1's fakes compiles to the expected plan, no I/O).
+**Exit.** The plan exists and is specified; no executor uses it yet. Stop for review.
+
+## RW4 ⚑ · One executor: the continuation machine
+
+Replace, in one card and one design, every executor of an Entity read with the continuation machine running the
+RW3 plan: `QueryStreamCoordinator` (the whole file), the keyset and numbered paths of `Data.Page`, `PageCore`, `Top`,
+`QueryMaterialized`, `FilterPushdownCoordinator.Finalize`'s per-axis fallback, the count and aggregate fallbacks in
+`Data.cs` and `EntityInterceptorPipeline.Reads.cs`, and `QueryCandidates`' post-window scope filter. Every Koan stage
+runs in the plan's order; load and evidence run only on rows the caller receives.
+
+`Data.Page` keyset serves what it refused (S1-Q1 closes); it refuses only when the caller marks bounded paging
+`Required`. Rewrite DATA-0170's refusal as a dated amendment to that ADR.
+
+`EntityStreamingSpec`'s cases that assert a refusal for a missing mechanism, or the old fact vocabulary, change with
+the reason written in the ledger, as in S1.
+
+**Proof.** Build; `aot-lint.ps1`; `Koan.Tests.Data.Core` with RW1's specs for rules 1 and 2, `R83`, `R84`, S1-Q1, §4 g
+and §4 h un-flagged and green; `Koan.Data.Relational.Tests`; `forge-verify -DockerFree` both planes; Web and MCP test
+projects (they read through these verbs). **Exit.** One executor; the un-flagged list in the ledger. Stop for review.
+
+## RW5 · Consumers off their own planners
+
+One commit each. Each removes a second decision about the read and calls the verbs RW4 rebuilt:
+
+1. Web: the second in-memory window (`EntityEndpointService.cs:517-521, 2139-2149`), the consumer's counterpart
+   branching (`:330-346, 811-847`), `RepositoryHandledPagination`.
+2. MCP: the copy of that branching in `EndpointToolExecutor.cs:688-716`.
+3. Relationships: `RelationshipQueryExecutor`'s own split and execution-kind taxonomy;
+   `GovernedRelationshipExpander`'s key-type fork (`:223-255`).
+4. Mutation feeds onto the seek continuation: cascade and set-null (`EntityOperations.KeyErased.cs:108-157`, `R85`
+   un-flagged here), purge and mass delete (`EntityInterceptorPipeline.Mutations.cs:896-969, 1466-1488`),
+   `DeleteWhere` and `Delete(predicate)`.
+5. Jobs: the claim loop and lane-head walk (`DataJobLedger.cs:303-316, 625-638`) onto a stream with the claim
+   predicate as a Koan residual; the counts onto the count verb.
+6. Scheduler: `EntityScheduleAccessor.cs:37-61` drops its fallback to an unbounded read.
+7. Search onto widen: full-text tier 2 (`Data.Search.cs:76-125`), the hybrid provider and embedding search
+   (`EntityHybridSearchProvider.cs:115-140`, `EntityEmbeddingExtensions.cs:150-174`), and
+   `VectorSearchOrchestrator` onto the same widen rule; RW1's widen specs un-flagged.
+
+**Proof per commit.** Build; the touched project's suites; `Koan.Tests.Data.Core`'s RW specs.
+
+## RW6 · Deletions
+
+No shims. Delete what the rebuild left without a caller: `QueryFallbackFacts`, the `StreamExecution` and
+`MaterializedBulkRead` reasons, `RepositoryQueryResult`'s per-axis members, `IBoundedQueryRepository` if no caller
+remains, `VectorFilterUnsupportedException`'s stale "residual is an error" text, and every refusal for a missing
+mechanism not marked `Required`. Close `R76`, `R80`, `R82`, `R83`, `R84`, `R85` in the register.
+
+**Exit.** `git grep` for each deleted name over `src tests samples` is empty; no RW1 spec is still `Explicit`.
+**Proof.** Build; `aot-lint.ps1`; `Koan.Tests.Data.Core`; `forge-verify -DockerFree` both planes.
+
+## RW7 ⚑ · Sorted streams seek (`R79`)
+
+A stream with a non-identity sort seeks through `Keyset` instead of materialising. Three blockers from the sketch's
+§5 are this card's design: a null segment for nullable members (with provider-defined placement), collection and
+aggregate terms (seek, or a numbered continuation, or refusal), and the tie-break direction RW3 settled.
+
+**Ruling needed before work (Opus).** Owner decision `O4` now reads "how are null sort values segmented". Present
+the options with their cost in the ledger and stop for the owner.
+**Proof.** Build; `Koan.Tests.Data.Core`; `forge-verify -Plane record` for every adapter.
 
 ## F1 ⚑ · The HTTP source tool, proved on Qdrant and Weaviate
 

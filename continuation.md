@@ -18,8 +18,9 @@ Do not read the whole ledger or every spec. Read what the card cites.
 
 ## 2. State (2026-12-08)
 
-- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0` and `S1` are committed; the queue
-  stops for the `S1` review (and ruling S1-Q1 in the ledger's S1 entry) before `S2`. .NET 10, Windows, PowerShell 7.
+- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0` and `S1` are committed. S1-Q1 is answered: the owner
+  accepted the [read-window sketch](docs/initiatives/data-spine/READ-WINDOW.md) (2026-12-08); its cards `RW1` to `RW7` run after `C1`.
+  The owner prefers realignment over patches: a defect in a structure an `RW` card removes stays a red spec until then. .NET 10, Windows, PowerShell 7.
 - Local `dev` is far ahead of every remote. **Never push.** The owner decides when (ledger, decision `O1`).
 - ARCH-0151: every adapter card is done (record 14 of 14, vector 11 of 11, AI, auth, cache, messaging,
   storage). Phase 5 is open.
@@ -40,16 +41,23 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | 4 | `Z1` | Delete the bridges | Sonnet | Not started |
 | 5 | `M3` | No ambient read below the entry | Sonnet | Not started |
 | 6 | `C1` ⚑ | Certification of the converged tree | Haiku runs, Opus triages | Not started |
-| 7 | `F1` ⚑ | The HTTP source tool, on Qdrant and Weaviate | Opus | Not started |
-| 8 | `F2` | Port Chroma, Milvus, the search-engine base, CouchDB | Sonnet | Not started |
-| 9 | `F3` ⚑ | Non-HTTP factories: measure and propose, no code | Opus | Not started |
-| 10 | `E8` | Failure by code in RedisVector and MongoAtlasVector | Sonnet | Not started |
-| 11 | `Z2` | Measure against the baseline | Haiku | Not started |
-| 12 | `Z3` | Documents, skills, records | Sonnet | Not started |
-| 13 | `C2` ⚑ | Final certification and close | Opus | Not started |
+| 7 | `RW1` | Read window: acceptance specs, red | Sonnet | Not started |
+| 8 | `RW2` ⚑ | Read window: the window as a contract axis | Opus | Not started |
+| 9 | `RW3` ⚑ | Read window: the plan | Opus | Not started |
+| 10 | `RW4` ⚑ | Read window: one executor, the continuation machine | Opus | Not started |
+| 11 | `RW5` | Read window: consumers off their own planners | Sonnet | Not started |
+| 12 | `RW6` | Read window: deletions | Sonnet | Not started |
+| 13 | `RW7` ⚑ | Read window: sorted streams seek (`R79`) | Opus, owner `O4` | Not started |
+| 14 | `F1` ⚑ | The HTTP source tool, on Qdrant and Weaviate | Opus | Not started |
+| 15 | `F2` | Port Chroma, Milvus, the search-engine base, CouchDB | Sonnet | Not started |
+| 16 | `F3` ⚑ | Non-HTTP factories: measure and propose, no code | Opus | Not started |
+| 17 | `E8` | Failure by code in RedisVector and MongoAtlasVector | Sonnet | Not started |
+| 18 | `Z2` | Measure against the baseline | Haiku | Not started |
+| 19 | `Z3` | Documents, skills, records | Sonnet | Not started |
+| 20 | `C2` ⚑ | Final certification and close | Opus | Not started |
 
 **A ⚑ card** holds a design ruling or a review. If you are not an Opus-class model, you may still do `Z0`,
-`S2`, `Z1`, `M3`, `F2`, `E8`, `Z2`, `Z3` and the running part of `C1`. At a ⚑ card you cannot do, stop and
+`S2`, `Z1`, `M3`, `RW1`, `RW5`, `RW6`, `F2`, `E8`, `Z2`, `Z3` and the running part of `C1`. At a ⚑ card you cannot do, stop and
 report that the queue waits for it.
 
 **After each card:** set its row here and in the ledger's status table to Done with the commit hash and one
@@ -90,6 +98,6 @@ card named beside it.
 | `O1` | Back up `dev`: push to a remote branch, or keep it local | nothing; a risk while open |
 | `O2` | Amend ARCH-0152 §2 to "facets by concern" as PLAN.md M2c found | `Z3` step 6 |
 | `O3` | ARCH-0153 items 2 to 7: do now, or hold as a backlog pulled by need | nothing in this queue |
-| `O4` | A stream with a non-identity sort on a store with bounded paging: page by number, or keep materialising (`R79`) | nothing in this queue |
+| `O4` | How null sort values are segmented when a sorted stream seeks (`R79`); reframed by the read window | `RW7` |
 | `O5` | The size gap after `Z2`: accept with revised estimates, or new cards | `C2` |
 | `O6` | What `dev` becomes on release (2.x or a new major), and the compatibility text in `CLAUDE.md` | release, after `C2` |
