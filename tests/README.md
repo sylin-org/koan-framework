@@ -199,6 +199,14 @@ The helper:
   data op fails with `relation "…" does not exist`. `Test` is non-production (DDL allowed) without arming
   `Development` self-orchestration heuristics. (SQLite is unaffected — its bridge always allows AutoCreate DDL,
   which is exactly why a SQLite-only matrix can hide this.)
+- Runs in a **content root of its own**: a new temporary directory, deleted when the host is disposed. A file the
+  host writes under its content root (a SQLite file, the data route state) belongs to that host alone. A spec that
+  needs a real application's files passes `WithContentRoot(path)`.
+- Elects a **memory-resident store** when the suite references one (`Koan:Election:Residency=Memory`, owner decision
+  O7). A host on InMemory readies no tables and starts in under 0.1 s; on the old shared SQLite file a start cost about
+  10 s. A spec that names a store keeps it, because the posture shapes automatic election only. Name it through
+  settings (`Koan:Data:Sources:Default:Adapter`), or pass `KoanTestStores.SqliteInMemory` for SQL paths, or
+  `KoanTestStores.Durable` to elect as an application does.
 
 ### Why bother
 

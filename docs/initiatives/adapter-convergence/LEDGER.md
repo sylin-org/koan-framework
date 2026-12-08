@@ -19,7 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `T2` (owner, 2026-12-08: the test-host cards come first). Card `M3` is parked in `git stash` (`M3 parked: ...`): implemented, Mongo 181/181, Jobs, Cache green; its Data.Core proof showed one streaming failure, not yet explained, and the rest of the suite overran its bound. It resumes after `T6`, when Data.Core is fast. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **Next task:** card `T2b`, then `T2c` (owner, 2026-12-08: the test-host cards come first). Card `M3` is parked in `git stash` (`M3 parked: ...`): implemented, Mongo 181/181, Jobs, Cache green; its Data.Core proof showed one streaming failure, not yet explained, and the rest of the suite overran its bound. It resumes after `T6`, when Data.Core is fast. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
 > **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
 > **Latest slices:** `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
@@ -98,7 +98,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | Z1 | Delete the bridges | Done | `7485ef750` (core), `37c7db196` (naming), this commit (data) | build 0 errors; `Koan.Core.Tests` 599/599; `Koan.Tests.Data.Core` 1069/1069 (four bounded runs); `aot-lint` OK; `forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45); exit grep empty |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
 | T1 | Test hosts: measure one boot | Done | this commit | TEST-HOSTS.md §1: start 9.1-11.4 s on the shared SQLite file (2,858 tables), 2.0 s on a fresh file, 65-105 ms on InMemory; discovery under 0.1 s; per-class TRX moved to `T2` |
-| T2 | Test hosts: the test host shape, tables at boot per host | Not started | | |
+| T2 | Test hosts: the test host shape, tables at boot per host | In progress: `T2a` done | `ea7a97053`, `649cee91c`, `128cfebfa` | Data.Core 1,073/1,073 in 1 m 29 s, one run (was about 34 min); `T2b` (`TablesAtBoot` per host) and `T2c` (workers off) next |
 | T3 | Test hosts: discovery once per process | Not started | | |
 | T4 | Test hosts: the host owns its scope | Not started | | |
 | T5 | Test hosts: the remaining process state moves into the host | Not started | | |
@@ -4879,3 +4879,49 @@ migrated classes 101/101 (worker); `Koan.Tests.Data.Core` **1069/1069** in four 
 `forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45).
 
 **Bridges.** None added; three deleted.
+
+### 2026-12-08 — Phase 5 (T1, T2a): one boot measured; test hosts on a memory-resident store and their own content root
+
+**T1** (`cf46a793f`, docs only). A throwaway probe booted a real Data.Core host five times per store: start took 9.1 to
+11.4 s on the shared `.koan/data/Koan.sqlite`, 2.0 s on a fresh SQLite file and 65 to 105 ms on InMemory. The shared
+file holds 2,858 tables and 2,754 indexes from earlier runs, and SQLite parses the whole schema on every connection.
+Discovery costs at most 0.1 s; background workers are not a boot cost. `TEST-HOSTS.md` §1 holds the table and the
+ranking. The per-class TRX moved to this slice.
+
+**T2a.** Card `T2` splits in three: `T2a` (store posture and content root, this entry), `T2b` (`TablesAtBoot` per host)
+and `T2c` (background workers off by default).
+
+1. **Core (`ea7a97053`).** One posture, `ElectionResidency`, read once per host from `Koan:Election:Residency`
+   (`Memory` or `Durable`, the default; an unknown value is refused). It sits outside `Koan:Providers`, where
+   `ProviderElections` would read the value as a provider alias. `Koan.Core.Tests` 608/608.
+2. **Test host (`649cee91c`).** `KoanIntegrationHost` seeds `Memory` beside the discovery switch, and each host runs
+   in a temporary content root of its own, deleted on dispose (best effort); `WithContentRoot(path)` opts out.
+   `KoanTestStores` holds the one-verb choices: `Durable` and `SqliteInMemory`. `KoanWebTestHost` keeps its explicit
+   InMemory seed: its `memory://` connection string is valid for InMemory only.
+3. **Data and vector (`128cfebfa`).** Automatic election takes a memory-resident candidate first when the posture is
+   `Memory` (`StoreProfile.MemoryResident`), with the receipt `memory-residency-posture`; without one, the law is
+   unchanged. A named store is required as before. The posture does not name an adapter, so a suite without the
+   InMemory connector elects as it did (and only gains the content root): naming `inmemory` outright would have
+   thrown in 36 of the 60 suites that use the host.
+
+**Specs that named nothing and meant SQLite** now say so: `CompositionLockfileSpec` (records the automatic law, so it
+passes `KoanTestStores.Durable`) and `TransactionGuarantee`'s atomic two-route spec (names `sqlite` for `Default`).
+`StartKoanHostOwnershipSpec` boots through `StartKoan()` and a raw builder, so it supplies the posture itself; it took
+38 s of the suite. Two pre-existing failures in `UniversalProvidersSwitchboardSpec` are fixed: it saved an all-zero
+vector into a cosine space, which validation refuses, and behind that its raw host ran as Production, where automatic
+provisioning is refused. Both fail on HEAD without T2; the spec now saves a non-zero vector and runs as `Test`.
+
+**Measured.** `Koan.Tests.Data.Core` **1,073/1,073 in 1 m 29 s, one run** (before: about 34 minutes over four bounded
+runs). Slowest classes after T2a (TRX `artifacts/test-hosts/datacore-t2a.trx`): `EntityStreamingSpec` 9.4 s,
+`EntityTransferDslSpec` 6.1 s, `TransactionalOutboxSpec` 6.0 s.
+
+**Proof.** Build 0 errors. `Koan.Tests.Data.Core` 1,073/1,073; `Koan.Testing.Tests` 28/31 (3 skipped, as before);
+`Koan.Data.Connector.Sqlite.Tests` 367/367 (7 m 23 s: it names SQLite, so it still readies every table per boot:
+`T2b`); the suites that reference InMemory beside another connector: Cutover 18/18, Axes.Integration 22/22, Tenancy
+107/107, Storage.Catalogue 59/59, Web.Auth.Server.IntegrationTests 109/109, AI.Unit 456/456, SqliteVec vector surface
+51/51; `forge-verify -DockerFree -NoBuild` GREEN (record DuckDb 33, InMemory 27, Json 27, Sqlite 33; vector InMemory 45,
+SqliteVec 45).
+
+**Not done in T2a.** File routes that resolve against the process working directory instead of the content root (Json
+data, local storage, the SQLite cache, storage replica state, the blob spill, classification keys) are not isolated
+by the new content root. They move to card `T5` with the rest of the process state.
