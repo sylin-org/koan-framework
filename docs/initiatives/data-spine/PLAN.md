@@ -193,8 +193,16 @@ moves.
   **118/118**.
 - **M2b / Storage facet - done (2026-12-07).** `EntityDescriptor.Storage` and `.StorageOptimization` delegate to
   `StorageFacet`, which owns the storage-binding fold and the key-optimization rule. Proof:
-  `Koan.Tests.Data.Core` **1,066/1,066**, Relational **398/398**, Web SQLite adapter surface **118/118**. Next is
-  the mapping/member-table facet, then M2c.
+  `Koan.Tests.Data.Core` **1,066/1,066**, Relational **398/398**, Web SQLite adapter surface **118/118**.
+- **M2b / member table - measured, not a facet (2026-12-07).** `EntityMember` is nested in `EntityDescriptor`, and
+  `_declared` / `_members` are built in the constructor before every fold and then read by every facet (Policy,
+  Search, Storage) and by `MemberOf` / projection / mapping. A facet compiles *from* the descriptor, so a member
+  facet would have to exist before the descriptor knows its members - the inversion runs the wrong way. The correct
+  close of M2 is: **descriptor = identity + member table + facet registry**, with facets as derived views
+  (Vector, Search, Policy, Storage). Mapping (`Indexes`, `Projection`) is derived from the member table and still
+  reads member-table internals (`Identity`, `ScalarTypes`, `Indexes`), so it is a later mapping slice, not part of
+  the member-table move. **M2c therefore amends ARCH-0152 §2 to this shape** rather than deleting a monolith shell
+  that is still the foundation. Next is M3 (one operation plan).
 
 ## Definition of done
 
