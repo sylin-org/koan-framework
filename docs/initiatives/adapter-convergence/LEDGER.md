@@ -19,7 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** review of `S1` (⚑, open design question S1-Q1 below), then card `S2` ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **Next task:** review of `S1` (⚑) and a ruling on S1-Q1, for which the [read-window sketch](../data-spine/READ-WINDOW.md) is the proposed answer; then card `S2` ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
 > **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done except the last legacy fakes; `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0` and `S1` done (S1 awaits review), 11 cards left. No whole-solution proof has run since 2026-12-02; card `C1` is it.
 > **Latest slices:** `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
@@ -210,6 +210,9 @@ shape (ground rule 11), never a new check.
 | R80 | 2026-12-08 review | `QueryStreamCoordinator.Execute` holds two algorithms. The guards against a faulty store (ignored seek `:204`, page that does not advance `:249`, oversized page `:179`) sit on the legacy branch, which no production store reaches; the primitive seek loop (`:53-84`) has none and does not end on a store that ignores the seek. `EntityStreamingSpec` proves the legacy branch only. | `QueryStreamCoordinator`, one algorithm | Card `S1`, then `Z1` deletes the legacy branch |
 | R81 | 2026-12-08 review | Thirteen non-relational data factories carry the same members (`IsAuto`, `NormalizeEndpoint`, `ResolveRoute`, `ResolveHttp`, `ParseConsent`, the misconfigured descriptor, a source probe class): about 4.3k lines. Qdrant and Weaviate differ in 48 of about 630 lines with names normalised; the Elasticsearch and OpenSearch factories on their sub-layer are 32 lines. | A source tool in `Koan.Data.Core` that the factory calls | Cards `F1`, `F2` (HTTP-routed), `F3` (the rest: proposal first) |
 | R82 | S1 (2026-12-08) | `RecordProviderDefinedOrder` writes a `StreamExecution` fact on subject `stream:{entity}`, the id the strategy fact (`Selected`/`ProviderBoundedPaging` or `MaterializedBulkRead`) also uses, so it is always overwritten (`KoanFact.Id = code:subject`); it never surfaced on either branch, and only the legacy branch calls it. `Orders_the_store_defines_are_streamed` no longer claims the explanation. | `QueryStreamCoordinator` | `Z1`: give the fact its own subject or code and call it from the surviving loop when the store applied the sort, or delete it |
+| R83 | read-window sweep (2026-12-08) | A stream, keyset page or numbered page ends early or comes back short when the TTL scope is a residual: `QueryCandidates` filters the non-isolation scope in memory after the store took a full page (`EntityInterceptorPipeline.Reads.cs:177-196`), so the stream sees a short batch and stops (`QueryStreamCoordinator.cs:115,273`), a keyset page returns `Next = null` early (`Data.cs:1474`), and the page's total is copied stale. Only on a store that cannot push the TTL predicate. Verified by reading, not yet by a spec. | `EntityInterceptorPipeline` reads | A defect card with a failing spec first ([sketch](../data-spine/READ-WINDOW.md) §7 card 1) |
+| R84 | read-window sweep (2026-12-08) | Counterpart reads fold only the isolation scope (`EntityInterceptorPipeline.Reads.cs:611-620`), so the TTL scope is dropped and they can return expired rows. Reported by the sweep; not yet verified by a spec. | `EntityInterceptorPipeline` counterpart reads | As `R83` |
+| R85 | read-window sweep (2026-12-08) | `CascadeByParentIds` re-reads numbered page 1 while deleting and stops when page 1 holds no admitted row (`EntityOperations.KeyErased.cs:108-134`), leaving admitted rows behind. Reported by the sweep; not yet verified by a spec. | `EntityOperations.KeyErased` | As `R83` |
 ## Owner decisions
 
 Six are waiting (2026-12-08). None blocks the phase 5 queue before the card named in its last column. The
@@ -4706,6 +4709,9 @@ after 30000 milliseconds" and the process exited; with the guard it passes (2 st
   filter without the seek, then seek, order and page in memory); a store that compares the seek with its
   collation while Koan orders the rows can skip or repeat a row, which is the reason DATA-0170 gives. Ruling
   needed: serve them that way (and amend DATA-0170), or keep the refusal. Kept until answered; not widened into S1.
+  **Proposed answer:** [the read-window sketch](../data-spine/READ-WINDOW.md) (2026-12-08, not ruled): one judge
+  for the comparison (seek and order), a result take after every filter, a continuation that re-enters the store.
+  Its sweep of 165 decision sites also found `R83` to `R85`.
 
 **Review.** A read-only adversarial workflow (three lenses, refutation per finding) confirmed three findings; all
 are fixed in this commit: the strategy fact now requires the seek to push; the two "does not page" tests now prove
