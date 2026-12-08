@@ -99,17 +99,17 @@ public sealed partial class EntityDescriptor
     public IReadOnlyList<ProjectedProperty> Projection { get; }
 
     /// <summary>
-    /// The search declaration: the members a type-level <c>[Searchable]</c> covers (its own <c>[Searchable]</c> members
-    /// keep their settings), else the <c>[Searchable]</c> members, else, for an <see cref="EntityTraitKind.Embedded"/>
-    /// Entity, <see cref="PortableSearchFields"/>. Null when none of these applies.
+    /// The search declaration, owned by <see cref="SearchFacet"/>: the members a type-level <c>[Searchable]</c> covers
+    /// (its own <c>[Searchable]</c> members keep their settings), else the <c>[Searchable]</c> members, else, for an
+    /// <see cref="EntityTraitKind.Embedded"/> Entity, <see cref="PortableSearchFields"/>. Null when none applies.
     /// </summary>
-    public SearchableSpec? Search { get; }
+    public SearchableSpec? Search => Facet<SearchFacet>().Search;
 
-    /// <summary>The text members a portable search reads when the Entity declares no search: see <see cref="IsSearchText"/>.</summary>
-    public IReadOnlyList<SearchableFieldSpec> PortableSearchFields { get; }
+    /// <summary>The text members a portable search reads when the Entity declares no search.</summary>
+    public IReadOnlyList<SearchableFieldSpec> PortableSearchFields => Facet<SearchFacet>().PortableSearchFields;
 
     /// <summary>The lexical index an explicit <c>[Searchable]</c> declares, for a store that keeps one.</summary>
-    public LexicalSpec? Lexical { get; }
+    public LexicalSpec? Lexical => Facet<SearchFacet>().Lexical;
 
     internal static TAttribute? Declaration<TAttribute>(IReadOnlyList<Attribute> declarations) where TAttribute : Attribute
     {
@@ -292,105 +292,6 @@ public sealed partial class EntityDescriptor
 
         return projection.ToArray();
     }
-
-    private SearchableFieldSpec[] FoldPortableSearchFields()
-        => _declared.Where(IsSearchText)
-            .Select(static member => new SearchableFieldSpec(member.Property, 1.0, CaseSensitive: false, Language: null))
-            .ToArray();
-
-    private SearchableSpec? FoldSearch()
-    {
-        var typeSearch = Declaration<SearchableAttribute>(Declarations);
-        var fields = new List<SearchableFieldSpec>();
-        string? language = null;
-        if (typeSearch is not null)
-        {
-            if (!string.IsNullOrWhiteSpace(typeSearch.Language)) language = SearchLanguage(null, typeSearch.Language);
-            EnsureSearchWeight(null, typeSearch.Weight);
-            foreach (var member in _declared)
-            {
-                if (member.Declared<SearchableAttribute>() is { } own)
-                {
-                    EnsureSearchable(member, own, ref language);
-                    fields.Add(new SearchableFieldSpec(member.Property, own.Weight, own.CaseSensitive || typeSearch.CaseSensitive,
-                        own.Language ?? typeSearch.Language));
-                }
-                else if (IsSearchText(member))
-                {
-                    fields.Add(new SearchableFieldSpec(member.Property, typeSearch.Weight, typeSearch.CaseSensitive, typeSearch.Language));
-                }
-            }
-
-            return fields.Count == 0 ? null : new SearchableSpec(fields.AsReadOnly(), language ?? SearchableSpec.DefaultLanguage, HasExplicitAttribute: true);
-        }
-
-        foreach (var member in _declared)
-        {
-            if (member.Declared<SearchableAttribute>() is not { } own) continue;
-            EnsureSearchable(member, own, ref language);
-            fields.Add(new SearchableFieldSpec(member.Property, own.Weight, own.CaseSensitive, own.Language));
-        }
-
-        if (fields.Count > 0)
-            return new SearchableSpec(fields.AsReadOnly(), language ?? SearchableSpec.DefaultLanguage, HasExplicitAttribute: true);
-
-        return (Traits & EntityTraitKind.Embedded) != 0 && PortableSearchFields.Count > 0
-            ? new SearchableSpec(PortableSearchFields, SearchableSpec.DefaultLanguage, HasExplicitAttribute: false)
-            : null;
-    }
-
-    // A text member search reads without being named: a persisted string that is not the identity, not privileged and
-    // not left out of embeddings.
-    private bool IsSearchText(EntityMember member)
-        => member.ClrType == typeof(string)
-           && member != Identity
-           && !string.Equals(member.Name, "Id", StringComparison.Ordinal)
-           && !member.Has(EntityMemberFlags.Privileged)
-           && !member.Has(EntityMemberFlags.Ignored)
-           && !member.Has(EntityMemberFlags.EmbeddingIgnored);
-
-    private void EnsureSearchable(EntityMember member, SearchableAttribute declared, ref string? language)
-    {
-        if (member.Has(EntityMemberFlags.Classified))
-            throw new InvalidOperationException(
-                $"[Searchable] on {EntityType.Name}.{member.Name} is not supported because the property is marked [Classified]. " +
-                "Classified fields are encrypted at rest and cannot be indexed for plaintext search; remove [Searchable] from the classified property.");
-        if (member.Has(EntityMemberFlags.Ignored))
-            throw new InvalidOperationException(
-                $"[Searchable] on {EntityType.Name}.{member.Name} is not supported because the property is marked [IgnoreStorage] or [NotMapped]. " +
-                "Unpersisted properties cannot participate in search indexing; remove [Searchable] or persist the property.");
-        if (member.ClrType != typeof(string))
-            throw new InvalidOperationException(
-                $"[Searchable] on {EntityType.Name}.{member.Name} requires a string property; {member.ClrType.Name} cannot be tokenized.");
-
-        EnsureSearchWeight(member.Name, declared.Weight);
-        if (string.IsNullOrWhiteSpace(declared.Language)) return;
-
-        var named = SearchLanguage(member.Name, declared.Language);
-        if (language is not null && !string.Equals(language, named, StringComparison.Ordinal))
-            throw new InvalidOperationException(
-                $"{EntityType.Name} declares two search languages ('{language}' and '{named}'); one entity tokenizes by one language.");
-        language = named;
-    }
-
-    private void EnsureSearchWeight(string? memberName, double weight)
-    {
-        if (double.IsNaN(weight) || double.IsInfinity(weight) || weight <= 0)
-            throw new InvalidOperationException(
-                $"[Searchable(Weight = {weight})] on {SearchTarget(memberName)} requires a positive finite weight.");
-    }
-
-    private string SearchLanguage(string? memberName, string raw)
-    {
-        var named = raw.Trim().ToLowerInvariant();
-        if (!LexicalSpec.IsLanguageName(named))
-            throw new InvalidOperationException(
-                $"[Searchable(Language = \"{raw}\")] on {SearchTarget(memberName)} is not a text search " +
-                "configuration name: use lower-case letters and underscores, such as \"english\" or \"simple\".");
-        return named;
-    }
-
-    private string SearchTarget(string? memberName) => memberName is null ? EntityType.Name : $"{EntityType.Name}.{memberName}";
 
     private void EnsureIndexable(EntityMember member)
     {

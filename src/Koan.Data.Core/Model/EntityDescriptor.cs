@@ -405,11 +405,6 @@ public sealed partial class EntityDescriptor
         StorageOptimization = Optimize(EntityType, KeyType, Policy);
         Indexes = FoldIndexes();
         Projection = FoldProjection();
-        PortableSearchFields = FoldPortableSearchFields();
-        Search = FoldSearch();
-        Lexical = Search is { HasExplicitAttribute: true } explicitSearch
-            ? new LexicalSpec(explicitSearch.Properties, explicitSearch.Language)
-            : null;
 
         // The validation plan is built now, from the member table. Child edges are a fact about two types and depend on
         // what a host composed, so the host's EntityCatalog holds them.

@@ -175,8 +175,11 @@ moves.
 - **M2b / Vector facet - done (2026-12-07).** `EntityDescriptor.VectorAdapter` is deleted; the vector pillar owns
   `VectorFacet` (`Koan.Data.Vector.Model`) compiled from `EntityDescriptor.Declaration<IVectorAdapterAttribute>()`.
   `VectorService` reads `descriptor.Facet<VectorFacet>().Adapter`. Proof: Docker-free vector `InMemory` 45/45 and
-  `SqliteVec` 45/45, `RedisVector` 45/45, and `Koan.Tests.Data.Core` **1,066/1,066**. Next is the next pillar
-  facet.
+  `SqliteVec` 45/45, `RedisVector` 45/45, and `Koan.Tests.Data.Core` **1,066/1,066**.
+- **M2b / Search facet - done (2026-12-07).** The search and lexical fold moved out of `EntityDescriptor` into
+  `SearchFacet` (`Koan.Data.Core.Model`); the descriptor's `Search`, `Lexical` and `PortableSearchFields` properties
+  now delegate to the facet. Proof: `Koan.Tests.Data.Core` **1,066/1,066**, Mongo connector **181/181**, MCP
+  conformance **180/180**, Web SQLite adapter surface **118/118**. Next is the next pillar facet.
 
 ## Definition of done
 
