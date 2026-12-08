@@ -28,7 +28,7 @@ public sealed class DefaultRouteTransitionSpec
         {
             await using (var host = await Boot(paths))
             {
-                AppHost.Current = host.Services;
+                AppHost.Bind(host.Services);
                 await new CutoverRecord
                 {
                     Id = "0001",
@@ -91,12 +91,11 @@ public sealed class DefaultRouteTransitionSpec
                 active.ContentGeneration.Should().Be(1);
                 File.Exists(paths.State).Should().BeTrue();
 
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
             await using var restarted = await Boot(paths);
-            AppHost.Current = restarted.Services;
+            AppHost.Bind(restarted.Services);
             var hydrated = restarted.Services.GetRequiredService<DefaultDataRouteAuthority>().Current;
             hydrated.Plan.Source.Should().BeEquivalentTo(Target);
             hydrated.AuthorityRevision.Should().Be(1);
@@ -105,7 +104,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
         }
@@ -123,7 +121,7 @@ public sealed class DefaultRouteTransitionSpec
         try
         {
             await using var host = await Boot(paths);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await new CutoverRecord { Id = "x", Value = "before cutover" }.Save(TestContext.Current.CancellationToken);
             await Koan.Data.Core.Data.Source(Target).PromoteToDefault().Run(TestContext.Current.CancellationToken);
             await new CutoverRecord { Id = "x", Value = "edited after cutover" }.Save(TestContext.Current.CancellationToken);
@@ -141,7 +139,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
         }
@@ -167,7 +164,7 @@ public sealed class DefaultRouteTransitionSpec
                 ["Koan:Data:Sources:Second:StorageLifecycle"] = "Managed",
                 ["Koan:Data:Sources:Second:Access"] = "ReadWrite"
             });
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await new CutoverRecord { Id = "a", Value = "first default" }.Save(TestContext.Current.CancellationToken);
 
             await Koan.Data.Core.Data.Source(Target).PromoteToDefault().Run(TestContext.Current.CancellationToken);
@@ -181,7 +178,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
         }
@@ -194,7 +190,7 @@ public sealed class DefaultRouteTransitionSpec
         try
         {
             await using var host = await Boot(paths);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await new CutoverRecord { Id = "source", Value = "source" }.Save(TestContext.Current.CancellationToken);
             using (EntityContext.Source(Target))
                 await new CutoverRecord { Id = "intruder", Value = "target" }
@@ -212,7 +208,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
         }
@@ -233,7 +228,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
         }
@@ -247,7 +241,7 @@ public sealed class DefaultRouteTransitionSpec
         {
             await using (var host = await Boot(paths))
             {
-                AppHost.Current = host.Services;
+                AppHost.Bind(host.Services);
                 var authority = host.Services.GetRequiredService<DefaultDataRouteAuthority>();
                 var registry = host.Services.GetRequiredService<DataSourceRegistry>();
                 var target = registry.GetPlan(Target, "sqlite");
@@ -270,18 +264,16 @@ public sealed class DefaultRouteTransitionSpec
                     failure.Which.Code.Should().Be(DataRouteUnavailableException.QuarantinedCode);
                 }
 
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
             await using var restarted = await Boot(paths);
-            AppHost.Current = restarted.Services;
+            AppHost.Bind(restarted.Services);
             var hydrated = restarted.Services.GetRequiredService<DefaultDataRouteAuthority>();
             hydrated.Current.QuarantinedRouteIdentities.Should().NotBeEmpty();
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
         }
@@ -294,7 +286,7 @@ public sealed class DefaultRouteTransitionSpec
         try
         {
             await using var host = await Boot(paths);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             var authority = host.Services.GetRequiredService<DefaultDataRouteAuthority>();
             var horizon = host.Services.GetRequiredService<DataOperationHorizon>();
             var binding = authority.Bind(authority.Current.Plan, DataRouteOrigin.Default);
@@ -322,7 +314,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
         }

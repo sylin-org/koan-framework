@@ -18,11 +18,10 @@ namespace Koan.Web.OpenGraph.Tests;
 /// InMemory data connector, then exercises register -> request -> injected-and-encoded head end to
 /// end. No fakes: the card is read through the real data layer for the request's reader.
 /// </summary>
-[Collection(AmbientHost.Name)]
 public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost _host = default!;
-    private IServiceProvider? _previousAppHost;
     private string _shellPath = default!;
 
     public async ValueTask InitializeAsync()
@@ -39,13 +38,11 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
             .ConfigureServices(s => s.AddKoan(RegisterWorkCard))
             .Start();
 
-        _previousAppHost = AppHost.Current;
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
-        AppHost.Current = _previousAppHost!;
         await _host.DisposeAsync();
         try { File.Delete(_shellPath); } catch { /* best-effort */ }
     }
@@ -188,27 +185,19 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
             .ConfigureServices(s => s.AddKoan(RegisterWorkCard))
             .Start();
 
-        var previous = AppHost.Current;
-        AppHost.Current = host.Services;
-        try
-        {
-            var work = new TestWork { Name = "Toggle", Summary = "s", CoverMediaId = "c1" };
-            await work.Save();
+        AppHost.Bind(host.Services);
+        var work = new TestWork { Name = "Toggle", Summary = "s", CoverMediaId = "c1" };
+        await work.Save();
 
-            var renderer = host.Services.GetRequiredService<IOpenGraphCardRenderer>();
-            var request = Navigation($"/work/{work.Id}");
-            request.HttpContext.RequestServices = host.Services.CreateScope().ServiceProvider;
-            var html = await renderer.RenderShell(request);
+        var renderer = host.Services.GetRequiredService<IOpenGraphCardRenderer>();
+        var request = Navigation($"/work/{work.Id}");
+        request.HttpContext.RequestServices = host.Services.CreateScope().ServiceProvider;
+        var html = await renderer.RenderShell(request);
 
-            html.Should().NotBeNull();
-            html!.Should().NotContain("<title>");
-            html.Should().NotContain("rel=\"canonical\"");
-            html.Should().NotContain("twitter:card");
-            html.Should().Contain("<meta property=\"og:title\" content=\"Toggle\" />", "og: tags are still emitted");
-        }
-        finally
-        {
-            AppHost.Current = previous;
-        }
+        html.Should().NotBeNull();
+        html!.Should().NotContain("<title>");
+        html.Should().NotContain("rel=\"canonical\"");
+        html.Should().NotContain("twitter:card");
+        html.Should().Contain("<meta property=\"og:title\" content=\"Toggle\" />", "og: tags are still emitted");
     }
 }

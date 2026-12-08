@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Web.Hosting;
@@ -78,7 +77,6 @@ public sealed class EntityApplicationUrlStoreSpec
                 web.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(settings));
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddSingleton<IApplicationUrlStore, PlaceAddressStore>();
                     services.AddKoan();
                 });

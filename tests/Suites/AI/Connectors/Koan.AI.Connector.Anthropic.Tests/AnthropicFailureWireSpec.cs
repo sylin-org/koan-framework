@@ -15,6 +15,9 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
 {
     private AiWireServer _server = null!;
 
+    // T4: open the test's host flow in the constructor, so the host InitializeAsync builds joins it.
+    private readonly IDisposable _hostFlow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+
     public async ValueTask InitializeAsync() => _server = await AiWireServer.Start(TestContext.Current.CancellationToken);
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();

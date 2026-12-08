@@ -46,8 +46,6 @@ internal sealed class AiWebTestHost : IAsyncDisposable
         Action<IServiceCollection>? configureServices,
         IReadOnlyDictionary<string, string?>? settings)
     {
-        AppHost.Current = null;
-
         var merged = new Dictionary<string, string?>(Baseline, StringComparer.OrdinalIgnoreCase);
 
         if (settings is not null)
@@ -109,7 +107,6 @@ internal sealed class AiWebTestHost : IAsyncDisposable
         finally
         {
             App.Dispose();
-            AppHost.Current = null;
         }
     }
 }

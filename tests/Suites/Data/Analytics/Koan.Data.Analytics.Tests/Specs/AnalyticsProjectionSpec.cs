@@ -37,7 +37,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
             .ConfigureServices(services => services.AddKoan())
             .Build();
         _host = host;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 2, Score = 30m }.Save();

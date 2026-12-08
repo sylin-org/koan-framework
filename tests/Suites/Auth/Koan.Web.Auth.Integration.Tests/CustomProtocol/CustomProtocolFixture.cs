@@ -14,15 +14,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Web.Auth.Integration.Tests.CustomProtocol;
 
 /// <summary>Real AddKoan host with a deliberately synthetic protocol; proves composition, not external identity security.</summary>
-public sealed class CustomProtocolFixture : IAsyncLifetime
+public sealed class CustomProtocolFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
     public string BaseUrl { get; private set; } = "";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {

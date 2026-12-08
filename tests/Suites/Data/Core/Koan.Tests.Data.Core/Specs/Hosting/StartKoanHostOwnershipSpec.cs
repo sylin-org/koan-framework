@@ -8,20 +8,8 @@ using Microsoft.Extensions.Hosting;
 
 namespace Koan.Tests.Data.Core.Specs.Hosting;
 
-public sealed class StartKoanHostOwnershipSpec : IDisposable
+public sealed class StartKoanHostOwnershipSpec
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public StartKoanHostOwnershipSpec()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     [Fact]
     public void Disposing_started_provider_releases_ambient_owner()
     {
@@ -44,10 +32,6 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
         finally
         {
             Dispose(provider);
-            if (ReferenceEquals(AppHost.Current, providerServices))
-            {
-                AppHost.Current = null;
-            }
         }
     }
 
@@ -73,12 +57,11 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
         {
             Dispose(newer);
             Dispose(older);
-            AppHost.Current = null;
         }
     }
 
     [Fact]
-    public async Task Parallel_flow_scopes_use_their_provider_and_concurrent_disposal_releases_global_owner()
+    public async Task Parallel_flow_scopes_use_their_provider_and_concurrent_disposal_releases_the_flow_binding()
     {
         var first = Start("first");
         var second = Start("second");
@@ -105,7 +88,6 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
         {
             Dispose(second);
             Dispose(first);
-            AppHost.Current = null;
         }
     }
 
@@ -139,8 +121,6 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
             {
                 disposable.Dispose();
             }
-
-            AppHost.Current = null;
         }
     }
 

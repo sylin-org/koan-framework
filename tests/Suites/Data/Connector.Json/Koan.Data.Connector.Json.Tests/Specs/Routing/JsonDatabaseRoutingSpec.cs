@@ -36,7 +36,8 @@ public sealed class JsonDatabaseRoutingSpec : IAsyncLifetime
     [JsonSharded]
     public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
-    private readonly string _root = Path.Combine(Path.GetTempPath(), $"koan-json-multidb-{Guid.CreateVersion7():n}");
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
+    private readonly string _root =Path.Combine(Path.GetTempPath(), $"koan-json-multidb-{Guid.CreateVersion7():n}");
     private IntegrationHost? _host;
 
     public async ValueTask InitializeAsync()
@@ -63,14 +64,13 @@ public sealed class JsonDatabaseRoutingSpec : IAsyncLifetime
             .ConfigureServices(s => s.AddKoan())
             .Start()
             .ConfigureAwait(false);
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
         {
-            if (ReferenceEquals(AppHost.Current, _host.Services)) AppHost.Current = null;
             await _host.DisposeAsync().ConfigureAwait(false);
         }
         try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); } catch { /* best-effort */ }

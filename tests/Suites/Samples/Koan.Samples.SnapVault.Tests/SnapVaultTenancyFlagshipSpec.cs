@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
-using Koan.Core.Hosting.App;
 using Koan.Data.AI;
 using Koan.Data.Core;
 using Koan.Storage.Model;
@@ -17,6 +16,7 @@ using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Jobs;
 using Koan.Tenancy;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -53,10 +53,12 @@ namespace Koan.Samples.SnapVault.Tests;
 /// provider, so a per-test re-boot would read a disposed provider. Each leg uses a distinct entity type / plane,
 /// and <c>DataAxis.AssertNoLeak</c> opens its own partition — so one shared store needs no per-test isolation.
 /// </summary>
-public sealed class SnapVaultHostFixture : IAsyncLifetime
+public sealed class SnapVaultHostFixture : IAsyncLifetime, IKoanHostFixture
 {
     public IHost Host { get; private set; } = null!;
     private string _storageRoot = "";
+
+    IServiceProvider? IKoanHostFixture.Services => Host?.Services;
 
     public HttpClient CreateClient()
     {
@@ -69,7 +71,6 @@ public sealed class SnapVaultHostFixture : IAsyncLifetime
     {
         _storageRoot = Path.Combine(Path.GetTempPath(), "snapvault-flagship", Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(_storageRoot);
-        AppHost.Current = null;
 
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -81,6 +82,10 @@ public sealed class SnapVaultHostFixture : IAsyncLifetime
                 $"Data Source={Path.Combine(_storageRoot, "snapvault.db")}",
             ["Koan:Ai:Onnx:ModelPath"] = "",
             ["Koan:Ai:AutoDiscoveryEnabled"] = "false",
+            // A signed-in subscription CLI on this machine would be elected for Imagine (and really called). The restyle
+            // spec proves the host with no image source, so the switchboard names one that renders no images: Imagine is
+            // refused and the call reports it.
+            ["Koan:Providers:Ai.Imagine"] = "onnx",
             // PhotoAsset declares no width; with no AI provider here to measure one, the global layer supplies it.
             ["Koan:Ai:Embed:Dimensions"] = "3",
             ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",
@@ -120,7 +125,6 @@ public sealed class SnapVaultHostFixture : IAsyncLifetime
     {
         await Host.StopAsync();
         Host.Dispose();
-        AppHost.Current = null;
         try { if (Directory.Exists(_storageRoot)) Directory.Delete(_storageRoot, recursive: true); }
         catch { /* best-effort temp cleanup */ }
     }

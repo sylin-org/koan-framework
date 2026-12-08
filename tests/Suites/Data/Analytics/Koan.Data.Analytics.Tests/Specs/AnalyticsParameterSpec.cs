@@ -32,7 +32,7 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
             .ConfigureServices(services => services.AddKoan())
             .Start();
         _host = host;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         string Name(int index) => namePrefix is null ? $"p{index}" : $"{namePrefix}-p{index}";
         await new AnalyticsProbe { Name = Name(1), Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = Name(2), Priority = 5, Score = 20m }.Save();

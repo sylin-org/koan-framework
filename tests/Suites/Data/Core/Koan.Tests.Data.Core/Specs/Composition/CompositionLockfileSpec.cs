@@ -31,7 +31,7 @@ public class CompositionLockfileSpec
                 .ConfigureServices(s => s.AddKoan())
                 .Start();
 
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             // Discover() collects provenance (the module roster) and writes the resolved twin.
             host.Services.GetRequiredService<IAppRuntime>().Discover();
@@ -74,7 +74,6 @@ public class CompositionLockfileSpec
         }
         finally
         {
-            AppHost.Current = null;
             try { Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
         }
     }
@@ -82,23 +81,15 @@ public class CompositionLockfileSpec
     [Fact]
     public async Task Unavailable_configured_default_fails_startup_with_a_safe_correction()
     {
-        AppHost.Current = null;
-        try
-        {
-            var start = async () => await KoanIntegrationHost.Configure()
-                .WithSetting("Koan:Environment", "Test")
-                .WithSetting("Koan:Data:Sources:Default:Adapter", "not-referenced")
-                .ConfigureServices(services => services.AddKoan())
-                .Start();
+        var start = async () => await KoanIntegrationHost.Configure()
+            .WithSetting("Koan:Environment", "Test")
+            .WithSetting("Koan:Data:Sources:Default:Adapter", "not-referenced")
+            .ConfigureServices(services => services.AddKoan())
+            .Start();
 
-            await start.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*not-referenced*Koan:Data:Sources:Default:Adapter*reference the connector package*")
-                .Where(exception => !exception.Message.Contains("ConnectionString", StringComparison.Ordinal));
-            AppHost.Current.Should().BeNull("a failed start must not leave an ambient application host");
-        }
-        finally
-        {
-            AppHost.Current = null;
-        }
+        await start.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*not-referenced*Koan:Data:Sources:Default:Adapter*reference the connector package*")
+            .Where(exception => !exception.Message.Contains("ConnectionString", StringComparison.Ordinal));
+        AppHost.Current.Should().BeNull("a failed start must not leave an ambient application host");
     }
 }

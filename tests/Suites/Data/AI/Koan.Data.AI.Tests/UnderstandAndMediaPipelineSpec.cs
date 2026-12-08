@@ -22,14 +22,13 @@ namespace Koan.Data.AI.Tests;
 public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
 {
     private IntegrationHost? _host;
-    private IServiceProvider? _prevHost;
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private string _storageRoot = "";
     private string? _lastUnderstandInput;
     private byte[]? _lastUnderstandMediaBytes;
 
     public async ValueTask InitializeAsync()
     {
-        _prevHost = AppHost.Current;
         _storageRoot = Path.Combine(Path.GetTempPath(), "koan-data-ai-understand-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_storageRoot);
 
@@ -78,12 +77,11 @@ public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
             })
             .Start();
 
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
-        AppHost.Current = _prevHost;
         if (_host is not null)
         {
             await _host.DisposeAsync();

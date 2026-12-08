@@ -13,6 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Mcp.Streamable.IntegrationTests;
 
@@ -22,9 +23,11 @@ namespace Koan.Mcp.Streamable.IntegrationTests;
 /// the SSE-stream branch of the same route IS — the reason the bare GET is mapped outside the auth group with
 /// inline per-branch auth.
 /// </summary>
-public sealed class StreamableAuthWithExplorerFixture : IAsyncLifetime
+public sealed class StreamableAuthWithExplorerFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";

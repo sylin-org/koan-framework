@@ -14,12 +14,12 @@ namespace Koan.Identity.Tests;
 /// reserved roles each fail closed without consuming anything.
 /// </summary>
 [Collection("identity")]
-public sealed class InviteClaimSpec : IdentityHostScopedSpec
+public sealed class InviteClaimSpec
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
     private readonly IdentityHostFixture _fixture;
 
-    public InviteClaimSpec(IdentityHostFixture fixture) : base(fixture) => _fixture = fixture;
+    public InviteClaimSpec(IdentityHostFixture fixture) => _fixture = fixture;
 
     private IServiceProvider Services => _fixture.Services;
 

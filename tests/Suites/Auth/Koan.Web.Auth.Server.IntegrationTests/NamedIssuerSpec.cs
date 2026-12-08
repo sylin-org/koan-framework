@@ -61,7 +61,6 @@ public sealed class NamedIssuerSpec
                 }));
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddKoan();
                     services.AddKoanWeb();
                 });

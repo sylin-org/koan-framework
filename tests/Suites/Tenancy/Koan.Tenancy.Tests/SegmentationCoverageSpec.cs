@@ -32,7 +32,6 @@ namespace Koan.Tenancy.Tests;
 public sealed class SegmentationCoverageSpec : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy", Guid.CreateVersion7().ToString("n"));
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
 
     public SegmentationCoverageSpec()
     {
@@ -42,7 +41,6 @@ public sealed class SegmentationCoverageSpec : IDisposable
 
     public void Dispose()
     {
-        AppHost.Current = _initialHost;
         TestHooks.ResetDataConfigs();
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
@@ -56,7 +54,7 @@ public sealed class SegmentationCoverageSpec : IDisposable
 
         services.AddKoan();
         using var provider = services.BuildServiceProvider();
-        AppHost.Current = provider;
+        AppHost.Bind(provider);
         var storage = provider.GetRequiredService<IStorageService>();
 
         using (Tenant.Use("acme")) await storage.Put("p", "c", "report.pdf", Bytes("ACME"), "application/pdf");

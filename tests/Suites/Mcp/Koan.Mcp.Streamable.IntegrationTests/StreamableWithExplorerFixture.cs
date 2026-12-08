@@ -13,6 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Mcp.Streamable.IntegrationTests;
 
@@ -22,9 +23,11 @@ namespace Koan.Mcp.Streamable.IntegrationTests;
 /// <c>AmbiguousMatchException</c> if both still mapped <c>GET /mcp</c>). Proves the seam: exactly one
 /// <c>GET /mcp</c> resolves, routing a browser to the console and an MCP client to the stream.
 /// </summary>
-public sealed class StreamableWithExplorerFixture : IAsyncLifetime
+public sealed class StreamableWithExplorerFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";

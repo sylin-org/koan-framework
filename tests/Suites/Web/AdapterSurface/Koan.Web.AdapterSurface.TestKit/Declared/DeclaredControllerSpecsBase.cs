@@ -387,7 +387,6 @@ public abstract class DeclaredControllerSpecsBase<TFactory> : IClassFixture<TFac
 
     private async Task Pins(string board, params (string Label, int Hour)[] pins)
     {
-        using var scope = Koan.Core.Hosting.App.AppHost.PushScope(Factory.Services);
         // Ids rise with each pin written, so a tie in the order is broken the same way on every store.
         foreach (var (label, hour) in pins)
             await new Pin { Id = $"{board}-{Interlocked.Increment(ref _pinned):D4}-{label}", Label = label, Board = board, PinnedAt = Pinned.AddHours(hour) }.Save(Ct);

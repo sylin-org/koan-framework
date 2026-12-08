@@ -52,7 +52,6 @@ public sealed class OrderDeskHost : IAsyncDisposable
         // installs the other system's table before Data makes tables ready at boot, so Order binds it on first sight.
         _ = typeof(OrdersController);
         _ = typeof(OrderDeskModule);
-        AppHost.Current = null;
         try
         {
             desk._host = Host.CreateDefaultBuilder()
@@ -108,7 +107,7 @@ public sealed class OrderDeskHost : IAsyncDisposable
             throw;
         }
 
-        AppHost.Current = desk._host.Services;
+        AppHost.Bind(desk._host.Services);
         return desk;
     }
 
@@ -131,7 +130,6 @@ public sealed class OrderDeskHost : IAsyncDisposable
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             try { Directory.Delete(_root, recursive: true); }

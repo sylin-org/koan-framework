@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Koan.Core.Hosting.App;
 using Xunit;
 
 namespace Koan.Web.AdapterSurface.TestKit.EntityWrites;
@@ -98,7 +97,6 @@ public abstract class EntityWriteSpecsBase<TFactory> : IClassFixture<TFactory>
         var problem = await Problem(answer);
         problem.GetProperty("word").GetString().Should().Be("transition");
         problem.GetProperty("detail").GetString().Should().Be("State does not go from closed to open; nothing follows closed.");
-        using var scope = AppHost.PushScope(Factory.Services);
         (await Ledger.Get(id))!.Note.Should().Be("closed");
     }
 
@@ -156,7 +154,6 @@ public abstract class EntityWriteSpecsBase<TFactory> : IClassFixture<TFactory>
     /// <summary>Whether the ledger stands, and how many lines its hook wrote that stand.</summary>
     private async Task<(bool Ledger, int Lines)> Stored(string id)
     {
-        using var scope = AppHost.PushScope(Factory.Services);
         var ledger = await Ledger.Get(id);
         var lines = await LedgerLine.Query(line => line.LedgerId == id);
         return (ledger is not null, lines.Count);

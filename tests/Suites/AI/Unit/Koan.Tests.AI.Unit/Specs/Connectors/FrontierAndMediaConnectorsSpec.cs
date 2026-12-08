@@ -21,12 +21,8 @@ using Xunit;
 namespace Koan.Tests.AI.Unit.Specs.Connectors;
 
 [Trait("Category", "Unit")]
-public sealed class FrontierAndMediaConnectorsSpec : IDisposable
+public sealed class FrontierAndMediaConnectorsSpec
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public void Dispose() => AppHost.Current = _initialHost;
-
     [Fact]
     public async Task Real_Onnx_allMiniLM_serves_Ai_Judge_and_Ai_Rerank_end_to_end()
     {
@@ -56,7 +52,7 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         await using var sp = services.BuildServiceProvider();
         await sp.GetRequiredService<AiSourceComposition>().Compose(TestContext.Current.CancellationToken);
 
-        AppHost.Current = sp;
+        AppHost.Bind(sp);
 
         var matched = await Koan.AI.Ai.Judge(
             candidate: "I adore felines and kittens.",

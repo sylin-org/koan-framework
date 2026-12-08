@@ -45,11 +45,14 @@ project opts in with:
 
 Differences from the old xUnit v2 DSL that every spec must respect:
 
-- **Own host selection.** A suite that relies on one process-default Koan host must serialize its
-  classes with `[assembly: CollectionBehavior(DisableTestParallelization = true)]`. When a fact can
-  overlap, nest, start, or stop another host, enter `AppHost.PushScope(ownedHost.Services)` for the
-  complete operation instead. Flow-scoped specs may run concurrently when every Entity-static path
-  is covered.
+- **Each test owns its host (T4).** There is no process-wide host. Every test opens its own host flow
+  (`tests/Shared/KoanTestFlow.cs`, compiled into every test project), and a Koan host built during the
+  test, by the test body or any helper it awaits, binds to that flow until it is disposed. Tests in
+  parallel never see each other's hosts. A collection or class fixture that owns a host implements
+  `IKoanHostFixture`, and a test that takes it runs inside it. A host a test class starts in its
+  constructor or `InitializeAsync` binds to a flow the class opens first
+  (`private readonly IDisposable _hostFlow = AppHost.OpenFlow();`). Enter a host explicitly
+  (`host.Enter()`, `AppHost.PushScope`) only to mean one of several overlapping hosts.
 - **`IAsyncLifetime` returns `ValueTask`** (not `Task`) — both `InitializeAsync` and `DisposeAsync`.
 - **Native skips** — use `Assert.Skip(reason)` / `Assert.SkipWhen(cond, reason)` /
   `Assert.SkipUnless(cond, reason)`. `SkippableFact` and the `Xunit.Abstractions` namespace are gone;
@@ -57,10 +60,9 @@ Differences from the old xUnit v2 DSL that every spec must respect:
 - **Ambient cancellation** — use `TestContext.Current.CancellationToken` instead of threading a token
   through fixtures.
 
-Serialization protects scheduling; it does not resurrect an earlier process-default provider after a
-newer host stops or fails startup. A long-lived shared fixture therefore owns data/host lifetime only.
-Its specs must select `fixture.Services` for each complete Entity-backed fact flow. Never repair a test
-by assigning `AppHost.Current`, restoring a predecessor globally, or adding a production fallback.
+A released binding is transparent: a host disposed out of order, or one whose start failed, never leaves a
+dead provider in the flow. Never repair a test with a production fallback or a second ambient owner; a test
+that finds no host is missing an entry, not a global.
 
 ## Container fixtures (`Koan.Testing.Containers`)
 

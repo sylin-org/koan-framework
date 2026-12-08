@@ -8,10 +8,11 @@ using Xunit;
 
 namespace Koan.Identity.Tests;
 
-public sealed class IdentityHostFixture : IAsyncLifetime
+public sealed class IdentityHostFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IntegrationHost? _host;
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
     public async ValueTask InitializeAsync()
     {
         _host = await KoanIntegrationHost.Configure().ConfigureServices(services =>

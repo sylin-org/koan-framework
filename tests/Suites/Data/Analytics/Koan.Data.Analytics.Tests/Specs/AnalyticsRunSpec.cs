@@ -30,7 +30,7 @@ public sealed class AnalyticsRunSpec(SqliteFixture fixture) : IAsyncDisposable
             .ConfigureServices(services => services.AddKoan())
             .Start();
         _host = host;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         foreach (var seed in seeds)
             await new AnalyticsProbe { Name = $"{tag}-{seed.Name}", Priority = seed.Priority, Score = seed.Score }.Save();
         return host.Services;

@@ -17,10 +17,10 @@ namespace Koan.Identity.Tests;
 /// completed writes in an integrity-checked receipt; seat removal closes only the selected tenant scope.
 /// </summary>
 [Collection("identity")]
-public sealed class DeprovisioningSpec : IdentityHostScopedSpec
+public sealed class DeprovisioningSpec
 {
     private readonly IdentityHostFixture _fx;
-    public DeprovisioningSpec(IdentityHostFixture fx) : base(fx) => _fx = fx;
+    public DeprovisioningSpec(IdentityHostFixture fx) => _fx = fx;
 
     private DeprovisioningService Service => _fx.Services.GetRequiredService<DeprovisioningService>();
 

@@ -204,9 +204,8 @@ public sealed class ClassificationIntegrationSpec
         (await Patient.Query(p => p.Ward == "concrete")).Select(p => p.Name).Should().Equal("Donald");
         // QueryRaw — the rows come back from raw SQL still protected; the reverse restores them.
         // QueryRaw takes a PREDICATE, not a statement: the provider wraps it as
-        // SELECT <plan> FROM <table> AS koan_row WHERE (<predicate>). Referencing the koan_row alias
-        // keeps this honest — it only compiles into the real generated statement.
-        (await Patient.QueryRaw("koan_row.Id IS NOT NULL")).Select(p => p.Name)
+        // SELECT <plan> FROM <table> WHERE (<predicate>) <order>, so the predicate names the stored column.
+        (await Patient.QueryRaw("\"Id\" IS NOT NULL")).Select(p => p.Name)
             .Should().BeEquivalentTo("Edsger", "Donald");
     }
 

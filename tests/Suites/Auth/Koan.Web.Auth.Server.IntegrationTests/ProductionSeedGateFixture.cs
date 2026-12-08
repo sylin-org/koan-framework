@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,9 +22,10 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// outside Development (a pre-registered public client there is a takeover vector). The env gate blocks the seed
 /// even though the knob is on. Uses the persisted ES256 key store (the non-Development tier) over in-memory data.
 /// </summary>
-public sealed class ProductionSeedGateFixture : IAsyncLifetime
+public sealed class ProductionSeedGateFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
@@ -49,7 +51,6 @@ public sealed class ProductionSeedGateFixture : IAsyncLifetime
                 web.UseEnvironment("Production");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddKoan();
                     s.AddKoanWeb();
                 });

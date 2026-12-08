@@ -6,7 +6,6 @@ using System.Linq.Expressions;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Media;
@@ -126,12 +125,12 @@ public sealed class ScopedMedia : MediaEntity
 /// <summary>
 /// One real <c>AddKoan()</c> boot shared across the collection — in-memory record store + Local blob storage
 /// (temp dir). A single boot is deliberate (the framework caches
-/// per-process static state against the booted provider); AppHost.Current is saved/restored around it.
+/// per-process static state against the booted provider); each test runs inside it through <see cref="IKoanHostFixture"/>.
 /// </summary>
-public sealed class MediaWebHostFixture : IAsyncLifetime
+public sealed class MediaWebHostFixture : IAsyncLifetime, IKoanHostFixture
 {
     public IntegrationHost Host { get; private set; } = null!;
-    private IServiceProvider? _prevAppHost;
+    IServiceProvider? IKoanHostFixture.Services => Host?.Services;
     private string _storageRoot = "";
 
     public async ValueTask InitializeAsync()
@@ -160,14 +159,10 @@ public sealed class MediaWebHostFixture : IAsyncLifetime
             // One concrete MediaEntity is the complete common path; Media Web selects it automatically.
             .ConfigureServices(s => s.AddKoan())
             .Start();
-
-        _prevAppHost = AppHost.Current;
-        AppHost.Current = Host.Services;
     }
 
     public async ValueTask DisposeAsync()
     {
-        AppHost.Current = _prevAppHost;
         await Host.DisposeAsync();
         try { if (Directory.Exists(_storageRoot)) Directory.Delete(_storageRoot, recursive: true); }
         catch { /* best-effort temp cleanup */ }

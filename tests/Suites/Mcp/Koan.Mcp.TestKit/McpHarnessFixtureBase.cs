@@ -13,6 +13,7 @@ using Koan.Core.Json;
 using Koan.Mcp;
 using Koan.Mcp.Hosting;
 using Koan.Mcp.Options;
+using Koan.Testing.Integration;
 using Koan.Web.Endpoints;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Builder;
@@ -37,13 +38,16 @@ namespace Koan.Mcp.TestKit;
 /// and tune the MCP server via <see cref="ConfigureMcp"/>. The whole agent-native (AN) program reuses
 /// this so every MCP capability is verified end-to-end, not through a mock.
 /// </summary>
-public abstract class McpHarnessFixtureBase : IAsyncLifetime
+public abstract class McpHarnessFixtureBase : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
     private HttpClient? _client;
 
     /// <summary>The booted service provider (real <c>AddKoan()</c> graph).</summary>
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("MCP harness host not started.");
+
+    /// <summary>The harness host's provider for the per-test entry to bind (T4); null before the host starts.</summary>
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     /// <summary>ASP.NET host environment. Non-production so the relational DDL guard allows AutoCreate.</summary>
     protected virtual string Environment => "Development";
@@ -74,7 +78,6 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
                 web.ConfigureAppConfiguration((_, cfg) => ConfigureAppConfiguration(cfg));
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddKoan(ConfigureKoan).AsProxiedApi();
                     services.AddKoanWeb();
 

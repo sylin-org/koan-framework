@@ -27,7 +27,7 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
         {
             await using (var host = await Boot(paths))
             {
-                AppHost.Current = host.Services;
+                AppHost.Bind(host.Services);
                 foreach (var record in SeedRecords())
                     await record.Save(TestContext.Current.CancellationToken);
 
@@ -75,13 +75,12 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
                     (await CrossProviderRecord.Get("postgres-only", TestContext.Current.CancellationToken)).Should().BeNull();
 
                 File.Exists(paths.State).Should().BeTrue();
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
             await using (var restarted = await Boot(paths))
             {
-                AppHost.Current = restarted.Services;
+                AppHost.Bind(restarted.Services);
                 AssertActive(restarted, Postgres, "postgres", revision: 2);
                 (await CrossProviderRecord.Get("postgres-only", TestContext.Current.CancellationToken))!
                     .Value.Should().Be("final active route");
@@ -102,12 +101,11 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
                 using (EntityContext.Source(Postgres))
                     (await CrossProviderRecord.Get("sqlite-return-only", TestContext.Current.CancellationToken)).Should().BeNull();
 
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
             await using var finalRestart = await Boot(paths);
-            AppHost.Current = finalRestart.Services;
+            AppHost.Bind(finalRestart.Services);
             AssertActive(finalRestart, SqliteReturn, "sqlite", revision: 3);
             (await CrossProviderRecord.Get("sqlite-return-only", TestContext.Current.CancellationToken))!
                 .Value.Should().Be("round-trip active route");
@@ -115,7 +113,6 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             paths.Delete();
             await SpecStores.Drop(databases, PostgresSchema, databases.MongoDatabase);

@@ -9,9 +9,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Koan.Core;
-using Koan.Core.Hosting.App;
 using Koan.Mcp.Options;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Web.Auth.Server.IntegrationTests;
@@ -22,7 +22,7 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// edge are expected to derive from the base URL: the issuer under the path, the session cookie scoped to it, the
 /// MCP resource and its authorization server under it, and nothing served at the root.
 /// </summary>
-public sealed class BaseUrlPathFixture : IAsyncLifetime
+public sealed class BaseUrlPathFixture : IAsyncLifetime, IKoanHostFixture
 {
     public const string ApplicationUrl = "https://www.example.com/tangent";
     public const string PathBase = "/tangent";
@@ -32,6 +32,7 @@ public sealed class BaseUrlPathFixture : IAsyncLifetime
     public int Port { get; private set; }
     public string ListenUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -53,7 +54,6 @@ public sealed class BaseUrlPathFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddKoan();
                     s.AddKoanWeb();
                     s.AddKoanControllersFrom<TestSignInController>();

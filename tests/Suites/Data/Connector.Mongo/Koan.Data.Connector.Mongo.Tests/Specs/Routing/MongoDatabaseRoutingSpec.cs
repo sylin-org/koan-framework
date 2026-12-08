@@ -37,6 +37,7 @@ public sealed class MongoDatabaseRoutingSpec : IAsyncLifetime
 
     private MongoDbContainer? _container;
     private IntegrationHost? _host;
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private string? _skip;
 
     public async ValueTask InitializeAsync()
@@ -78,14 +79,13 @@ public sealed class MongoDatabaseRoutingSpec : IAsyncLifetime
             .ConfigureServices(s => s.AddKoan())
             .Start()
             .ConfigureAwait(false);
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
         {
-            if (ReferenceEquals(AppHost.Current, _host.Services)) AppHost.Current = null;
             await _host.DisposeAsync().ConfigureAwait(false);
         }
         if (_container is not null) await _container.DisposeAsync().ConfigureAwait(false);

@@ -33,6 +33,12 @@
     </Content>
   </ItemGroup>
 
+  <!-- T4: every test opens its own host flow (Shared/KoanTestFlow.cs). A suite that hosts no Koan app in process
+       (packaging, an out-of-process sample) sets KoanTestFlow=false. -->
+  <ItemGroup Condition="'$(IsTestProject)' == 'true' And '$(KoanTestFlow)' != 'false'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\KoanTestFlow.cs" Link="Shared\KoanTestFlow.cs" />
+  </ItemGroup>
+
   <Target Name="KoanTests_CleanupTempOutputs" AfterTargets="Clean" Condition="'$(_BaseTestOut)' != '' And Exists('$(_BaseTestOut)')">
     <Message Importance="low" Text="Cleaning Koan test output at $(_BaseTestOut)" />
     <RemoveDir Directories="$(_BaseTestOut)" ContinueOnError="true" />

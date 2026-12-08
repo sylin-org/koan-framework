@@ -104,39 +104,31 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
 
         // End-to-end through the user-facing facade: Ai.Embed must route through the elected source to
         // the in-process ONNX adapter — the contract the sample's seed/search path relies on. AppHost.Current
-        // is the static facade's resolution root; set it for this host (the suite runs serially) and restore.
-        var previous = AppHost.Current;
-        AppHost.Current = host.Services;
-        try
-        {
-            var vector = await Ai.Embed("a basket of ripe red tomatoes");
-            vector.Length.Should().Be(384, "Ai.Embed must reach the ONNX adapter and return its 384-dim vector");
-            vector.Any(v => v != 0f).Should().BeTrue("a real embedding is not all-zero");
+        // is the static facade's resolution root; bind this host into the test's flow.
+        AppHost.Bind(host.Services);
+        var vector = await Ai.Embed("a basket of ripe red tomatoes");
+        vector.Length.Should().Be(384, "Ai.Embed must reach the ONNX adapter and return its 384-dim vector");
+        vector.Any(v => v != 0f).Should().BeTrue("a real embedding is not all-zero");
 
-            var relatedVerdict = await Ai.Judge(
-                candidate: "I adore felines and kittens.",
-                reference: "I love cats and pets.");
-            var unrelatedVerdict = await Ai.Judge(
-                candidate: "Quarterly tax depreciation schedules are due Friday.",
-                reference: "I love cats and pets.");
-            relatedVerdict.Confidence.Should().BeGreaterThan(unrelatedVerdict.Confidence);
+        var relatedVerdict = await Ai.Judge(
+            candidate: "I adore felines and kittens.",
+            reference: "I love cats and pets.");
+        var unrelatedVerdict = await Ai.Judge(
+            candidate: "Quarterly tax depreciation schedules are due Friday.",
+            reference: "I love cats and pets.");
+        relatedVerdict.Confidence.Should().BeGreaterThan(unrelatedVerdict.Confidence);
 
-            var reranked = await Ai.Rerank(
-                query: "domestic feline pets",
-                documents:
-                [
-                    "Sourdough bread fermentation schedule",
-                    "Cats and kittens as indoor pets",
-                    "Kubernetes ingress TLS termination"
-                ]);
-            reranked.Should().HaveCount(3);
-            reranked[0].Index.Should().Be(1);
-            reranked[0].Score.Should().BeGreaterThan(reranked[1].Score);
-        }
-        finally
-        {
-            AppHost.Current = previous;
-        }
+        var reranked = await Ai.Rerank(
+            query: "domestic feline pets",
+            documents:
+            [
+                "Sourdough bread fermentation schedule",
+                "Cats and kittens as indoor pets",
+                "Kubernetes ingress TLS termination"
+            ]);
+        reranked.Should().HaveCount(3);
+        reranked[0].Index.Should().Be(1);
+        reranked[0].Score.Should().BeGreaterThan(reranked[1].Score);
     }
 
     [Fact(Explicit = true)]

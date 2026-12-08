@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Koan.Core.Diagnostics;
+using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -13,6 +14,7 @@ namespace Koan.Tests.Data.Core.Specs.Relationships;
 [CollectionDefinition(nameof(RelationshipQueryExecutorSpec), DisableParallelization = true)]
 public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private DataCoreRuntimeFixture _fixture = null!;
 
     public async ValueTask InitializeAsync()

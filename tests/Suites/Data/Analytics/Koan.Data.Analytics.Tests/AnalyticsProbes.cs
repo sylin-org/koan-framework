@@ -18,7 +18,7 @@ internal static class AnalyticsProbeSetup
 {
     public static async Task Seed(IServiceProvider services)
     {
-        AppHost.Current = services;
+        AppHost.Bind(services);
         await new AnalyticsProbe { Name = "alpha", Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = "beta", Priority = 2, Score = 20m }.Save();
         await new AnalyticsProbe { Name = "alpha", Priority = 2, Score = 30m }.Save();

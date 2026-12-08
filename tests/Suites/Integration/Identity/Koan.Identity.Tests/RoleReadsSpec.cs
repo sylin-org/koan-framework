@@ -11,11 +11,11 @@ namespace Koan.Identity.Tests;
 /// inside a composed id.
 /// </summary>
 [Collection("identity")]
-public sealed class RoleReadsSpec : IdentityHostScopedSpec
+public sealed class RoleReadsSpec
 {
     private const string P = "global:post";
     private readonly IdentityHostFixture _fixture;
-    public RoleReadsSpec(IdentityHostFixture fixture) : base(fixture) => _fixture = fixture;
+    public RoleReadsSpec(IdentityHostFixture fixture) => _fixture = fixture;
     private RoleCollection Roles => _fixture.Services.GetRequiredService<RoleCollection>();
 
     /// <summary>

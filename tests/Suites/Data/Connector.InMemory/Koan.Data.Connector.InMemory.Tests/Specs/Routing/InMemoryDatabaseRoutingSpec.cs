@@ -35,6 +35,7 @@ public sealed class InMemoryDatabaseRoutingSpec : IAsyncLifetime
     [InMemSharded]
     public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost? _host;
 
     public async ValueTask InitializeAsync()
@@ -56,14 +57,13 @@ public sealed class InMemoryDatabaseRoutingSpec : IAsyncLifetime
             .ConfigureServices(s => s.AddKoan())
             .Start()
             .ConfigureAwait(false);
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
         {
-            if (ReferenceEquals(AppHost.Current, _host.Services)) AppHost.Current = null;
             await _host.DisposeAsync().ConfigureAwait(false);
         }
     }

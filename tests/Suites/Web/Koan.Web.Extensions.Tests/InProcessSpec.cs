@@ -6,6 +6,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Testing.Integration;
 using Koan.Web.Attributes;
 using Koan.Web.Authorization;
 using Koan.Web.Extensions;
@@ -299,21 +300,20 @@ public sealed class InProcessController(KoanWebPipeline pipeline) : ControllerBa
 
 /// <summary>An application of its own for <see cref="InProcessSpec"/>: a scheme reading <c>Authorization</c> or an application's header, a
 /// <c>text/html</c> formatter for its own resource only, its own exception handler and a result filter that answers <c>304</c>.</summary>
-public sealed class InProcessHost : IAsyncLifetime
+public sealed class InProcessHost : IAsyncLifetime, IKoanHostFixture
 {
     private WebApplication? _app;
-    private IServiceProvider? _shared;
 
     public HttpClient Client { get; private set; } = null!;
 
     public IServiceProvider Services => _app?.Services ?? throw new InvalidOperationException("Host not started.");
 
+    IServiceProvider? IKoanHostFixture.Services => _app?.Services;
+
     public KoanWebPipeline Pipeline => Services.GetRequiredService<KoanWebPipeline>();
 
     public async ValueTask InitializeAsync()
     {
-        // The collection's shared host is the process default; this one takes it for its own specs and gives it back.
-        _shared = AppHost.Current;
         // Outside Development, so WebApplication adds no developer exception page inside the application's own handler.
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
         builder.WebHost.UseTestServer();
@@ -356,6 +356,5 @@ public sealed class InProcessHost : IAsyncLifetime
             await _app.StopAsync();
             await _app.DisposeAsync();
         }
-        AppHost.Current = _shared;
     }
 }

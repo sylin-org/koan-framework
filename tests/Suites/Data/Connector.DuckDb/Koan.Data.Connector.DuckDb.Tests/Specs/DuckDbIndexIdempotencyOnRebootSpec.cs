@@ -83,7 +83,6 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
         }
         finally
         {
-            AppHost.Current = null;
             DeleteDb(dbPath);
         }
     }
@@ -136,7 +135,6 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
         }
         finally
         {
-            AppHost.Current = null;
             DeleteDb(uniqueDbPath);
         }
     }

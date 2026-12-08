@@ -16,10 +16,10 @@ namespace Koan.Identity.Tests;
 /// core-owned dependent deletion.
 /// </summary>
 [Collection("identity")]
-public sealed class IdentityManagementSpec : IdentityHostScopedSpec
+public sealed class IdentityManagementSpec
 {
     private readonly IdentityHostFixture _fx;
-    public IdentityManagementSpec(IdentityHostFixture fx) : base(fx) => _fx = fx;
+    public IdentityManagementSpec(IdentityHostFixture fx) => _fx = fx;
 
     private SessionService Sessions => _fx.Services.GetRequiredService<SessionService>();
     private IdentityLifecycleService Lifecycle => _fx.Services.GetRequiredService<IdentityLifecycleService>();

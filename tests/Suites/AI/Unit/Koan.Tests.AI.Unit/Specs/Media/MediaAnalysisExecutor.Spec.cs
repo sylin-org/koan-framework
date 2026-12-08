@@ -83,9 +83,8 @@ public sealed class MediaAnalysisExecutorSpec
         builder.Services.AddKoan();
         builder.Services.AddInMemoryAi(ai => ai.StubTranscription("Hello world transcript"));
         using var host = builder.Build();
-        var prevHost = AppHost.Current;
         await host.StartAsync();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         var photo = new TestPhoto();
         var metadata = new MediaAnalysisMetadata
@@ -107,7 +106,6 @@ public sealed class MediaAnalysisExecutorSpec
         }
         finally
         {
-            AppHost.Current = prevHost;
             await host.StopAsync();
         }
     }

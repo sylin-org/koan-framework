@@ -14,6 +14,7 @@ using Koan.Data.Core;
 using Koan.Web.Attributes;
 using Koan.Web.Authorization;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -35,13 +36,14 @@ public sealed class ScopeDoorController : ControllerBase
 }
 
 /// <summary>The OAuth host with the resource edge on.</summary>
-public sealed class GrantedScopeFixture : IAsyncLifetime
+public sealed class GrantedScopeFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -68,7 +70,6 @@ public sealed class GrantedScopeFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddKoan();
                     s.AddKoanWeb();
                     s.AddKoanControllersFrom<TestSignInController>();
@@ -237,8 +238,7 @@ public sealed class GrantedScopeSpec(GrantedScopeFixture host) : IClassFixture<G
         using var _ = browser;
         ScopeOf(token).Should().BeNull();
 
-        using (AppHost.PushScope(host.Services))
-            await new AgentGrant { Subject = "granted-person", Capability = "has:scope:notes.write", Resource = "*", IssuedAt = DateTimeOffset.UtcNow }.Save(Ct);
+        await new AgentGrant { Subject = "granted-person", Capability = "has:scope:notes.write", Resource = "*", IssuedAt = DateTimeOffset.UtcNow }.Save(Ct);
 
         (await host.Route(token, "/test/scope/scoped")).Should().Be(HttpStatusCode.OK);
     }

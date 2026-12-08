@@ -12,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Mcp.Streamable.IntegrationTests;
 
@@ -22,9 +23,11 @@ namespace Koan.Mcp.Streamable.IntegrationTests;
 /// from the OAuth ingress (which the SEC-0006 ramp already proves e2e). Real Kestrel (not TestServer) is required
 /// because the GET stream is a long-lived chunked SSE response.
 /// </summary>
-public sealed class StreamableHttpFixture : IAsyncLifetime
+public sealed class StreamableHttpFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";

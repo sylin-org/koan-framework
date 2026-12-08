@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Mcp.FieldExclusion.Tests;
 
@@ -17,10 +18,12 @@ namespace Koan.Mcp.FieldExclusion.Tests;
 /// the application pipeline. The constructor's <paramref name="programType"/> is retained for call-site
 /// parity with the bespoke base and is otherwise unused.
 /// </summary>
-public abstract class TestHostFixtureBase : IAsyncLifetime
+public abstract class TestHostFixtureBase : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
     private HttpClient? _client;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     protected IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
 

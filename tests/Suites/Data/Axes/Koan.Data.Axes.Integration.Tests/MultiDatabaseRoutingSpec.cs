@@ -30,6 +30,7 @@ public sealed class MultiDatabaseRoutingSpec : IAsyncLifetime
     [Sharded]
     public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"koan-multidb-{Guid.CreateVersion7():n}");
     private IntegrationHost? _host;
 
@@ -57,14 +58,13 @@ public sealed class MultiDatabaseRoutingSpec : IAsyncLifetime
             .ConfigureServices(s => s.AddKoan())
             .Start()
             .ConfigureAwait(false);
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
         {
-            if (ReferenceEquals(AppHost.Current, _host.Services)) AppHost.Current = null;
             await _host.DisposeAsync().ConfigureAwait(false);
         }
         try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); } catch { /* best-effort */ }

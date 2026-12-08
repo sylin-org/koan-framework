@@ -45,7 +45,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .ConfigureServices(services => services.AddKoan())
             .Start();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-beta", Score = 20m }.Save();
 
@@ -77,7 +77,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .ConfigureServices(services => services.AddKoan())
             .Start();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         for (var index = 0; index < 5; index++)
             await new AnalyticsProbe { Name = $"{tag}-g{index}" }.Save();
 
@@ -129,7 +129,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .ConfigureServices(services => services.AddKoan())
             .Start();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 20m }.Save();
 

@@ -14,6 +14,7 @@ using Koan.Mcp.Options;
 using Koan.Security.Trust.Issuer;
 using Koan.Web.Extensions;
 using Koan.Web.Hosting;
+using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -108,7 +109,7 @@ public sealed class AcceptedBaseUrlSpec : IClassFixture<AcceptedBaseUrlFixture>
 /// A real Kestrel host in Development with no <c>Koan:Web:ApplicationUrl</c>, no <c>Issuer</c> and no <c>ResourceUri</c>,
 /// whose application keeps an accepted URL in an <see cref="IApplicationUrlStore"/> that holds <see cref="FirstUrl"/>.
 /// </summary>
-public sealed class AcceptedBaseUrlFixture : IAsyncLifetime
+public sealed class AcceptedBaseUrlFixture : IAsyncLifetime, IKoanHostFixture
 {
     public const string FirstUrl = "https://first.example";
     public const string SecondUrl = "https://second.example";
@@ -119,6 +120,7 @@ public sealed class AcceptedBaseUrlFixture : IAsyncLifetime
     public int Port { get; private set; }
     public string ListenUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -139,7 +141,6 @@ public sealed class AcceptedBaseUrlFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddSingleton<IApplicationUrlStore>(Store);
                     s.AddKoan();
                     s.AddKoanWeb();

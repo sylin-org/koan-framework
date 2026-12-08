@@ -48,6 +48,9 @@ public sealed class StoredValueRedactionHttpSpec : IAsyncLifetime
 
     private HttpClient Client => _client ?? throw new InvalidOperationException("The redaction host is not started.");
 
+    // T4: open the test's host flow in the constructor, so the host InitializeAsync builds joins it.
+    private readonly IDisposable _hostFlow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+
     public async ValueTask InitializeAsync()
     {
         await using (var connection = new SqliteConnection(ConnectionString))

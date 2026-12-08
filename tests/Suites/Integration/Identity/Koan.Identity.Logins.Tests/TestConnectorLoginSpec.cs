@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Xunit;
 
@@ -26,11 +25,8 @@ public sealed class TestConnectorLoginSpec(TestConnectorHost host) : IClassFixtu
 
         Guid.Parse(ann.Id!).Version.Should().Be(7, "the person's id is Koan's own, a GUID v7, never the provider's subject");
         ann.ProviderSubject.Should().Be($"test:{email}", "the session still says which login signed in");
-        using (AppHost.PushScope(host.Services))
-        {
-            (await Identity.Get(ann.Id!)).Should().NotBeNull();
-            (await IdentityEmail.Query(e => e.IdentityId == ann.Id)).Should().ContainSingle(e => e.Address == email && e.Verified);
-        }
+        (await Identity.Get(ann.Id!)).Should().NotBeNull();
+        (await IdentityEmail.Query(e => e.IdentityId == ann.Id)).Should().ContainSingle(e => e.Address == email && e.Verified);
         using var later = host.Browser(email);
         (await SignIn(later, "test")).Id.Should().Be(ann.Id, "a returning login arrives as its person");
     }
@@ -45,8 +41,7 @@ public sealed class TestConnectorLoginSpec(TestConnectorHost host) : IClassFixtu
             var people = await Task.WhenAll(browsers.Select(browser => SignIn(browser, "test")));
 
             people.Select(person => person.Id).Distinct().Should().ContainSingle("the login is written only if absent, and every loser reads the winner");
-            using (AppHost.PushScope(host.Services))
-                (await Identity.Query(person => person.Id == people[0].Id)).Should().ContainSingle();
+            (await Identity.Query(person => person.Id == people[0].Id)).Should().ContainSingle();
         }
         finally { foreach (var browser in browsers) browser.Dispose(); }
     }
@@ -244,7 +239,6 @@ public sealed class TestConnectorLoginSpec(TestConnectorHost host) : IClassFixtu
     /// <summary>The providers of the logins <paramref name="person"/> holds.</summary>
     private async Task<IReadOnlyList<string>> Logins(string person)
     {
-        using var scope = AppHost.PushScope(host.Services);
         return (await ExternalIdentityLink.Query(link => link.IdentityId == person)).Select(link => link.Provider).Order().ToList();
     }
 

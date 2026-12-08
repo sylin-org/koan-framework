@@ -1,6 +1,5 @@
 using System.Net;
 using AwesomeAssertions;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Identity.Management;
 using Koan.Identity.Roles;
@@ -14,24 +13,11 @@ namespace Koan.Identity.Revocation.Tests;
 /// What is taken from a person reaches what they hold: the page their cookie opens on the next request, and what their
 /// connected agents can mint on their next refresh.
 /// </summary>
-public sealed class RevocationReachesSpec(RevocationFixture fixture) : IClassFixture<RevocationFixture>, IAsyncLifetime
+public sealed class RevocationReachesSpec(RevocationFixture fixture) : IClassFixture<RevocationFixture>
 {
-    private IDisposable? _host;
     private RoleCollection Roles => fixture.Services.GetRequiredService<RoleCollection>();
     private static string Person() => $"person:{Guid.CreateVersion7():N}";
     private static string Client() => $"client:{Guid.CreateVersion7():N}";
-
-    public ValueTask InitializeAsync()
-    {
-        _host = AppHost.PushScope(fixture.Services);
-        return ValueTask.CompletedTask;
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        _host?.Dispose();
-        return ValueTask.CompletedTask;
-    }
 
     private async Task EnsureRole(string key)
     {

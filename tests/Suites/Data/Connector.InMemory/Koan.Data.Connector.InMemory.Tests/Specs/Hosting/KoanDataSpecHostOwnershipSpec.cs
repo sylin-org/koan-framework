@@ -65,7 +65,7 @@ public sealed class KoanDataSpecHostOwnershipSpec(InMemoryFixture fixture, ITest
         public Task StartAsync(CancellationToken cancellationToken)
         {
             Interlocked.Exchange(ref _lease, null)?.Dispose();
-            _lease = AppHost.Attach(services);
+            _lease = AppHost.Bind(services);
             return Task.CompletedTask;
         }
 

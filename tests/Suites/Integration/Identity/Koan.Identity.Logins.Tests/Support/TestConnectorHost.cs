@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Koan.Core;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -18,7 +19,7 @@ namespace Koan.Identity.Logins.Tests;
 /// handlers reach the Test provider's token and userinfo endpoints over HTTP. <c>ReConsent:ForceOnLink</c> is on by default, and the
 /// clock can be moved forward, so a sign-in can grow old.
 /// </summary>
-public sealed class TestConnectorHost : IAsyncLifetime
+public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
     private string? _priorUrls;
@@ -29,6 +30,7 @@ public sealed class TestConnectorHost : IAsyncLifetime
     public int Port { get; private set; }
     public Uri Origin => new($"http://127.0.0.1:{Port}/");
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {

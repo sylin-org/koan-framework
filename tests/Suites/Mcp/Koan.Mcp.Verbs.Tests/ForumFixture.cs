@@ -9,6 +9,7 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Identity.Roles;
 using Koan.Mcp.Options;
+using Koan.Testing.Integration;
 using Koan.Web.Authorization;
 using Koan.Web.Extensions;
 using Koan.Web.Options;
@@ -81,7 +82,7 @@ internal sealed class TenantMiddleware : IStartupFilter
 
 /// <summary>A real host on a real port and a SQLite file: every request is real HTTP, and every call a real <c>tools/call</c> over the
 /// Streamable transport.</summary>
-public class ForumFixture : IAsyncLifetime
+public class ForumFixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"koan-verbs-{Guid.CreateVersion7():n}.db");
     private IHost? _host;
@@ -99,6 +100,8 @@ public class ForumFixture : IAsyncLifetime
     protected virtual void Compose(IServiceCollection services) { }
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -124,7 +127,6 @@ public class ForumFixture : IAsyncLifetime
                 web.UseEnvironment(EnvironmentName);
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddSingleton<IStartupFilter, TenantMiddleware>();
                     services.AddScoped<TenantHolder>();
                     services.AddDataProtection().UseEphemeralDataProtectionProvider();

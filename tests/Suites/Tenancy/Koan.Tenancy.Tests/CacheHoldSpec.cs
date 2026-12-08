@@ -39,12 +39,17 @@ public sealed class CacheHoldSpec
 
     private static IReadOnlyDictionary<string, string?> Posture => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" };
 
-    /// <summary>A read from a flow of its own: it does not inherit the hold, and it goes through the shared cache.</summary>
+    /// <summary>
+    /// A read from a flow of its own: it does not inherit the hold, and it goes through the shared cache. Suppressing
+    /// the flow drops the host too, so the new flow enters the same host explicitly.
+    /// </summary>
     private static Task<HeldCachedNote?> ReadOutside(string id, string partition)
     {
+        var host = Koan.Core.Hosting.App.AppHost.Current!;
         using (ExecutionContext.SuppressFlow())
             return Task.Run(async () =>
             {
+                using var scope = Koan.Core.Hosting.App.AppHost.PushScope(host);
                 using (EntityContext.Partition(partition)) return await HeldCachedNote.Get(id);
             });
     }

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Web.Extensions;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Web.Auth.Integration.Tests;
 
@@ -21,7 +22,7 @@ namespace Koan.Web.Auth.Integration.Tests;
 /// path: <c>http://127.0.0.1:{port}/tangent</c>. Everything the Test IdP advertises and every hop of the sign-in
 /// must then live under <c>/tangent</c>, because Koan answers 404 outside it.
 /// </summary>
-public sealed class BaseUrlAuthSwapFixture : IAsyncLifetime
+public sealed class BaseUrlAuthSwapFixture : IAsyncLifetime, IKoanHostFixture
 {
     public const string PathBase = "/tangent";
 
@@ -31,6 +32,7 @@ public sealed class BaseUrlAuthSwapFixture : IAsyncLifetime
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public string ApplicationUrl => BaseUrl + PathBase;
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {

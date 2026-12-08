@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Koan.AI;
 using Koan.AI.Contracts.Models;
-using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
@@ -123,110 +122,92 @@ public sealed class DomainVerbToolsSpec(DomainVerbToolsFixture fixture) : IClass
     [Fact]
     public async Task Domain_verb_loads_entity_enforces_expectedVersion_translates_Refusal_to_Problem_and_redacts_Classified_and_Pii()
     {
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
+        var seeded = await WorkOrder.Upsert(new WorkOrder
         {
-            var seeded = await WorkOrder.Upsert(new WorkOrder
-            {
-                Id = "wo-1",
-                Title = "Replace valve",
-                Status = "open",
-                RequesterEmail = "requester.secret@example.com",
-                InternalNotes = "top-secret-vendor-cost"
-            });
+            Id = "wo-1",
+            Title = "Replace valve",
+            Status = "open",
+            RequesterEmail = "requester.secret@example.com",
+            InternalNotes = "top-secret-vendor-cost"
+        });
 
-            // 1. Mismatched expectedVersion fails with 412 concurrency Problem
-            var staleCall = await fixture.CallTool("work_order_approve", new JsonObject
-            {
-                ["id"] = "wo-1",
-                ["expectedVersion"] = seeded.RowVersion + 99,
-                ["note"] = "should-fail"
-            }, TestContext.Current.CancellationToken);
-
-            McpHarnessFixtureBase.IsError(staleCall).Should().BeTrue();
-            McpHarnessFixtureBase.IsShortCircuited(staleCall).Should().BeTrue();
-            staleCall["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("rejected");
-            staleCall["_meta"]?["shortCircuit"]?["status"]?.GetValue<int>().Should().Be(412);
-            staleCall["_meta"]?["shortCircuit"]?["word"]?.GetValue<string>().Should().Be("concurrency");
-
-            // 2. Matching expectedVersion executes verb, persists state, and redacts [Pii] and [Classified]
-            var okCall = await fixture.CallTool("work_order_approve", new JsonObject
-            {
-                ["id"] = "wo-1",
-                ["expectedVersion"] = seeded.RowVersion,
-                ["note"] = "verified"
-            }, TestContext.Current.CancellationToken);
-
-            McpHarnessFixtureBase.IsError(okCall).Should().BeFalse();
-            var okText = McpHarnessFixtureBase.ContentText(okCall)!;
-            okText.Should().Contain("Replace valve [verified]");
-            okText.Should().Contain("approved");
-            okText.Should().NotContain("requester.secret@example.com", "[Pii] property must be redacted from domain verb response");
-            okText.Should().NotContain("top-secret-vendor-cost", "[Classified] property must be redacted from domain verb response");
-            okText.Should().NotContain("requesterEmail");
-            okText.Should().NotContain("internalNotes");
-
-            // 3. Re-invoking throws Refusal -> translated to MCP Problem with conflict word
-            var refusedCall = await fixture.CallTool("work_order_approve", new JsonObject
-            {
-                ["id"] = "wo-1",
-                ["note"] = "second-time"
-            }, TestContext.Current.CancellationToken);
-
-            McpHarnessFixtureBase.IsError(refusedCall).Should().BeTrue();
-            McpHarnessFixtureBase.IsShortCircuited(refusedCall).Should().BeTrue();
-            refusedCall["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("rejected");
-            refusedCall["_meta"]?["shortCircuit"]?["word"]?.GetValue<string>().Should().Be("already-approved");
-            refusedCall["_meta"]?["shortCircuit"]?["detail"]?.GetValue<string>().Should().Contain("already approved");
-        }
-        finally
+        // 1. Mismatched expectedVersion fails with 412 concurrency Problem
+        var staleCall = await fixture.CallTool("work_order_approve", new JsonObject
         {
-            AppHost.Current = prevHost;
-        }
+            ["id"] = "wo-1",
+            ["expectedVersion"] = seeded.RowVersion + 99,
+            ["note"] = "should-fail"
+        }, TestContext.Current.CancellationToken);
+
+        McpHarnessFixtureBase.IsError(staleCall).Should().BeTrue();
+        McpHarnessFixtureBase.IsShortCircuited(staleCall).Should().BeTrue();
+        staleCall["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("rejected");
+        staleCall["_meta"]?["shortCircuit"]?["status"]?.GetValue<int>().Should().Be(412);
+        staleCall["_meta"]?["shortCircuit"]?["word"]?.GetValue<string>().Should().Be("concurrency");
+
+        // 2. Matching expectedVersion executes verb, persists state, and redacts [Pii] and [Classified]
+        var okCall = await fixture.CallTool("work_order_approve", new JsonObject
+        {
+            ["id"] = "wo-1",
+            ["expectedVersion"] = seeded.RowVersion,
+            ["note"] = "verified"
+        }, TestContext.Current.CancellationToken);
+
+        McpHarnessFixtureBase.IsError(okCall).Should().BeFalse();
+        var okText = McpHarnessFixtureBase.ContentText(okCall)!;
+        okText.Should().Contain("Replace valve [verified]");
+        okText.Should().Contain("approved");
+        okText.Should().NotContain("requester.secret@example.com", "[Pii] property must be redacted from domain verb response");
+        okText.Should().NotContain("top-secret-vendor-cost", "[Classified] property must be redacted from domain verb response");
+        okText.Should().NotContain("requesterEmail");
+        okText.Should().NotContain("internalNotes");
+
+        // 3. Re-invoking throws Refusal -> translated to MCP Problem with conflict word
+        var refusedCall = await fixture.CallTool("work_order_approve", new JsonObject
+        {
+            ["id"] = "wo-1",
+            ["note"] = "second-time"
+        }, TestContext.Current.CancellationToken);
+
+        McpHarnessFixtureBase.IsError(refusedCall).Should().BeTrue();
+        McpHarnessFixtureBase.IsShortCircuited(refusedCall).Should().BeTrue();
+        refusedCall["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("rejected");
+        refusedCall["_meta"]?["shortCircuit"]?["word"]?.GetValue<string>().Should().Be("already-approved");
+        refusedCall["_meta"]?["shortCircuit"]?["detail"]?.GetValue<string>().Should().Contain("already approved");
     }
 
     [Fact]
     public async Task AiAgent_invokes_domain_verb_tool_via_Tools_attribute_and_observes_redacted_result()
     {
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
+        await WorkOrder.Upsert(new WorkOrder
         {
-            await WorkOrder.Upsert(new WorkOrder
-            {
-                Id = "wo-agent-1",
-                Title = "Inspect pump",
-                Status = "open",
-                RequesterEmail = "private.agent@example.com",
-                InternalNotes = "classified-budget-code"
-            });
+            Id = "wo-agent-1",
+            Title = "Inspect pump",
+            Status = "open",
+            RequesterEmail = "private.agent@example.com",
+            InternalNotes = "classified-budget-code"
+        });
 
-            fixture.ObservedToolMessages.Clear();
-            var answer = await WorkOrderApprovalAgent.Ask(
-                "Please approve work order wo-agent-1.",
-                user: new ClaimsPrincipal(),
-                ct: TestContext.Current.CancellationToken);
+        fixture.ObservedToolMessages.Clear();
+        var answer = await WorkOrderApprovalAgent.Ask(
+            "Please approve work order wo-agent-1.",
+            user: new ClaimsPrincipal(),
+            ct: TestContext.Current.CancellationToken);
 
-            answer.Should().Contain("Inspect pump [agent-ok]");
-            answer.Should().NotContain("private.agent@example.com");
-            answer.Should().NotContain("classified-budget-code");
+        answer.Should().Contain("Inspect pump [agent-ok]");
+        answer.Should().NotContain("private.agent@example.com");
+        answer.Should().NotContain("classified-budget-code");
 
-            fixture.ObservedTools.Should().NotBeNull();
-            fixture.ObservedTools!.Select(t => t.Name).Should().Contain("work_order_approve");
-            fixture.ObservedToolMessages.Should().ContainSingle();
-            fixture.ObservedToolMessages[0].Should().Contain("Inspect pump [agent-ok]");
-            fixture.ObservedToolMessages[0].Should().NotContain("private.agent@example.com");
-            fixture.ObservedToolMessages[0].Should().NotContain("classified-budget-code");
+        fixture.ObservedTools.Should().NotBeNull();
+        fixture.ObservedTools!.Select(t => t.Name).Should().Contain("work_order_approve");
+        fixture.ObservedToolMessages.Should().ContainSingle();
+        fixture.ObservedToolMessages[0].Should().Contain("Inspect pump [agent-ok]");
+        fixture.ObservedToolMessages[0].Should().NotContain("private.agent@example.com");
+        fixture.ObservedToolMessages[0].Should().NotContain("classified-budget-code");
 
-            var updated = await WorkOrder.Get("wo-agent-1", TestContext.Current.CancellationToken);
-            updated.Should().NotBeNull();
-            updated!.Status.Should().Be("approved");
-            updated.Title.Should().Be("Inspect pump [agent-ok]");
-        }
-        finally
-        {
-            AppHost.Current = prevHost;
-        }
+        var updated = await WorkOrder.Get("wo-agent-1", TestContext.Current.CancellationToken);
+        updated.Should().NotBeNull();
+        updated!.Status.Should().Be("approved");
+        updated.Title.Should().Be("Inspect pump [agent-ok]");
     }
 }

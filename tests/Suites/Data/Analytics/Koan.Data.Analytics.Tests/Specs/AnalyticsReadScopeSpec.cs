@@ -41,7 +41,7 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
             .ConfigureServices(services => services.AddKoan())
             .Start();
         _host = host;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         await new ScopedProbe { Name = $"{tag}-a", Score = 10m }.Save();
         await new ScopedProbe { Name = $"{tag}-a", Score = 20m }.Save();

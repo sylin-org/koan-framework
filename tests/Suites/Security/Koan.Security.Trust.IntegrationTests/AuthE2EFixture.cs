@@ -18,6 +18,7 @@ using Koan.Web.Extensions.Authorization;
 using Koan.Web.Hosting;
 using Koan.Security.Trust.Issuer;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Security.Trust.IntegrationTests;
 
@@ -32,13 +33,15 @@ namespace Koan.Security.Trust.IntegrationTests;
 /// fabric itself, so <see cref="WebApplicationFactory{TEntryPoint}"/> does not apply; we build the host
 /// directly and let <c>KoanWebStartupFilter</c> assemble the request pipeline.
 /// </remarks>
-public sealed class AuthE2EFixture : IAsyncLifetime
+public sealed class AuthE2EFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
     private HttpClient? _client;
 
     private IServiceProvider Services =>
         _host?.Services ?? throw new InvalidOperationException("Host not started");
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {

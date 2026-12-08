@@ -46,22 +46,19 @@ internal sealed class ConsoleHostFixture : IAsyncDisposable
             .Start()
             .ConfigureAwait(false);
 
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         return new ConsoleHostFixture(host, root);
     }
 
     /// <summary>Bind the host and reset the per-type data-config caches so each fixture boot is clean.</summary>
     public void ResetEntityCaches()
     {
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
         TestHooks.ResetDataConfigs();
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (ReferenceEquals(AppHost.Current, _host.Services))
-            AppHost.Current = null;
-
         TestHooks.ResetDataConfigs();
         await _host.DisposeAsync().ConfigureAwait(false);
 

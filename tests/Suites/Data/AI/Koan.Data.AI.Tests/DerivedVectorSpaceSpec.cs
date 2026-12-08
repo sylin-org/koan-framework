@@ -117,9 +117,9 @@ public sealed class DerivedVectorSpaceSpec
         using var pipeline = Ai.With(new FixedWidthPipeline(9));
         using var host = await Boot(_ => { });
 
-        await Vector<MeasuredDoc>.Save("a", new float[9]);
+        await Vector<MeasuredDoc>.Save("a", Unit(9));
 
-        var wrongWidth = () => Vector<MeasuredDoc>.Save("b", new float[8]);
+        var wrongWidth = () => Vector<MeasuredDoc>.Save("b", Unit(8));
         await wrongWidth.Should().ThrowAsync<Exception>("nine is what the model reported");
     }
 
@@ -127,7 +127,7 @@ public sealed class DerivedVectorSpaceSpec
     private sealed class FixedWidthPipeline(int width) : IAiPipeline
     {
         public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default) =>
-            Task.FromResult(new AiEmbeddingsResponse { Vectors = [new float[width]], Model = "measured-embed" });
+            Task.FromResult(new AiEmbeddingsResponse { Vectors = [Unit(width)], Model = "measured-embed" });
 
         public Task<AiChatResponse> Prompt(AiChatRequest request, CancellationToken ct = default) =>
             throw new NotSupportedException();
@@ -162,10 +162,19 @@ public sealed class DerivedVectorSpaceSpec
         settings["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false";
 
         var host = Host.CreateDefaultBuilder()
+            .UseEnvironment("Test")
             .ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(settings))
             .ConfigureServices(services => services.AddKoan(compose))
             .Build();
         await host.StartAsync();
         return host;
+    }
+
+    // A cosine space refuses an all-zero vector; a unit vector is the smallest valid one.
+    private static float[] Unit(int width)
+    {
+        var vector = new float[width];
+        vector[0] = 1f;
+        return vector;
     }
 }

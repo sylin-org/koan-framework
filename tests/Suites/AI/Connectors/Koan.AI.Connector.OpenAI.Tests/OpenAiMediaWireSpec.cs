@@ -30,6 +30,9 @@ public sealed class OpenAiMediaWireSpec : IAsyncLifetime
         [property: Required] string Vendor,
         [property: Range(0.0, 1_000_000.0)] double Total);
 
+    // T4: open the test's host flow in the constructor, so the host InitializeAsync builds joins it.
+    private readonly IDisposable _hostFlow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+
     public async ValueTask InitializeAsync()
     {
         _environment = EnvironmentScope.WithoutProviderKeys();

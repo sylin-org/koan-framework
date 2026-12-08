@@ -6,8 +6,8 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using Koan.Core;
-using Koan.Core.Hosting.App;
 using Koan.Mcp.Hosting;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -15,10 +15,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
-
-// ARCH-0091: each fixture binds the process-global AppHost.Current, so classes run serially. In parallel, one class's
-// host disposal left another's in-process try-it call with no active host (a 400 that used to render as success).
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Koan.Mcp.Explorer.IntegrationTests;
 
@@ -29,7 +25,7 @@ namespace Koan.Mcp.Explorer.IntegrationTests;
 /// Verb / Door / Wall states. The HTTP/SSE transport is intentionally OFF — proving the console works standalone
 /// off the in-process executor.
 /// </summary>
-public class ExplorerFixture : IAsyncLifetime
+public class ExplorerFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
@@ -38,6 +34,7 @@ public class ExplorerFixture : IAsyncLifetime
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -51,7 +48,6 @@ public class ExplorerFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     _ = typeof(McpExplorerOptions); // force the leaf assembly to load for reflective discovery
 
                     s.AddKoan();

@@ -40,7 +40,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
             .ConfigureServices(services => services.AddKoan())
             .Start();
         _host = host;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-beta", Priority = 3, Score = 70m }.Save();
         return host.Services;

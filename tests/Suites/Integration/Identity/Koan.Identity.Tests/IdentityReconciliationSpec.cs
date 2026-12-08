@@ -25,10 +25,10 @@ namespace Koan.Identity.Tests;
 /// global plane, and a boot that refuses invalid configuration.
 /// </summary>
 [Collection("identity")]
-public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
+public sealed class IdentityReconciliationSpec
 {
     private readonly IdentityHostFixture _fx;
-    public IdentityReconciliationSpec(IdentityHostFixture fx) : base(fx) => _fx = fx;
+    public IdentityReconciliationSpec(IdentityHostFixture fx) => _fx = fx;
 
     private IIdentityReconciler Reconciler => _fx.Services.GetRequiredService<IIdentityReconciler>();
 

@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Testing.Integration;
 using Koan.Web.Authorization;
 using Xunit;
 
@@ -30,7 +31,7 @@ public sealed class RestEntityCollection : ICollectionFixture<RestEntityWebFacto
 /// explicit <see cref="CogController"/> is materialized by MVC; the empty <c>Configure</c> delegates the
 /// pipeline to <c>KoanWebStartupFilter</c>.
 /// </summary>
-public sealed class RestEntityWebFactory : IAsyncLifetime
+public sealed class RestEntityWebFactory : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
     private HttpClient? _client;
@@ -38,6 +39,8 @@ public sealed class RestEntityWebFactory : IAsyncLifetime
     public HttpClient Client => _client ?? throw new InvalidOperationException("Host not started.");
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {

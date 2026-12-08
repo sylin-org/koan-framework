@@ -11,10 +11,10 @@ namespace Koan.Identity.Tests;
 /// them, and checks that the whole order is dense.
 /// </summary>
 [Collection("identity")]
-public sealed class RolePositionSpec : IdentityHostScopedSpec
+public sealed class RolePositionSpec
 {
     private readonly IdentityHostFixture _fixture;
-    public RolePositionSpec(IdentityHostFixture fixture) : base(fixture) => _fixture = fixture;
+    public RolePositionSpec(IdentityHostFixture fixture) => _fixture = fixture;
     private RoleCollection Roles => _fixture.Services.GetRequiredService<RoleCollection>();
 
     [Fact] public async Task A_new_role_is_placed_at_the_top_or_at_the_position_asked_and_the_roles_above_move_up()

@@ -16,6 +16,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Web.Auth.Integration.Tests;
 
@@ -53,13 +54,14 @@ public sealed class AcceptedBaseUrlSpec : IClassFixture<AcceptedBaseUrlFixture>
 /// Real Kestrel in Development with the dev Test provider and no <c>Koan:Web:ApplicationUrl</c>; the application keeps
 /// its accepted URL in an <see cref="IApplicationUrlStore"/> holding <c>https://first.example</c>.
 /// </summary>
-public sealed class AcceptedBaseUrlFixture : IAsyncLifetime
+public sealed class AcceptedBaseUrlFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {

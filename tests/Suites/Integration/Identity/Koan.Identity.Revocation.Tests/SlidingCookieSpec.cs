@@ -1,6 +1,5 @@
 using System.Net;
 using AwesomeAssertions;
-using Koan.Core.Hosting.App;
 using Koan.Identity.Roles;
 using Koan.Web.Auth.Extensions;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -27,7 +26,6 @@ public sealed class SlidingCookieSpec(ShortCookieFixture fixture) : IClassFixtur
     [Fact]
     public async Task A_renewed_cookie_carries_no_projected_role()
     {
-        using var app = AppHost.PushScope(fixture.Services);
         var roles = fixture.Services.GetRequiredService<RoleCollection>();
         if (await roles.Get(RevocationProbeController.GuardedRole) is null)
             await roles.Define(RevocationProbeController.GuardedRole, "Guarded", ["global:probe"]);

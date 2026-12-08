@@ -37,6 +37,9 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
     private readonly FakeEmbedAdapter _embedder = new();
     private int _asyncDomainUpserts;
 
+    // T4: open the test's host flow in the constructor, so the host InitializeAsync builds joins it.
+    private readonly IDisposable _hostFlow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+
     public async ValueTask InitializeAsync()
     {
         // The [Embedding] registry is populated by a source generator that does not run on this test assembly

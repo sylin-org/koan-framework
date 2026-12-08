@@ -4,6 +4,7 @@ using GardenCoop.Controllers;
 using GardenCoop.Initialization;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -13,7 +14,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Koan.Samples.GardenCoop.C03.Tests;
 
-public sealed class GardenCoopC03Fixture : IAsyncLifetime
+public sealed class GardenCoopC03Fixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
@@ -23,6 +24,8 @@ public sealed class GardenCoopC03Fixture : IAsyncLifetime
 
     public string DatabasePath => Path.Combine(_dataDirectory, "gardencoop-c03.db");
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public HttpClient CreateClient()
     {
@@ -52,7 +55,6 @@ public sealed class GardenCoopC03Fixture : IAsyncLifetime
     {
         _ = typeof(GardenCoopModule);
         Directory.CreateDirectory(_dataDirectory);
-        AppHost.Current = null;
 
         _host = Host.CreateDefaultBuilder()
             .ConfigureWebHost(web => web
@@ -95,7 +97,6 @@ public sealed class GardenCoopC03Fixture : IAsyncLifetime
         {
             await _host.StopAsync();
             _host.Dispose();
-            AppHost.Current = null;
         }
 
         if (Directory.Exists(_dataDirectory))

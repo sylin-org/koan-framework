@@ -29,7 +29,7 @@ public sealed class PaginationCountExecutionSpec
     public async Task IncludeCount_controls_count_execution_and_total_dependent_headers()
     {
         using var host = await Start();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         await PaginationCountProbeEntity.RemoveAll();
         for (var i = 0; i < 25; i++)
             await new PaginationCountProbeEntity { Id = $"row-{i:D2}" }.Save();

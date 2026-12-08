@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
@@ -25,7 +24,6 @@ public sealed class ModelHookAuthoritySpecs(InMemoryAdapterFactory factory) : IC
     [InlineData("patch-save", false)]
     public async Task A_hook_stop_prevents_later_work_and_preserves_storage(string operation, bool dryRun)
     {
-        using var appScope = AppHost.PushScope(factory.Services);
         using var scope = factory.Services.CreateScope();
         var id = Guid.CreateVersion7().ToString("N");
         await VisibilityWidget.Upsert(new VisibilityWidget { Id = id, Name = "before", Status = VisibilityStatus.Published });
@@ -57,7 +55,6 @@ public sealed class ModelHookAuthoritySpecs(InMemoryAdapterFactory factory) : IC
     [InlineData("patch")]
     public async Task Post_write_stop_preserves_the_completed_mutation(string operation)
     {
-        using var appScope = AppHost.PushScope(factory.Services);
         using var scope = factory.Services.CreateScope();
         var id = Guid.CreateVersion7().ToString("N");
         await VisibilityWidget.Upsert(new VisibilityWidget { Id = id, Name = "before", Status = VisibilityStatus.Published });

@@ -27,7 +27,6 @@ public sealed class AiWebProjectionSpec
     [Fact]
     public async Task Package_reference_and_AddKoan_expose_an_inspectable_inactive_projection()
     {
-        AppHost.Current = null;
         using var host = await Host.CreateDefaultBuilder()
             .ConfigureWebHost(web =>
             {
@@ -60,7 +59,6 @@ public sealed class AiWebProjectionSpec
     [Fact]
     public async Task Production_without_auth_keeps_health_open_and_fails_closed_on_ai_and_model_management_routes()
     {
-        AppHost.Current = null;
         using var host = await Host.CreateDefaultBuilder()
             .ConfigureWebHost(web =>
             {
@@ -112,7 +110,6 @@ public sealed class AiWebProjectionSpec
     [Fact]
     public async Task Production_model_management_requires_both_explicit_enable_and_authentication()
     {
-        AppHost.Current = null;
         using var host = await Host.CreateDefaultBuilder()
             .ConfigureWebHost(web =>
             {
@@ -160,7 +157,6 @@ public sealed class AiWebProjectionSpec
     [Fact]
     public async Task Models_redacts_exception_messages_outside_development_and_Ocr_enforces_size_limit()
     {
-        AppHost.Current = null;
         using var host = await Host.CreateDefaultBuilder()
             .ConfigureWebHost(web =>
             {

@@ -26,6 +26,9 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
     private int _asyncUpsertCount;
     private readonly RecordingAiAdapter _adapter = new();
 
+    // T4: open the test's host flow in the constructor, so the host InitializeAsync builds joins it.
+    private readonly IDisposable _hostFlow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+
     public async ValueTask InitializeAsync()
     {
         EmbeddingRegistry.RegisterTypes([typeof(ModelForwardedDoc)]);

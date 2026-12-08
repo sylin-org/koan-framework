@@ -11,19 +11,15 @@ namespace Koan.Data.VectorAdapterSurface.SqliteVec.Tests;
 
 public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsyncLifetime
 {
-    private IDisposable? _scope;
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
 
     public async ValueTask InitializeAsync()
     {
         await factory.Reset();
-        _scope = AppHost.PushScope(factory.Services);
+        AppHost.Bind(factory.Services);
     }
 
-    public ValueTask DisposeAsync()
-    {
-        _scope?.Dispose();
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task Euclidean_space_uses_native_l2_and_portable_similarity()
@@ -95,11 +91,8 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
     public async Task File_backed_space_survives_host_restart()
     {
         await Vector<SqliteVecDurableDoc>.Save("durable", Point(1, 0), new { Version = 1 });
-        _scope?.Dispose();
-        _scope = null;
-
         await factory.RestartPreservingStore();
-        _scope = AppHost.PushScope(factory.Services);
+        AppHost.Bind(factory.Services);
 
         var point = await Vector<SqliteVecDurableDoc>.Get("durable");
         Assert.NotNull(point);

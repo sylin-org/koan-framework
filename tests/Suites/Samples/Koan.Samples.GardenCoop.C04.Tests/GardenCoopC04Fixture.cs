@@ -13,10 +13,11 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Koan.Testing.Integration;
 
 namespace Koan.Samples.GardenCoop.C04.Tests;
 
-public sealed class GardenCoopC04Fixture : IAsyncLifetime
+public sealed class GardenCoopC04Fixture : IAsyncLifetime, IKoanHostFixture
 {
     private static readonly byte[] SamplePngBytes = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
@@ -26,6 +27,8 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime
         "koan-gardencoop-c04-tests",
         Guid.NewGuid().ToString("N"));
     private IHost? _host;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
 
@@ -57,7 +60,6 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime
     {
         _ = typeof(GardenCoopModule);
         Directory.CreateDirectory(_dataDirectory);
-        AppHost.Current = null;
 
         var database = Path.Combine(_dataDirectory, "gardencoop-c04.db");
         var storageRoot = Path.Combine(_dataDirectory, "storage");
@@ -152,7 +154,6 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime
         {
             await _host.StopAsync();
             _host.Dispose();
-            AppHost.Current = null;
         }
 
         if (Directory.Exists(_dataDirectory))

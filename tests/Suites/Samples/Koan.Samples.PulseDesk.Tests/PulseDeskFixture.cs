@@ -5,6 +5,7 @@ using Koan.Classification;
 using Koan.Classification.Crypto;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -16,7 +17,7 @@ using PulseDesk.Web;
 
 namespace Koan.Samples.PulseDesk.Tests;
 
-public sealed class PulseDeskFixture : IAsyncLifetime
+public sealed class PulseDeskFixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
@@ -26,6 +27,7 @@ public sealed class PulseDeskFixture : IAsyncLifetime
 
     public string DatabasePath => Path.Combine(_dataDirectory, "pulsedesk.db");
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public HttpClient CreateClient()
     {
@@ -38,7 +40,6 @@ public sealed class PulseDeskFixture : IAsyncLifetime
     {
         _ = typeof(OpsController);
         Directory.CreateDirectory(_dataDirectory);
-        AppHost.Current = null;
 
         var analyticsDb = Path.Combine(_dataDirectory, "pulsedesk.duckdb");
         var keysFile = Path.Combine(_dataDirectory, "classification-keys.json");
@@ -152,7 +153,6 @@ public sealed class PulseDeskFixture : IAsyncLifetime
         {
             await _host.StopAsync();
             _host.Dispose();
-            AppHost.Current = null;
         }
 
         if (Directory.Exists(_dataDirectory))

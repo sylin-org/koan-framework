@@ -43,7 +43,6 @@ public sealed class ClosedTenancySpec
                 }));
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddKoan();
                 });
                 web.Configure(_ => { });

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
-using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
@@ -45,7 +44,6 @@ public sealed class SqliteArchivedEntityWriteSpecs(SqliteAdapterFactory factory)
 
     private async Task<(bool Ledger, int Lines)> Stored(string id)
     {
-        using var scope = AppHost.PushScope(factory.Services);
         var ledger = await ArchivedLedger.Get(id);
         var lines = await ArchivedLedgerLine.Query(line => line.LedgerId == id);
         return (ledger is not null, lines.Count);

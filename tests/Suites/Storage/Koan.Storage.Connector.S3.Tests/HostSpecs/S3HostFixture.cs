@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.Hosting.App;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Connector.S3.Infrastructure;
 using Koan.Storage.Connector.S3.Tests.Oracle;
@@ -13,14 +12,13 @@ namespace Koan.Storage.Connector.S3.Tests.HostSpecs;
 /// One real <c>AddKoan()</c> boot (ARCH-0079) whose storage profile elects the S3 provider by name and points it at
 /// a fresh wire oracle; records live in the in-memory adapter and <c>Koan.Tenancy</c> is referenced, so the host is
 /// tenant-segmented and Closed (Test environment). A single boot is deliberate: the framework caches per-process
-/// state against the booted provider. <see cref="AppHost.Current"/> is saved and restored around it.
+/// state against the booted provider. Fixture flows never reach tests: the fixture declares
+/// <see cref="IKoanHostFixture"/>, so every spec in the collection runs inside <see cref="Host"/>.
 /// </summary>
-public sealed class S3HostFixture : IAsyncLifetime
+public sealed class S3HostFixture : IAsyncLifetime, IKoanHostFixture
 {
     public const string Profile = "s3";
     public const string Container = "blobs";
-
-    private IServiceProvider? _previousHost;
 
     public string BucketPrefix { get; } = "host" + Guid.NewGuid().ToString("N")[..8];
 
@@ -30,6 +28,8 @@ public sealed class S3HostFixture : IAsyncLifetime
     public S3WireOracle Wire { get; private set; } = null!;
 
     public IntegrationHost Host { get; private set; } = null!;
+
+    IServiceProvider? IKoanHostFixture.Services => Host?.Services;
 
     public IStorageService Storage => Host.Services.GetRequiredService<IStorageService>();
 
@@ -62,14 +62,10 @@ public sealed class S3HostFixture : IAsyncLifetime
             .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan())
             .Start();
-
-        _previousHost = AppHost.Current;
-        AppHost.Current = Host.Services;
     }
 
     public async ValueTask DisposeAsync()
     {
-        AppHost.Current = _previousHost;
         if (Host is not null) await Host.DisposeAsync();
         if (Wire is not null) await Wire.DisposeAsync();
     }

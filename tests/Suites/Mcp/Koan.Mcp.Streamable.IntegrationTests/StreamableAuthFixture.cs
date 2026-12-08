@@ -12,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Mcp.Streamable.IntegrationTests;
 
@@ -20,9 +21,11 @@ namespace Koan.Mcp.Streamable.IntegrationTests;
 /// (<c>RequireAuthentication</c>) and its resource edge on, so a bearer for the application is the caller at <c>/mcp</c>
 /// as on any route. Used to prove that each request is authorized as the bearer it carries.
 /// </summary>
-public sealed class StreamableAuthFixture : IAsyncLifetime
+public sealed class StreamableAuthFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";

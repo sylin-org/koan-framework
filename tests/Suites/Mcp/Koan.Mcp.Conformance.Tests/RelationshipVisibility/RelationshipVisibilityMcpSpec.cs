@@ -15,25 +15,20 @@ namespace Koan.Mcp.RelationshipVisibility.Tests;
 /// </summary>
 public sealed class RelationshipVisibilityMcpSpec : IClassFixture<RelationshipVisibilityFixture>, IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private readonly RelationshipVisibilityFixture _fx;
-    private IDisposable? _scope;
 
     public RelationshipVisibilityMcpSpec(RelationshipVisibilityFixture fx) => _fx = fx;
 
     public async ValueTask InitializeAsync()
     {
-        _scope = AppHost.PushScope(_fx.Services);
+        AppHost.Bind(_fx.Services);
         await Maker.RemoveAll();
         await Work.RemoveAll();
         await Seed();
     }
 
-    public ValueTask DisposeAsync()
-    {
-        _scope?.Dispose();
-        _scope = null;
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task Mcp_get_by_id_with_all_omits_walled_child_rows()

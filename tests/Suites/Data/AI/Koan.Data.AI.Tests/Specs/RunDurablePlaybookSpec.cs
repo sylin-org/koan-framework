@@ -20,16 +20,14 @@ namespace Koan.Data.AI.Tests.Specs;
 [Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class RunDurablePlaybookSpec : IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost? _host;
-    private IServiceProvider? _prevHost;
 
     public sealed record StepOnePayload(string Category, List<string> Tags);
     public sealed record PlaybookFinalOutput(string Category, List<string> Tags, string Verdict);
 
     public async ValueTask InitializeAsync()
     {
-        _prevHost = AppHost.Current;
-
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
@@ -47,12 +45,11 @@ public sealed class RunDurablePlaybookSpec : IAsyncLifetime
             })
             .Start();
 
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
-        AppHost.Current = _prevHost;
         if (_host is not null)
         {
             await _host.DisposeAsync();

@@ -26,12 +26,11 @@ public sealed class JsonCanonicalFileSpec
                 })
                 .ConfigureServices(static services => services.AddKoan())
                 .Start(TestContext.Current.CancellationToken);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             (await AliasProbe.Get("legacy")).Should().BeEquivalentTo(new AliasProbe { Id = "legacy", Value = "kept" });
         }
         finally
         {
-            AppHost.Current = null;
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
@@ -63,7 +62,7 @@ public sealed class JsonCanonicalFileSpec
                 })
                 .ConfigureServices(static services => services.AddKoan())
                 .Start(TestContext.Current.CancellationToken);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             await Task.WhenAll(Enumerable.Range(0, 24).Select(async index =>
             {
@@ -76,7 +75,6 @@ public sealed class JsonCanonicalFileSpec
         }
         finally
         {
-            AppHost.Current = null;
             if (linkCreated && Directory.Exists(alias)) Directory.Delete(alias);
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
@@ -142,7 +140,7 @@ public sealed class JsonCanonicalFileSpec
                 })
                 .ConfigureServices(static services => services.AddKoan())
                 .Start(TestContext.Current.CancellationToken);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             using (EntityContext.Source("AliasA"))
                 await new AliasProbe { Id = "a", Value = "first" }.Save();
@@ -163,7 +161,6 @@ public sealed class JsonCanonicalFileSpec
         }
         finally
         {
-            AppHost.Current = null;
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
@@ -184,7 +181,7 @@ public sealed class JsonCanonicalFileSpec
                 })
                 .ConfigureServices(static services => services.AddKoan())
                 .Start(TestContext.Current.CancellationToken);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             for (var index = 0; index < 1024; index++)
             {
@@ -202,7 +199,6 @@ public sealed class JsonCanonicalFileSpec
         }
         finally
         {
-            AppHost.Current = null;
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }

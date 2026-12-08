@@ -37,7 +37,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
             .ConfigureServices(services => services.AddKoan())
             .Start();
         _host = host;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         return host.Services;
     }
 

@@ -94,7 +94,8 @@ public sealed class PulseDeskGoldenPathSpec(PulseDeskFixture fixture) : IClassFi
         var steps = receipt.GetProperty("steps").EnumerateArray().ToArray();
         steps.Length.Should().BeGreaterThanOrEqualTo(4);
         steps.Select(s => s.GetProperty("kind").GetString()).Should().Contain("Tool");
-        steps.Select(s => s.GetProperty("kind").GetString()).Should().Contain($"Understand<{nameof(DraftReply)}>");
+        // The understand step is a Chat call named after its target type.
+        steps.Should().Contain(s => s.GetProperty("name").GetString() == $"Understand<{nameof(DraftReply)}>" && s.GetProperty("kind").GetString() == "Chat");
         steps.Select(s => s.GetProperty("kind").GetString()).Should().Contain("Evaluate");
 
         // 3. SafetyGate rejection branches to Quarantined without invoking OpsInvestigator tools.

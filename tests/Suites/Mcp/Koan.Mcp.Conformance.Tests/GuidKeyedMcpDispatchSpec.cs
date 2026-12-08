@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Mcp.Options;
@@ -51,77 +50,50 @@ public sealed class GuidKeyedMcpDispatchSpec(GuidKeyedMcpDispatchFixture fixture
     [Fact]
     public async Task Domain_verb_on_a_guid_keyed_entity_loads_runs_and_persists()
     {
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
-        {
-            var seeded = await new GuidGadget { Id = Guid.CreateVersion7(), Title = OriginalTitle }.Save(Ct);
+        var seeded = await new GuidGadget { Id = Guid.CreateVersion7(), Title = OriginalTitle }.Save(Ct);
 
-            var call = await fixture.CallTool(
-                DomainVerbTool(nameof(GuidGadget.Rename)),
-                new JsonObject { ["id"] = seeded.Id.ToString(), ["title"] = RenamedTitle },
-                Ct);
+        var call = await fixture.CallTool(
+            DomainVerbTool(nameof(GuidGadget.Rename)),
+            new JsonObject { ["id"] = seeded.Id.ToString(), ["title"] = RenamedTitle },
+            Ct);
 
-            McpHarnessFixtureBase.IsError(call).Should().BeFalse("{0}", call.ToJsonString());
-            McpHarnessFixtureBase.ContentText(call).Should().Contain(RenamedTitle);
-            (await Data<GuidGadget, Guid>.Get(seeded.Id, Ct))!.Title.Should().Be(RenamedTitle);
-        }
-        finally
-        {
-            AppHost.Current = prevHost;
-        }
+        McpHarnessFixtureBase.IsError(call).Should().BeFalse("{0}", call.ToJsonString());
+        McpHarnessFixtureBase.ContentText(call).Should().Contain(RenamedTitle);
+        (await Data<GuidGadget, Guid>.Get(seeded.Id, Ct))!.Title.Should().Be(RenamedTitle);
     }
 
     [Fact]
     public async Task Domain_verb_on_a_missing_guid_key_answers_not_found_and_a_malformed_key_is_invalid()
     {
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
-        {
-            var missing = await fixture.CallTool(
-                DomainVerbTool(nameof(GuidGadget.Rename)),
-                new JsonObject { ["id"] = Guid.CreateVersion7().ToString(), ["title"] = RenamedTitle },
-                Ct);
-            McpHarnessFixtureBase.IsError(missing).Should().BeTrue("{0}", missing.ToJsonString());
+        var missing = await fixture.CallTool(
+            DomainVerbTool(nameof(GuidGadget.Rename)),
+            new JsonObject { ["id"] = Guid.CreateVersion7().ToString(), ["title"] = RenamedTitle },
+            Ct);
+        McpHarnessFixtureBase.IsError(missing).Should().BeTrue("{0}", missing.ToJsonString());
 
-            var malformed = await fixture.CallTool(
-                DomainVerbTool(nameof(GuidGadget.Rename)),
-                new JsonObject { ["id"] = "not-a-guid", ["title"] = RenamedTitle },
-                Ct);
-            McpHarnessFixtureBase.IsError(malformed).Should().BeTrue("{0}", malformed.ToJsonString());
-        }
-        finally
-        {
-            AppHost.Current = prevHost;
-        }
+        var malformed = await fixture.CallTool(
+            DomainVerbTool(nameof(GuidGadget.Rename)),
+            new JsonObject { ["id"] = "not-a-guid", ["title"] = RenamedTitle },
+            Ct);
+        McpHarnessFixtureBase.IsError(malformed).Should().BeTrue("{0}", malformed.ToJsonString());
     }
 
     [Fact]
     public async Task Json_patch_on_a_guid_keyed_entity_builds_a_typed_payload_and_persists()
     {
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
-        {
-            var seeded = await new GuidGadget { Id = Guid.CreateVersion7(), Title = OriginalTitle }.Save(Ct);
+        var seeded = await new GuidGadget { Id = Guid.CreateVersion7(), Title = OriginalTitle }.Save(Ct);
 
-            var call = await fixture.CallTool(
-                fixture.ResolveToolName(EntityName, EntityEndpointOperationKind.Patch),
-                new JsonObject
-                {
-                    ["id"] = seeded.Id.ToString(),
-                    ["patch"] = new JsonArray(new JsonObject { ["op"] = "replace", ["path"] = "/title", ["value"] = PatchedTitle }),
-                },
-                Ct);
+        var call = await fixture.CallTool(
+            fixture.ResolveToolName(EntityName, EntityEndpointOperationKind.Patch),
+            new JsonObject
+            {
+                ["id"] = seeded.Id.ToString(),
+                ["patch"] = new JsonArray(new JsonObject { ["op"] = "replace", ["path"] = "/title", ["value"] = PatchedTitle }),
+            },
+            Ct);
 
-            McpHarnessFixtureBase.IsError(call).Should().BeFalse("{0}", call.ToJsonString());
-            (await Data<GuidGadget, Guid>.Get(seeded.Id, Ct))!.Title.Should().Be(PatchedTitle);
-        }
-        finally
-        {
-            AppHost.Current = prevHost;
-        }
+        McpHarnessFixtureBase.IsError(call).Should().BeFalse("{0}", call.ToJsonString());
+        (await Data<GuidGadget, Guid>.Get(seeded.Id, Ct))!.Title.Should().Be(PatchedTitle);
     }
 
     private string DomainVerbTool(string methodName)

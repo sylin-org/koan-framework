@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\..\..\src\Koan.Web\Koan.Web.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web.Extensions\Koan.Web.Extensions.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Mcp\Koan.Mcp.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
   </ItemGroup>
 
   <ItemGroup>

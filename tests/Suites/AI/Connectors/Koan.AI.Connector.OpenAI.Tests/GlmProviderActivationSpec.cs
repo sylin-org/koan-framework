@@ -32,6 +32,9 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // T4: open the test's host flow in the constructor, so the host InitializeAsync builds joins it.
+    private readonly IDisposable _hostFlow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+
     public async ValueTask InitializeAsync()
     {
         _environment = EnvironmentScope.WithoutProviderKeys();

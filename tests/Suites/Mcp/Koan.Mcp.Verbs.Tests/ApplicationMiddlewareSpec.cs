@@ -53,7 +53,6 @@ public sealed class ApplicationMiddlewareSpec
 
     private static WebApplicationBuilder NewApplication(string path)
     {
-        AppHost.Current = null;
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.Configuration.AddInMemoryCollection(Settings(path));
         builder.WebHost.UseTestServer();
@@ -275,7 +274,6 @@ public sealed class ApplicationMiddlewareSpec
         var path = NewPath();
         try
         {
-            AppHost.Current = null;
             using var host = await Host.CreateDefaultBuilder()
                 .ConfigureWebHost(web =>
                 {

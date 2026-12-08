@@ -21,20 +21,8 @@ namespace Koan.Tests.AI.Unit.Specs.Client;
 /// </summary>
 [Trait("ADR", "AI-0021")]
 [Trait("Category", "Unit")]
-public sealed class ClientTests : IDisposable
+public sealed class ClientTests
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public ClientTests()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     // ========================================================================
     // Chat
     // ========================================================================
@@ -278,7 +266,7 @@ public sealed class ClientTests : IDisposable
     public async Task Disposed_host_keeps_discovery_optional_and_required_work_corrective()
     {
         var provider = new ServiceCollection().BuildServiceProvider();
-        AppHost.Current = provider;
+        AppHost.Bind(provider);
         provider.Dispose();
 
         Koan.AI.Ai.IsAvailable.Should().BeFalse();

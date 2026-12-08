@@ -13,6 +13,7 @@ using Koan.Data.Core;
 using Koan.Web.Auth.Extensions;
 using Koan.Web.Auth.Server.Protocol;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
@@ -31,12 +32,13 @@ namespace Koan.Identity.Revocation.Tests;
 /// A real Kestrel host with Koan.Identity, the cookie session and the embedded authorization server over an in-memory
 /// store: what a person holds, driven over real HTTP with real cookies and real tokens.
 /// </summary>
-public class RevocationFixture : IAsyncLifetime
+public class RevocationFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public string BaseUrl { get; private set; } = "";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
@@ -61,7 +63,6 @@ public class RevocationFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddKoan();
                     services.AddKoanWeb();
                     services.AddKoanControllersFrom<RevocationProbeController>();

@@ -13,6 +13,7 @@ namespace Koan.Web.Sort.Tests.Specs;
 /// </summary>
 public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>, IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private readonly SortWebApplicationFactory _factory;
     private readonly HttpClient _client;
 
@@ -25,7 +26,7 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     public async ValueTask InitializeAsync()
     {
         // Reset state so each test class instance starts clean.
-        AppHost.Current = _factory.Services;
+        AppHost.Bind(_factory.Services);
         await Widget.RemoveAll();
     }
 
@@ -36,7 +37,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_sort_minus_returns_descending()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.GetAsync("/api/widgets?sort=-Name");
@@ -49,7 +49,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_sort_plus_returns_ascending_fixing_the_plus_prefix_bug()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         // Before DATA-0092 this silently returned natural order — '+' was treated as part of the field name.
@@ -63,7 +62,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_no_prefix_defaults_to_ascending()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.GetAsync("/api/widgets?sort=Name");
@@ -76,7 +74,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_multi_field_sort_applies_in_order()
     {
-        AppHost.Current = _factory.Services;
         await Widget.Upsert(new Widget { Id = "1", Name = "Bravo", Priority = 1 });
         await Widget.Upsert(new Widget { Id = "2", Name = "Alpha", Priority = 3 });
         await Widget.Upsert(new Widget { Id = "3", Name = "Bravo", Priority = 5 });
@@ -97,7 +94,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_collection_dot_path_aggregates_max_for_desc()
     {
-        AppHost.Current = _factory.Services;
         await Widget.Upsert(new Widget
         {
             Id = "a", Name = "A",
@@ -137,7 +133,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_collection_dot_path_sort_and_pagination_returns_correct_window()
     {
-        AppHost.Current = _factory.Services;
 
         // Seed widgets with different "latest sighting" timestamps. We expect the response order
         // by -Sightings.LastChangedAt (descending, MAX aggregation across the collection) to be:
@@ -210,7 +205,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_collection_dot_path_sort_asc_uses_min_aggregation_and_paginates_correctly()
     {
-        AppHost.Current = _factory.Services;
 
         // For ASC sort, MIN aggregation. Expected order:
         //   e (min=2023-01) < a (min=2024-01) < c (min=2025-06) < b (min=2026) < d (min=2027)
@@ -265,7 +259,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Post_query_with_deep_path_sort_in_body_and_pagination_in_body()
     {
-        AppHost.Current = _factory.Services;
         await Widget.Upsert(new Widget
         {
             Id = "a",
@@ -299,7 +292,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_unresolvable_field_returns_400_with_error_payload()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.GetAsync("/api/widgets?sort=NonexistentField");
@@ -313,7 +305,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_unresolvable_field_on_collection_path_returns_400()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.GetAsync("/api/widgets?sort=Sightings.NonexistentSightingField");
@@ -328,7 +319,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Get_with_lenient_endpoint_skips_unresolvable_fields_silently_with_header()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.GetAsync("/api/widgets-lenient?sort=NonexistentField,-Name");
@@ -352,7 +342,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Page_one_sorted_ascending_returns_globally_smallest_not_first_inserted()
     {
-        AppHost.Current = _factory.Services;
 
         // Insert in REVERSE alphabetic order so natural order != sorted order.
         // This is the exact pathology of the original bug: paginate-then-sort returns
@@ -375,7 +364,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Page_two_sorted_ascending_continues_sorted_window()
     {
-        AppHost.Current = _factory.Services;
         for (var i = 9; i >= 0; i--)
         {
             await Widget.Upsert(new Widget { Id = $"w{i:D2}", Name = $"W{(char)('A' + i)}" });
@@ -393,7 +381,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Sorted_paginated_response_includes_pagination_headers()
     {
-        AppHost.Current = _factory.Services;
         for (var i = 0; i < 10; i++)
         {
             await Widget.Upsert(new Widget { Id = $"w{i:D2}", Name = $"W{(char)('A' + i)}" });
@@ -411,7 +398,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task DefaultSort_attribute_applied_when_no_query_sort_provided()
     {
-        AppHost.Current = _factory.Services;
         await Widget.Upsert(new Widget { Id = "1", Name = "Alpha", CreatedAt = new(2024, 1, 1, 0, 0, 0, TimeSpan.Zero) });
         await Widget.Upsert(new Widget { Id = "2", Name = "Bravo", CreatedAt = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) });
         await Widget.Upsert(new Widget { Id = "3", Name = "Charlie", CreatedAt = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero) });
@@ -427,7 +413,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Query_sort_overrides_DefaultSort_attribute()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.GetAsync("/api/widgets-default-sort?sort=Name");
@@ -442,7 +427,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Post_query_with_body_sort_field_applies_sort()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.PostAsJsonAsync("/api/widgets/query", new
@@ -458,7 +442,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Post_query_with_body_sort_overrides_query_string_sort()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         // Query-string sort says ascending; body sort says descending — body wins.
@@ -475,7 +458,6 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
     [Fact]
     public async Task Post_query_with_unresolvable_body_sort_returns_400()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.PostAsJsonAsync("/api/widgets/query", new

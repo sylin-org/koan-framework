@@ -15,7 +15,7 @@ public sealed class DuckDbColdRestartSpec
         {
             await using (var writer = await Boot(path))
             {
-                AppHost.Current = writer.Services;
+                AppHost.Bind(writer.Services);
                 await new PolyAnime
                 {
                     Id = "anime",
@@ -34,7 +34,7 @@ public sealed class DuckDbColdRestartSpec
             }
 
             await using var reader = await Boot(path);
-            AppHost.Current = reader.Services;
+            AppHost.Bind(reader.Services);
 
             (await PolyMedia.Get("anime")).Should().BeOfType<PolyAnime>()
                 .Which.Episodes.Should().Be(28);
@@ -43,7 +43,6 @@ public sealed class DuckDbColdRestartSpec
         }
         finally
         {
-            AppHost.Current = null;
             if (File.Exists(path)) File.Delete(path);
         }
     }

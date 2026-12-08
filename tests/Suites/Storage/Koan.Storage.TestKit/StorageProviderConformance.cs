@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AwesomeAssertions;
 using Koan.Core;
+using Koan.Core.Hosting.App;
 using Koan.Core.Failures;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Infrastructure;
@@ -46,6 +47,9 @@ public abstract class StorageProviderConformance : AdapterConformance, IAsyncLif
     protected const string RangePayload = "0123456789abcdefghij";
     protected const long MiB = 1024 * 1024;
 
+    // The host starts in async InitializeAsync; it binds to this flow, opened on the constructor's path, which the
+    // test still sees (T4).
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost? _host;
 
     /// <summary>A stamp no other spec uses; a fixture isolates the backend by it (a bucket prefix, a directory).</summary>

@@ -19,7 +19,6 @@ namespace Koan.Web.AdapterSurface.InMemory.Tests.PredicateHook;
 public sealed class GetByIdVisibilitySpecs : IClassFixture<InMemoryAdapterFactory>, IAsyncLifetime
 {
     private readonly InMemoryAdapterFactory _factory;
-    private IDisposable? _scope;
 
     public GetByIdVisibilitySpecs(InMemoryAdapterFactory factory)
     {
@@ -29,18 +28,14 @@ public sealed class GetByIdVisibilitySpecs : IClassFixture<InMemoryAdapterFactor
     public async ValueTask InitializeAsync()
     {
         AggregateConfigs.Reset();
-        _scope = AppHost.PushScope(_factory.Services);
+        // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
+        using var setup = AppHost.PushScope(_factory.Services);
         await _factory.Reset();
         await VisibilityWidget.RemoveAll();
         await SeedMatrix();
     }
 
-    public ValueTask DisposeAsync()
-    {
-        _scope?.Dispose();
-        _scope = null;
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task Anonymous_can_get_a_published_row()

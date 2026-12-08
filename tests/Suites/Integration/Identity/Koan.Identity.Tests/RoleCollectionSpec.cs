@@ -12,10 +12,10 @@ using Xunit;
 namespace Koan.Identity.Tests;
 
 [Collection("identity")]
-public sealed class RoleCollectionSpec : IdentityHostScopedSpec
+public sealed class RoleCollectionSpec
 {
     private readonly IdentityHostFixture _fixture;
-    public RoleCollectionSpec(IdentityHostFixture fixture) : base(fixture) => _fixture = fixture;
+    public RoleCollectionSpec(IdentityHostFixture fixture) => _fixture = fixture;
     private RoleCollection Roles => _fixture.Services.GetRequiredService<RoleCollection>();
 
     [Fact] public void Intersection_is_pure_and_any_of()

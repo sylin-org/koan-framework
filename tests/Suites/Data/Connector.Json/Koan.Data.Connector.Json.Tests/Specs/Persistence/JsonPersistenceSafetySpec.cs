@@ -21,7 +21,7 @@ public sealed class JsonPersistenceSafetySpec
         {
             await using (var writer = await Boot(root))
             {
-                AppHost.Current = writer.Services;
+                AppHost.Bind(writer.Services);
                 await new PersistenceProbe { Value = "stable" }.Save();
             }
 
@@ -29,7 +29,7 @@ public sealed class JsonPersistenceSafetySpec
             await File.WriteAllTextAsync(path, "{ not-valid-json }");
 
             await using var reader = await Boot(root);
-            AppHost.Current = reader.Services;
+            AppHost.Bind(reader.Services);
             var failure = await FluentActions.Invoking(() => PersistenceProbe.All())
                 .Should().ThrowAsync<InvalidDataException>();
 
@@ -38,7 +38,6 @@ public sealed class JsonPersistenceSafetySpec
         }
         finally
         {
-            AppHost.Current = null;
             Delete(root);
         }
     }
@@ -51,7 +50,7 @@ public sealed class JsonPersistenceSafetySpec
         {
             await using (var writer = await Boot(root))
             {
-                AppHost.Current = writer.Services;
+                AppHost.Bind(writer.Services);
                 await new FailureProbe { Id = "one", Value = "stable" }.Save();
                 var candidate = (await FailureProbe.Get("one"))!;
                 candidate.Value = "must-not-leak";
@@ -64,12 +63,11 @@ public sealed class JsonPersistenceSafetySpec
             }
 
             await using var reader = await Boot(root);
-            AppHost.Current = reader.Services;
+            AppHost.Bind(reader.Services);
             (await FailureProbe.Get("one"))!.Value.Should().Be("stable");
         }
         finally
         {
-            AppHost.Current = null;
             Delete(root);
         }
     }
@@ -118,7 +116,7 @@ public sealed class JsonPersistenceSafetySpec
         {
             await using (var writer = await Boot(root))
             {
-                AppHost.Current = writer.Services;
+                AppHost.Bind(writer.Services);
                 await new PersistenceProbe { Id = "one", Value = "first" }.Save();
                 await new PersistenceProbe { Id = "two", Value = "second" }.Save();
             }
@@ -129,14 +127,13 @@ public sealed class JsonPersistenceSafetySpec
             await File.WriteAllTextAsync(path, array.ToJsonString());
 
             await using var reader = await Boot(root);
-            AppHost.Current = reader.Services;
+            AppHost.Bind(reader.Services);
             await FluentActions.Invoking(() => PersistenceProbe.All())
                 .Should().ThrowAsync<InvalidDataException>()
                 .WithMessage("*duplicate*identity*one*");
         }
         finally
         {
-            AppHost.Current = null;
             Delete(root);
         }
     }
@@ -149,7 +146,7 @@ public sealed class JsonPersistenceSafetySpec
         {
             await using (var writer = await Boot(root))
             {
-                AppHost.Current = writer.Services;
+                AppHost.Bind(writer.Services);
                 await new PersistenceProbe { Value = "seed" }.Save();
             }
 
@@ -160,14 +157,13 @@ public sealed class JsonPersistenceSafetySpec
             }
 
             await using var reader = await Boot(root);
-            AppHost.Current = reader.Services;
+            AppHost.Bind(reader.Services);
             await FluentActions.Invoking(() => PersistenceProbe.All())
                 .Should().ThrowAsync<InvalidDataException>()
                 .WithMessage("*exceeds*64 MiB*");
         }
         finally
         {
-            AppHost.Current = null;
             Delete(root);
         }
     }

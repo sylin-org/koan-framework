@@ -22,7 +22,6 @@ public abstract class AdapterSurfaceSpecsBase<TFactory> : IClassFixture<TFactory
 {
     protected readonly TFactory Factory;
     protected HttpClient Client => Factory.Client;
-    private IDisposable? _scope;
 
     protected AdapterSurfaceSpecsBase(TFactory factory)
     {
@@ -32,11 +31,12 @@ public abstract class AdapterSurfaceSpecsBase<TFactory> : IClassFixture<TFactory
     public async ValueTask InitializeAsync()
     {
         if (!Factory.IsAvailable) return;
-        // Flow-scoped AppHost.Current override (Phase 1a). EntitySchemaGuard was deleted in
+        // EntitySchemaGuard was deleted in
         // Phase 1c.1 — adapters cache their own readiness state per-instance, so there's no
         // process-wide cache to drain. AggregateConfigs.Reset() stays until Phase 1c.2.
         Koan.Data.Core.AggregateConfigs.Reset();
-        _scope = AppHost.PushScope(Factory.Services);
+        // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
+        using var setup = AppHost.PushScope(Factory.Services);
         await Factory.Reset();
 
         // Force explicit schema creation via the EnsureCreated instruction. Relational adapters
@@ -54,12 +54,7 @@ public abstract class AdapterSurfaceSpecsBase<TFactory> : IClassFixture<TFactory
         }
     }
 
-    public ValueTask DisposeAsync()
-    {
-        _scope?.Dispose();
-        _scope = null;
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     protected void SkipIfUnavailable()
         => Assert.SkipWhen(!Factory.IsAvailable, $"[{typeof(TFactory).Name}] {Factory.UnavailableReason ?? "Adapter infrastructure unavailable"}");

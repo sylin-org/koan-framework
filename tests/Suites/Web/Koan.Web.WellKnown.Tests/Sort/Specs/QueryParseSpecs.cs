@@ -18,6 +18,7 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
 {
     private readonly SortWebApplicationFactory _factory;
     private readonly HttpClient _client;
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
 
     public QueryParseSpecs(SortWebApplicationFactory factory)
     {
@@ -27,7 +28,7 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
 
     public async ValueTask InitializeAsync()
     {
-        AppHost.Current = _factory.Services;
+        AppHost.Bind(_factory.Services);
         await Widget.RemoveAll();
     }
 
@@ -38,7 +39,6 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
     [Fact]
     public async Task Post_query_with_non_object_body_returns_400_not_unfiltered_results()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         // A JSON array body binds to the [FromBody] object but is not a query object. Before the fix the
@@ -53,7 +53,6 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
     [Fact]
     public async Task Post_query_with_negative_page_returns_400()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.PostAsJsonAsync("/api/widgets/query", new { page = -1 });
@@ -68,7 +67,6 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
     [Fact]
     public async Task Post_query_with_non_numeric_page_is_ignored_and_returns_200()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         // Before the fix the (int)page cast threw FormatException → swallowed → default page (still 200,
@@ -85,7 +83,6 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
     [Fact]
     public async Task Post_query_with_empty_object_body_returns_all_results()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.PostAsJsonAsync("/api/widgets/query", new { });
@@ -100,7 +97,6 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
     [Fact]
     public async Task Post_query_with_valid_paging_in_body_applies_the_window()
     {
-        AppHost.Current = _factory.Services;
         await SeedAlphaBravoCharlie();
 
         var response = await _client.PostAsJsonAsync("/api/widgets/query", new { sort = new[] { "Name" }, page = 1, size = 2 });

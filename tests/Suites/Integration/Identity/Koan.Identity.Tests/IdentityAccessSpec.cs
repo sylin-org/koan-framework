@@ -22,10 +22,10 @@ namespace Koan.Identity.Tests;
 /// (reverse "why" + one-click revoke; forward "can" through the real authorize engine).
 /// </summary>
 [Collection("identity")]
-public sealed class IdentityAccessSpec : IdentityHostScopedSpec
+public sealed class IdentityAccessSpec
 {
     private readonly IdentityHostFixture _fx;
-    public IdentityAccessSpec(IdentityHostFixture fx) : base(fx) => _fx = fx;
+    public IdentityAccessSpec(IdentityHostFixture fx) => _fx = fx;
 
     private IdentityRoleTestClient Roles => new(_fx.Services.GetRequiredService<RoleCollection>());
 

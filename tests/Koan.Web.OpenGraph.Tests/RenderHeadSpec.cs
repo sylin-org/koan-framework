@@ -139,20 +139,12 @@ public sealed class RenderHeadSpec
             Interlocked.Increment(ref resolved);
             return TestWork.Get(id);
         }).Title(work => work.Name));
-        var previous = AppHost.Current;
-        AppHost.Current = host.Services;
-        try
-        {
-            var work = await new TestWork { Name = "The declared card" }.Save();
+        AppHost.Bind(host.Services);
+        var work = await new TestWork { Name = "The declared card" }.Save();
 
-            var head = Render(host, new SocialCard("The handed card"), $"/work/{work.Id}");
+        var head = Render(host, new SocialCard("The handed card"), $"/work/{work.Id}");
 
-            head.Should().Contain("The handed card").And.NotContain("The declared card");
-            resolved.Should().Be(0);
-        }
-        finally
-        {
-            AppHost.Current = previous!;
-        }
+        head.Should().Contain("The handed card").And.NotContain("The declared card");
+        resolved.Should().Be(0);
     }
 }

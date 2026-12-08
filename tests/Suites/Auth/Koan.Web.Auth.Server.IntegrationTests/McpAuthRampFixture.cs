@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Mcp.Options;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Web.Auth.Server.IntegrationTests;
@@ -22,13 +23,14 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// <c>RequireAuthentication</c> on. This is the ARCH-0079 composition that proves the on-ramp end-to-end:
 /// cookie → dev-token (ES256, for the application) → bearer → the application's authentication at <c>/mcp</c> (SEC-0039).
 /// </summary>
-public sealed class McpAuthRampFixture : IAsyncLifetime
+public sealed class McpAuthRampFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {

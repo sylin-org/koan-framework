@@ -29,10 +29,10 @@ namespace Koan.Identity.Tests;
 /// and tamper-evident audit. Local credentials and application-managed factors are outside the supported V1 surface.
 /// </summary>
 [Collection("identity")]
-public sealed class IdentityDayTwoSpec : IdentityHostScopedSpec
+public sealed class IdentityDayTwoSpec
 {
     private readonly IdentityHostFixture _fx;
-    public IdentityDayTwoSpec(IdentityHostFixture fx) : base(fx) => _fx = fx;
+    public IdentityDayTwoSpec(IdentityHostFixture fx) => _fx = fx;
 
     [Fact]
     public async Task Impersonation_requires_dual_control_and_is_time_boxed()

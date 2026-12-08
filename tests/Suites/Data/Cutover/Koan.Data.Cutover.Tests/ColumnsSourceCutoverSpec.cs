@@ -72,7 +72,7 @@ public sealed class ColumnsSourceCutoverSpec
             // __EFMigrationsHistory (source-inventory) and customers.legacy_flag (columns-unmapped), with no mapping blocker.
             await using (var unackHost = await Boot(paths, acknowledge: false))
             {
-                AppHost.Current = unackHost.Services;
+                AppHost.Bind(unackHost.Services);
 
                 var write = async () => await new CutoverCustomer
                 {
@@ -90,14 +90,13 @@ public sealed class ColumnsSourceCutoverSpec
                 plan.Blockers.Should().Contain(b => b.Code == "koan.data.cutover.columns-unmapped" && b.Reason.Contains("customers.legacy_flag"));
                 plan.Blockers.Should().NotContain(b => b.Code == "koan.data.cutover.mapping");
 
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
             // 3-4. With both acknowledgements: Plan has zero blockers and Run produces a verified receipt.
             await using (var cutoverHost = await Boot(paths, acknowledge: true))
             {
-                AppHost.Current = cutoverHost.Services;
+                AppHost.Bind(cutoverHost.Services);
 
                 var transition = Koan.Data.Core.Data.Source(NextSource).PromoteToDefault();
                 var plan = await transition.Plan(Ct);
@@ -112,7 +111,6 @@ public sealed class ColumnsSourceCutoverSpec
                 receipt.AcknowledgedContainers.Should().Contain("__EFMigrationsHistory");
                 receipt.AcknowledgedColumns.Should().Contain("customers.legacy_flag");
 
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
@@ -120,7 +118,7 @@ public sealed class ColumnsSourceCutoverSpec
             // target is writable with writable-source-setting fact, target holds Id+Json document table, legacy is untouched.
             await using (var restarted = await Boot(paths, acknowledge: true))
             {
-                AppHost.Current = restarted.Services;
+                AppHost.Bind(restarted.Services);
 
                 var c1 = await CutoverCustomer.Get("C-001", Ct);
                 c1.Should().NotBeNull();
@@ -160,7 +158,6 @@ public sealed class ColumnsSourceCutoverSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();
@@ -184,13 +181,12 @@ public sealed class ColumnsSourceCutoverSpec
                                  [$"Koan:Data:Sources:{NextSource}:Layout"] = "Columns"
                              }))
             {
-                AppHost.Current = columnsTargetHost.Services;
+                AppHost.Bind(columnsTargetHost.Services);
 
                 var plan = await Koan.Data.Core.Data.Source(NextSource).PromoteToDefault().Plan(Ct);
                 plan.CanRun.Should().BeFalse();
                 plan.Blockers.Should().Contain(b => b.Code == "koan.data.cutover.columns-target");
 
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
@@ -200,7 +196,7 @@ public sealed class ColumnsSourceCutoverSpec
                              acknowledge: true,
                              manifestTypes: [typeof(CutoverCustomer), typeof(CutoverLongKeyCustomer)]))
             {
-                AppHost.Current = longKeyHost.Services;
+                AppHost.Bind(longKeyHost.Services);
 
                 var plan = await Koan.Data.Core.Data.Source(NextSource).PromoteToDefault().Plan(Ct);
                 plan.CanRun.Should().BeFalse();
@@ -212,7 +208,6 @@ public sealed class ColumnsSourceCutoverSpec
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();

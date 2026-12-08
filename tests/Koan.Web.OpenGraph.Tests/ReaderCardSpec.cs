@@ -55,13 +55,12 @@ public sealed class SluggedWork : Entity
 /// WEB-0083: a link preview shows what the request's reader may read, read now: the application's resolver, then the
 /// Entity's read gate and read constraint for that reader, on every navigation, whichever token routes it.
 /// </summary>
-[Collection(AmbientHost.Name)]
 public sealed class ReaderCardSpec : IAsyncLifetime
 {
     private const string DefaultTitle = "<meta property=\"og:title\" content=\"Test Site\" />";
 
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost _host = default!;
-    private IServiceProvider? _previousAppHost;
     private string _shellPath = default!;
 
     public async ValueTask InitializeAsync()
@@ -93,13 +92,11 @@ public sealed class ReaderCardSpec : IAsyncLifetime
             })
             .Start();
 
-        _previousAppHost = AppHost.Current;
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
-        AppHost.Current = _previousAppHost!;
         await _host.DisposeAsync();
         try { File.Delete(_shellPath); } catch { /* best-effort */ }
     }

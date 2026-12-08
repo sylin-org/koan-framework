@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using System.Runtime.ExceptionServices;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Xunit;
 
@@ -22,7 +23,7 @@ namespace Koan.Web.AdapterSurface.TestKit;
 /// <c>KoanWebStartupFilter</c>. Subclasses supply only the adapter config, backing-store lifecycle,
 /// availability, and reset.
 /// </summary>
-public abstract class AdapterTestFactoryBase : IAdapterTestFactory
+public abstract class AdapterTestFactoryBase : IAdapterTestFactory, IKoanHostFixture
 {
     private IHost? _host;
     private HttpClient? _client;
@@ -35,6 +36,9 @@ public abstract class AdapterTestFactoryBase : IAdapterTestFactory
 
     public HttpClient Client => _client ?? throw new InvalidOperationException("Adapter Web host not started");
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Adapter host not started");
+
+    /// <summary>T4: each test runs inside this host; none while the backing store is unavailable.</summary>
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     /// <summary>ASP.NET host environment. Non-production so the relational DDL guard allows AutoCreate.</summary>
     protected virtual string HostEnvironment => "Development";

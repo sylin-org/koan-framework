@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 
 namespace Koan.Web.Sort.Tests;
 
@@ -17,9 +18,11 @@ namespace Koan.Web.Sort.Tests;
 /// <c>AddKoanControllersFrom&lt;WidgetController&gt;()</c> registers this assembly's sort controllers
 /// (Widget / WidgetDefaultSort / WidgetLenient).
 /// </summary>
-public sealed class SortWebApplicationFactory : IAsyncLifetime
+public sealed class SortWebApplicationFactory : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
 

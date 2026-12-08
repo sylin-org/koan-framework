@@ -19,11 +19,11 @@ namespace Koan.Identity.Tests;
 
 /// <summary>SEC-0009 acceptance: previewable, composable, privacy-safe erasure with useful retry evidence.</summary>
 [Collection("identity")]
-public sealed class IdentityErasureSpec : IdentityHostScopedSpec
+public sealed class IdentityErasureSpec
 {
     private readonly IdentityHostFixture _fixture;
 
-    public IdentityErasureSpec(IdentityHostFixture fixture) : base(fixture) => _fixture = fixture;
+    public IdentityErasureSpec(IdentityHostFixture fixture) => _fixture = fixture;
 
     [Fact]
     public async Task Erasure_previews_all_owners_continues_after_failure_and_converges_on_retry()

@@ -17,32 +17,24 @@ public sealed class MediaStartupContractSpec(MediaWebHostFixture fixture)
     [Fact]
     public async Task Pipeline_only_media_leaves_transitive_storage_available_but_inactive()
     {
-        var current = AppHost.Current;
-        try
-        {
-            await using var host = await KoanIntegrationHost.Configure()
-                .WithSetting("Koan:Environment", "Test")
-                // This test project directly references the Local connector for other cells. Satisfy that
-                // connector's own required option while deliberately declaring no Storage routing profile.
-                .WithSetting("Koan:Storage:Providers:Local:BasePath", Path.GetTempPath())
-                .ConfigureServices(services => services.AddKoan())
-                .Start();
+        await using var host = await KoanIntegrationHost.Configure()
+            .WithSetting("Koan:Environment", "Test")
+            // This test project directly references the Local connector for other cells. Satisfy that
+            // connector's own required option while deliberately declaring no Storage routing profile.
+            .WithSetting("Koan:Storage:Providers:Local:BasePath", Path.GetTempPath())
+            .ConfigureServices(services => services.AddKoan())
+            .Start();
 
-            var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
-            facts.Should().ContainSingle(fact =>
-                fact.Code == "koan.storage.routing.available"
-                && fact.Subject == "storage:routing"
-                && fact.Summary.Contains("inactive", StringComparison.OrdinalIgnoreCase));
-            facts.Should().NotContain(fact => fact.Code == "koan.storage.profile.selected");
+        var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
+        facts.Should().ContainSingle(fact =>
+            fact.Code == "koan.storage.routing.available"
+            && fact.Subject == "storage:routing"
+            && fact.Summary.Contains("inactive", StringComparison.OrdinalIgnoreCase));
+        facts.Should().NotContain(fact => fact.Code == "koan.storage.profile.selected");
 
-            var resolveStorage = () => host.Services.GetRequiredService<IStorageService>();
-            resolveStorage.Should().Throw<InvalidOperationException>()
-                .WithMessage("*no profiles*Configure at least one*");
-        }
-        finally
-        {
-            AppHost.Current = current;
-        }
+        var resolveStorage = () => host.Services.GetRequiredService<IStorageService>();
+        resolveStorage.Should().Throw<InvalidOperationException>()
+            .WithMessage("*no profiles*Configure at least one*");
     }
 
     [Fact]
@@ -69,7 +61,6 @@ public sealed class MediaStartupContractSpec(MediaWebHostFixture fixture)
     [Fact]
     public async Task Invalid_recipe_registry_fails_host_startup()
     {
-        var current = AppHost.Current;
         var storageRoot = Path.Combine(Path.GetTempPath(), "koan-media-invalid-startup", Guid.NewGuid().ToString("n"));
         try
         {
@@ -90,7 +81,6 @@ public sealed class MediaStartupContractSpec(MediaWebHostFixture fixture)
         }
         finally
         {
-            AppHost.Current = current;
             try { if (Directory.Exists(storageRoot)) Directory.Delete(storageRoot, recursive: true); }
             catch { /* best-effort temp cleanup */ }
         }

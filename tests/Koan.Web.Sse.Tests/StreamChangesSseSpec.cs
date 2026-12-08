@@ -311,7 +311,6 @@ public sealed class StreamChangesSseSpec
         string dbRoot,
         Action<IServiceCollection>? configureExtraServices = null)
     {
-        AppHost.Current = null;
         var sqlitePath = Path.Combine(dbRoot, "data.sqlite");
 
         var host = await Host.CreateDefaultBuilder()
@@ -350,7 +349,7 @@ public sealed class StreamChangesSseSpec
             })
             .StartAsync(TestContext.Current.CancellationToken);
 
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         return host;
     }
 

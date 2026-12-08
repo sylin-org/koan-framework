@@ -19,7 +19,6 @@ public abstract class AdapterPartitionSpecsBase<TFactory> : IClassFixture<TFacto
 {
     protected readonly TFactory Factory;
     protected HttpClient Client => Factory.Client;
-    private IDisposable? _scope;
 
     protected AdapterPartitionSpecsBase(TFactory factory) => Factory = factory;
 
@@ -34,7 +33,8 @@ public abstract class AdapterPartitionSpecsBase<TFactory> : IClassFixture<TFacto
         if (!Factory.IsAvailable) return;
         // See AdapterSurfaceSpecsBase for the Phase 1c rationale on this reset.
         Koan.Data.Core.AggregateConfigs.Reset();
-        _scope = AppHost.PushScope(Factory.Services);
+        // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
+        using var setup = AppHost.PushScope(Factory.Services);
         await Factory.Reset();
 
         // Prime base set schema; partition variants will get their own ensure-created paths
@@ -69,12 +69,7 @@ public abstract class AdapterPartitionSpecsBase<TFactory> : IClassFixture<TFacto
         }
     }
 
-    public ValueTask DisposeAsync()
-    {
-        _scope?.Dispose();
-        _scope = null;
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     protected void SkipIfUnavailable()
         => Assert.SkipWhen(!Factory.IsAvailable, $"[{typeof(TFactory).Name}] {Factory.UnavailableReason ?? "Adapter infrastructure unavailable"}");

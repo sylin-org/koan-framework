@@ -16,7 +16,7 @@ public sealed class JsonPolymorphicColdLoadSpec
         {
             await using (var writer = await Boot(root))
             {
-                AppHost.Current = writer.Services;
+                AppHost.Bind(writer.Services);
                 await new PolyAnime
                 {
                     Id = "anime",
@@ -35,7 +35,7 @@ public sealed class JsonPolymorphicColdLoadSpec
             }
 
             await using var reader = await Boot(root);
-            AppHost.Current = reader.Services;
+            AppHost.Bind(reader.Services);
 
             (await PolyMedia.Get("anime")).Should().BeOfType<PolyAnime>()
                 .Which.Episodes.Should().Be(28);
@@ -44,7 +44,6 @@ public sealed class JsonPolymorphicColdLoadSpec
         }
         finally
         {
-            AppHost.Current = null;
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }

@@ -110,8 +110,7 @@ public sealed class BlobRefAndTryPresignSpec
             .AddSingleton<IStorageService>(storage)
             .BuildServiceProvider();
 
-        var previous = AppHost.Current;
-        AppHost.Current = services;
+        AppHost.Bind(services);
         try
         {
             var payload = Encoding.UTF8.GetBytes("hello blobref");
@@ -141,7 +140,6 @@ public sealed class BlobRefAndTryPresignSpec
         }
         finally
         {
-            AppHost.Current = previous;
             await services.DisposeAsync();
         }
     }

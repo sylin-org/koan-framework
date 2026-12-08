@@ -14,7 +14,6 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     where TFactory : class, IAdapterTestFactory
 {
     protected readonly TFactory Factory;
-    private IDisposable? _scope;
 
     protected AdapterTransferSpecsBase(TFactory factory) => Factory = factory;
 
@@ -35,7 +34,8 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
         if (!Factory.IsAvailable) return;
         // See AdapterSurfaceSpecsBase for the Phase 1c rationale on this reset.
         Koan.Data.Core.AggregateConfigs.Reset();
-        _scope = AppHost.PushScope(Factory.Services);
+        // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
+        using var setup = AppHost.PushScope(Factory.Services);
         await Factory.Reset();
 
         try
@@ -65,12 +65,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
         }
     }
 
-    public ValueTask DisposeAsync()
-    {
-        _scope?.Dispose();
-        _scope = null;
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     protected void SkipIfUnavailable()
         => Assert.SkipWhen(!Factory.IsAvailable, $"[{typeof(TFactory).Name}] {Factory.UnavailableReason ?? "Adapter infrastructure unavailable"}");

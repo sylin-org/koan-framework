@@ -16,20 +16,8 @@ using Xunit;
 namespace Koan.Tests.AI.Unit.Specs.Work;
 
 [Trait("Category", "Unit")]
-public sealed class AiWorkAndPlaybookSpec : IDisposable
+public sealed class AiWorkAndPlaybookSpec
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public AiWorkAndPlaybookSpec()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     public enum UrgencyLevel
     {
         Low,
@@ -158,7 +146,7 @@ public sealed class AiWorkAndPlaybookSpec : IDisposable
 
         using var host = builder.Build();
         await host.StartAsync();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         try
         {
@@ -206,7 +194,7 @@ public sealed class AiWorkAndPlaybookSpec : IDisposable
 
         using var host = builder.Build();
         await host.StartAsync();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         try
         {
@@ -257,7 +245,7 @@ public sealed class AiWorkAndPlaybookSpec : IDisposable
 
         using var host = builder.Build();
         await host.StartAsync();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         try
         {

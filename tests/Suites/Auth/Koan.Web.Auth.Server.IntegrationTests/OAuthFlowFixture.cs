@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Web.Auth.Server.IntegrationTests;
@@ -20,13 +21,14 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// an in-memory data adapter so the OAuth entities (client, consent request, authorization code) persist. Drives
 /// the full Authorization Code + PKCE flow over real HTTP with cookies + redirects.
 /// </summary>
-public class OAuthFlowFixture : IAsyncLifetime
+public class OAuthFlowFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -46,7 +48,6 @@ public class OAuthFlowFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddKoan(Declare);
                     s.AddKoanWeb();
                     s.AddKoanControllersFrom<TestSignInController>();

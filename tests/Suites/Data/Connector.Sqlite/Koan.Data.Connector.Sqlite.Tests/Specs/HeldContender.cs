@@ -32,6 +32,8 @@ internal static class HeldContender
     public static async Task<int> Run(string[] args)
     {
         var (mode, path, argument) = (args[0], args[1], args[2]);
+        // This process's entry point: open the flow the host binds into, since the host is built inside an awaited helper.
+        using var flow = Koan.Core.Hosting.App.AppHost.OpenFlow();
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
             {

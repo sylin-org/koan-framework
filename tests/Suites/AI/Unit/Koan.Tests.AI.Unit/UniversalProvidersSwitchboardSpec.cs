@@ -30,19 +30,16 @@ namespace Koan.Tests.AI.Unit;
 [Trait("Category", "Unit")]
 public sealed class UniversalProvidersSwitchboardSpec : IDisposable
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
     private readonly List<string> _tempDirs = [];
 
     public UniversalProvidersSwitchboardSpec()
     {
-        AppHost.Current = null;
         Ai.Sources.Reset();
     }
 
     public void Dispose()
     {
         Ai.Sources.Reset();
-        AppHost.Current = _initialHost;
         EmbeddingRegistry.ResetForTesting();
 
         foreach (var dir in _tempDirs)

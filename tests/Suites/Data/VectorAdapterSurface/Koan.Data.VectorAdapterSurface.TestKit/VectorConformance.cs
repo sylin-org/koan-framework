@@ -36,7 +36,7 @@ public abstract partial class VectorConformance<TFactory> : AdapterConformance, 
     protected ITestOutputHelper Output { get; }
     protected IntegrationHost? Host { get; private set; }
 
-    private IDisposable? _hostScope;
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
 
     protected VectorConformance(TFactory factory, ITestOutputHelper output)
     {
@@ -113,15 +113,12 @@ public abstract partial class VectorConformance<TFactory> : AdapterConformance, 
             .ConfigureServices(services => services.AddKoan(DeclareStandardSpaces))
             .Start(TestContext.Current.CancellationToken)
             .ConfigureAwait(false);
-        _hostScope = AppHost.PushScope(Host.Services);
+        AppHost.Bind(Host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         var failures = new List<Exception>();
-        try { _hostScope?.Dispose(); }
-        catch (Exception ex) { failures.Add(ex); }
-
         try
         {
             if (Host is not null) await Host.DisposeAsync().ConfigureAwait(false);

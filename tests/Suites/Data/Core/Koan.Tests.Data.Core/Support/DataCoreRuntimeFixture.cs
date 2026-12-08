@@ -67,7 +67,7 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
             .Start()
             .ConfigureAwait(false);
 
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         return new DataCoreRuntimeFixture(host, root, sqlitePath);
     }
@@ -77,7 +77,7 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
 
     public void BindHost()
     {
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public void ResetEntityCaches()
@@ -88,11 +88,6 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (ReferenceEquals(AppHost.Current, _host.Services))
-        {
-            AppHost.Current = null;
-        }
-
         TestHooks.ResetDataConfigs();
 
         await _host.DisposeAsync().ConfigureAwait(false);

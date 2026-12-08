@@ -29,19 +29,17 @@ namespace Koan.Tests.AI.Unit.Specs.Client;
 [Trait("Category", "Unit")]
 public sealed class ProtocolVerbSourceResolution : IAsyncDisposable
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
     private ServiceProvider? _host;
 
     public async ValueTask DisposeAsync()
     {
-        AppHost.Current = _initialHost;
         if (_host is not null) await _host.DisposeAsync();
     }
 
     private async Task Compose(params IAiProvider[] adapters)
     {
         _host = await AiTestSources.Compose(adapters, ct: TestContext.Current.CancellationToken);
-        AppHost.Current = _host;
+        AppHost.Bind(_host);
     }
 
     public static IEnumerable<object[]> Verbs() =>

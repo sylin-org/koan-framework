@@ -89,6 +89,8 @@ the exact Entity/local-provider contract and repairs the InMemory package front 
 ## Stop conditions
 
 - Stop a slice that attempts to make every Koan test project parallel-safe at once.
+  *2026-12-08: lifted by adapter-convergence card `T4`. There is no process-wide host any more; a host binds to
+  the flow that builds it and every test opens its own, so suites can be made parallel (card `T6`).*
 - Stop if isolation requires application-owned service-provider routing or a second Entity API.
 - Split provider-specific correctness from the provider-neutral foundation contract.
 

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using AwesomeAssertions;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Identity.Management;
 using Koan.Web.Auth.Standing;
@@ -24,23 +23,10 @@ public sealed class PlaceStanding : ISubjectStandingContributor
 /// The seam the token endpoint consults at every mint. An application contributes to it, a report that a person may not
 /// act refuses their agent without spending its token, and every lifecycle verb that closes a person closes their agents.
 /// </summary>
-public sealed class StandingSeamSpec(RevocationFixture fixture) : IClassFixture<RevocationFixture>, IAsyncLifetime
+public sealed class StandingSeamSpec(RevocationFixture fixture) : IClassFixture<RevocationFixture>
 {
-    private IDisposable? _host;
     private static string Person() => $"person:{Guid.CreateVersion7():N}";
     private static string Client() => $"client:{Guid.CreateVersion7():N}";
-
-    public ValueTask InitializeAsync()
-    {
-        _host = AppHost.PushScope(fixture.Services);
-        return ValueTask.CompletedTask;
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        _host?.Dispose();
-        return ValueTask.CompletedTask;
-    }
 
     private async Task<Agent> Connected(HttpClient browser, string person)
     {

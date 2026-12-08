@@ -28,6 +28,7 @@
   <!-- SEC-0040: a person's logins through real sign-ins — the Test connector's OAuth2/OIDC providers on a loopback
        Kestrel host, and the atproto connector against the loopback PDS its own suite proves. -->
   <ItemGroup>
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
     <ProjectReference Include="../../../../../src/Koan.Core/Koan.Core.csproj" />
     <ProjectReference Include="../../../../../src/Koan.Data.Core/Koan.Data.Core.csproj" />
     <ProjectReference Include="../../../../../src/Koan.Web/Koan.Web.csproj" />

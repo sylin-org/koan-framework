@@ -24,7 +24,6 @@ namespace Koan.Web.AdapterSurface.InMemory.Tests.RelationshipExpansion;
 public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemoryAdapterFactory>, IAsyncLifetime
 {
     private readonly InMemoryAdapterFactory _factory;
-    private IDisposable? _scope;
 
     public RelationshipExpansionVisibilitySpecs(InMemoryAdapterFactory factory)
     {
@@ -34,19 +33,15 @@ public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemor
     public async ValueTask InitializeAsync()
     {
         AggregateConfigs.Reset();
-        _scope = AppHost.PushScope(_factory.Services);
+        // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
+        using var setup = AppHost.PushScope(_factory.Services);
         await _factory.Reset();
         await Maker.RemoveAll();
         await Work.RemoveAll();
         await Seed();
     }
 
-    public ValueTask DisposeAsync()
-    {
-        _scope?.Dispose();
-        _scope = null;
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     // ---- T1: lateral-movement tunnel ------------------------------------------------------------
 

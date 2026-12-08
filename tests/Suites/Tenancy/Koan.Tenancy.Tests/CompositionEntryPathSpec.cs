@@ -26,7 +26,6 @@ namespace Koan.Tenancy.Tests;
 public sealed class CompositionEntryPathSpec : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy", Guid.CreateVersion7().ToString("n"));
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
 
     public CompositionEntryPathSpec()
     {
@@ -36,7 +35,6 @@ public sealed class CompositionEntryPathSpec : IDisposable
 
     public void Dispose()
     {
-        AppHost.Current = _initialHost;
         TestHooks.ResetDataConfigs();
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
@@ -56,7 +54,7 @@ public sealed class CompositionEntryPathSpec : IDisposable
         using var provider = services.BuildServiceProvider();
 
         TenantDimension(provider).Should().Equal("tenant");
-        AppHost.Current = provider;
+        AppHost.Bind(provider);
         var unscoped = async () => await Ledger.Upsert(new Ledger { Title = "x" });
         await unscoped.Should().ThrowAsync<ScopeRequiredException>()
             .WithMessage("*Scope dimension 'tenant' is required*");

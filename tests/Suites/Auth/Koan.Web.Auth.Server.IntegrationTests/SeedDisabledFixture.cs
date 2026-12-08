@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,9 +22,10 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// seed here, so the absent client isolates the knob's effect. Its own in-memory store keeps it from seeing a
 /// <c>koan-dev-explorer</c> seeded by any other host's connection string.
 /// </summary>
-public sealed class SeedDisabledFixture : IAsyncLifetime
+public sealed class SeedDisabledFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
@@ -47,7 +49,6 @@ public sealed class SeedDisabledFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddKoan();
                     s.AddKoanWeb();
                     s.AddKoanControllersFrom<TestSignInController>();

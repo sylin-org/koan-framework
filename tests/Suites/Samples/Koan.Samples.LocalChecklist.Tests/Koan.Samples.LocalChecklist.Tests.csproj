@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>Koan.Samples.LocalChecklist.Tests</RootNamespace>
     <LocalChecklistProjectDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\..\..\samples\fundamentals\LocalChecklist'))</LocalChecklistProjectDirectory>
+    <KoanTestFlow>false</KoanTestFlow>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\samples\fundamentals\LocalChecklist\LocalChecklist.csproj"

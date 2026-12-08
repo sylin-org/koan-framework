@@ -22,7 +22,6 @@ public sealed class CustomerCanonGoldenPathSpec
     {
         var root = Path.Combine(Path.GetTempPath(), "customer-canon", Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(root);
-        AppHost.Current = null;
 
         try
         {
@@ -117,7 +116,6 @@ public sealed class CustomerCanonGoldenPathSpec
         }
         finally
         {
-            AppHost.Current = null;
             try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
             catch { /* best-effort temporary cleanup */ }
         }

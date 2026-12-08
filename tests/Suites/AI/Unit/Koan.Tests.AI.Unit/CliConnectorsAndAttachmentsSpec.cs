@@ -27,17 +27,10 @@ namespace Koan.Tests.AI.Unit;
 [Trait("Category", "Unit")]
 public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
     private readonly List<string> _tempDirs = [];
-
-    public CliConnectorsAndAttachmentsSpec()
-    {
-        AppHost.Current = null;
-    }
 
     public void Dispose()
     {
-        AppHost.Current = _initialHost;
         foreach (var dir in _tempDirs)
         {
             try
@@ -404,7 +397,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var adapterC = new StubChatAdapter("source-c", "reply from C", priority: 10, keyed: false);
         await using var sp = await AiTestSources.Compose([adapterA, adapterB, adapterC], ct: ct);
 
-        AppHost.Current = sp;
+        AppHost.Bind(sp);
 
         var all = Ai.Sources.All();
         all.Select(e => e.Id).Should().Contain(["source-a", "source-b", "source-c"]);
@@ -438,7 +431,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var llm = new StubChatAdapter("system2-llm", """{"score":0.93,"why":"Confirmed accurate after full semantic review."}""");
         await using var sp = await AiTestSources.Compose([evaluator, llm], ct: TestContext.Current.CancellationToken);
 
-        AppHost.Current = sp;
+        AppHost.Bind(sp);
 
         var traced = await Ai.Traced(() => Ai.Judge(
             candidate: "Koan composes referenced capabilities via AddKoan().",
@@ -491,7 +484,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             pngBytes);
         await using var sp = await AiTestSources.Compose([anthropicCli, onnx, gemini], ct: TestContext.Current.CancellationToken);
 
-        AppHost.Current = sp;
+        AppHost.Bind(sp);
 
         Ai.Sources.Select("anthropic-cli");
 

@@ -143,7 +143,6 @@ public sealed class ToolsThatCannotStartSpec
                 web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddKoan();
                     services.AddKoanWeb();
                     services.AddControllers().ConfigureApplicationPartManager(manager => manager.FeatureProviders.Add(new Only(controllers)));

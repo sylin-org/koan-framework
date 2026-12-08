@@ -101,7 +101,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .ConfigureServices(services => services.AddKoan())
             .Start();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         await new ScopedAnalyticsRow { Owner = "alice", Tag = tag, Amount = 10m }.Save();
         await new ScopedAnalyticsRow { Owner = "alice", Tag = tag, Amount = 20m }.Save();
@@ -152,7 +152,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
                 services.AddSingleton<IAuthorizationProvider, RoleGateAuthorizeProvider>();
             })
             .Start();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         await new ScopedAnalyticsRow { Owner = "alice", Tag = tag, Amount = 15m }.Save();
         await new ScopedAnalyticsRow { Owner = "bob", Tag = tag, Amount = 85m }.Save();

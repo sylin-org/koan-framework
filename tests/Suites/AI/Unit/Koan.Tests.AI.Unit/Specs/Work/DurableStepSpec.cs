@@ -17,20 +17,8 @@ using Xunit;
 namespace Koan.Tests.AI.Unit.Specs.Work;
 
 [Trait("Category", "Unit")]
-public sealed class DurableStepSpec : IDisposable
+public sealed class DurableStepSpec
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public DurableStepSpec()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     public sealed record ExtractedOrder(string OrderId, List<string> Items, decimal Amount);
     public sealed record DurableRunResult(string OrderId, string Status, int NonDurableRuns);
 
@@ -155,7 +143,7 @@ public sealed class DurableStepSpec : IDisposable
 
         using var host = builder.Build();
         await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         try
         {

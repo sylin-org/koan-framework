@@ -47,16 +47,11 @@ public sealed class WakeSpec
     {
         GreetJob.Reset();
         await using var host = await StartHost();
-        var prev = AppHost.Current;
-        AppHost.Current = host.Services;
-        try
-        {
-            var wake = host.Services.GetRequiredService<JobWakeCoordinator>();
-            var observed = wake.WaitForWork(TimeSpan.FromSeconds(5), default);
-            await new GreetJob { Name = "push" }.Job.Submit();
-            await observed;
-        }
-        finally { AppHost.Current = prev!; }
+        AppHost.Bind(host.Services);
+        var wake = host.Services.GetRequiredService<JobWakeCoordinator>();
+        var observed = wake.WaitForWork(TimeSpan.FromSeconds(5), default);
+        await new GreetJob { Name = "push" }.Job.Submit();
+        await observed;
     }
 
     private static Task<IntegrationHost> StartHost()

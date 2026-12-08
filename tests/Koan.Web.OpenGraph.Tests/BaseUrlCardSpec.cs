@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
+using Koan.Core.Hosting.App;
 using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,7 @@ namespace Koan.Web.OpenGraph.Tests;
 /// </summary>
 public sealed class BaseUrlCardSpec : IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost _host = default!;
     private string _shellPath = default!;
 
@@ -76,6 +78,7 @@ public sealed class BaseUrlCardSpec : IAsyncLifetime
 /// </summary>
 public sealed class DerivedBaseUrlCardSpec : IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost _host = default!;
     private string _shellPath = default!;
 

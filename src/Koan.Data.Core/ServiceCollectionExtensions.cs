@@ -196,13 +196,14 @@ public static class ServiceCollectionExtensions
         // not the caller's abandoned one (NK-035). A caller-supplied IAppRuntime is kept by AddKoanCore.
         builder.Services.AddKoan();
 
+        // Build() binds the inner provider to the caller's flow. StartKoan is synchronous, so binding the facade here
+        // reaches the caller too: after the host is disposed, a late read reports a disposed host, not a foreign one.
         var owner = new StartedKoanHost(builder.Build());
+        owner.Own(Koan.Core.Hosting.App.AppHost.Bind(owner));
 
         try
         {
             // Complete the optional DI-backed configuration upgrade before IHost starts services.
-            // Koan's host binder owns the inner provider during startup; after startup the facade
-            // returned to the caller deliberately becomes the ambient owner.
             TryInvokeSecretsBootstrap("UpgradeSecretsConfiguration", owner);
             owner.StartOwnedHost();
 
@@ -211,7 +212,6 @@ public static class ServiceCollectionExtensions
             var rt = owner.GetService<Koan.Core.Hosting.Runtime.IAppRuntime>();
             rt?.Discover();
             rt?.Start();
-            owner.Own(Koan.Core.Hosting.App.AppHost.Attach(owner));
             return owner;
         }
         catch
@@ -251,9 +251,8 @@ public static class ServiceCollectionExtensions
         {
             var current = Volatile.Read(ref _host)
                 ?? throw new ObjectDisposedException(nameof(StartedKoanHost));
-            // A start that fails part-way has already started the hosted services before the failing one, the
-            // ambient-host binder among them. Mark the host started first so disposal stops them and the binder
-            // releases AppHost.Current instead of leaving it on a disposed provider.
+            // A start that fails part-way has already started the hosted services before the failing one. Mark the
+            // host started first so disposal stops them.
             Volatile.Write(ref _started, 1);
             current.Start();
         }

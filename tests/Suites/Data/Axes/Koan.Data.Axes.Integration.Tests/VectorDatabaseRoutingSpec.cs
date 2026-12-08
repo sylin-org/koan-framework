@@ -43,6 +43,7 @@ public sealed class VectorDatabaseRoutingSpec : IAsyncLifetime
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"koan-vec-multidb-{Guid.CreateVersion7():n}");
     private IntegrationHost? _host;
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
 
     public async ValueTask InitializeAsync()
     {
@@ -74,14 +75,13 @@ public sealed class VectorDatabaseRoutingSpec : IAsyncLifetime
             }))
             .Start()
             .ConfigureAwait(false);
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
         {
-            if (ReferenceEquals(AppHost.Current, _host.Services)) AppHost.Current = null;
             await _host.DisposeAsync().ConfigureAwait(false);
         }
         try { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); } catch { /* best-effort; sqlite-vec may hold a file lock until process exit */ }

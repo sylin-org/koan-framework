@@ -81,18 +81,23 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         var sourcesResponse = await client.GetAsync("/ai/sources", TestContext.Current.CancellationToken);
         sourcesResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         string? selectableSourceId = null;
+        string? electedGlobalSource = null;
         using (var sourcesDoc = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
         {
             sourcesDoc.RootElement.TryGetProperty("activeImagineSource", out _).Should().BeTrue();
+            electedGlobalSource = sourcesDoc.RootElement.TryGetProperty("activeGlobalSource", out var elected) &&
+                                  elected.ValueKind == JsonValueKind.String ? elected.GetString() : null;
             sourcesDoc.RootElement.TryGetProperty("capabilitySelections", out var capSel).Should().BeTrue();
             capSel.ValueKind.Should().Be(JsonValueKind.Object);
             var endpoints = sourcesDoc.RootElement.GetProperty("endpoints");
             endpoints.ValueKind.Should().Be(JsonValueKind.Array);
             endpoints.GetArrayLength().Should().BeGreaterThan(0);
 
+            // The fixture's own in-memory source, so the round-trip never depends on the CLIs this machine has.
             foreach (var ep in endpoints.EnumerateArray())
             {
-                if (ep.GetProperty("state").GetString() == "Functional" &&
+                if (ep.GetProperty("id").GetString() == "inmemory-ai" &&
+                    ep.GetProperty("state").GetString() == "Ready" &&
                     ep.GetProperty("capabilities").EnumerateArray().Any(c => c.GetString() == "Chat"))
                 {
                     selectableSourceId = ep.GetProperty("id").GetString();
@@ -119,9 +124,10 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         resetResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         using (var resetDoc = JsonDocument.Parse(await resetResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
         {
-            var hasActiveGlobal = resetDoc.RootElement.TryGetProperty("activeGlobalSource", out var activeGlobal)
-                && activeGlobal.ValueKind != JsonValueKind.Null;
-            hasActiveGlobal.Should().BeFalse();
+            // A reset drops the runtime selection: the active source is the elected one again.
+            var activeGlobal = resetDoc.RootElement.TryGetProperty("activeGlobalSource", out var active) &&
+                               active.ValueKind == JsonValueKind.String ? active.GetString() : null;
+            activeGlobal.Should().Be(electedGlobalSource);
             resetDoc.RootElement.GetProperty("capabilitySelections").EnumerateObject().Should().BeEmpty();
         }
 

@@ -36,8 +36,7 @@ public sealed class WorkerLoopSpec
                 });
             })
             .Start();
-        var previous = AppHost.Current;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         try
         {
             var options = host.Services.GetRequiredService<IOptions<JobsOptions>>().Value;
@@ -76,7 +75,6 @@ public sealed class WorkerLoopSpec
         finally
         {
             HeldJob.Release();
-            AppHost.Current = previous!;
         }
     }
 
@@ -103,8 +101,7 @@ public sealed class WorkerLoopSpec
                 });
             })
             .Start();
-        var previous = AppHost.Current;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         try
         {
             var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<JobWorkerService>().Single();
@@ -132,7 +129,6 @@ public sealed class WorkerLoopSpec
         }
         finally
         {
-            AppHost.Current = previous!;
             await host.DisposeAsync();
         }
     }

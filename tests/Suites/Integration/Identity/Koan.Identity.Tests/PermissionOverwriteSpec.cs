@@ -16,7 +16,7 @@ namespace Koan.Identity.Tests;
 /// loaded, the deciding fact, the contributor and its revoke, the bounds, the cache, the events and the guard.
 /// </summary>
 [Collection("identity")]
-public sealed class PermissionOverwriteSpec : IdentityHostScopedSpec
+public sealed class PermissionOverwriteSpec
 {
     private const string P = "global:post";
     private const string View = "global:view";
@@ -26,7 +26,7 @@ public sealed class PermissionOverwriteSpec : IdentityHostScopedSpec
     private static readonly DateTimeOffset Now = new(2026, 10, 29, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IdentityHostFixture _fixture;
-    public PermissionOverwriteSpec(IdentityHostFixture fixture) : base(fixture) => _fixture = fixture;
+    public PermissionOverwriteSpec(IdentityHostFixture fixture) => _fixture = fixture;
     private RoleCollection Roles => _fixture.Services.GetRequiredService<RoleCollection>();
 
     /// <summary>Discord's documented cases: base, everyone overwrite, overwrite of a role the person holds, the

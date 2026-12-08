@@ -1,5 +1,5 @@
 using Koan.Core;
-using Koan.Core.Hosting.App;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -10,7 +10,7 @@ using DevPortal.Models;
 
 namespace Koan.Samples.DevPortal.Tests;
 
-public sealed class DevPortalFixture : IAsyncLifetime
+public sealed class DevPortalFixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
@@ -19,6 +19,7 @@ public sealed class DevPortalFixture : IAsyncLifetime
     private IHost? _host;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public HttpClient CreateClient()
     {
@@ -31,7 +32,6 @@ public sealed class DevPortalFixture : IAsyncLifetime
     {
         _ = typeof(Article);
         Directory.CreateDirectory(_dataDirectory);
-        AppHost.Current = null;
 
         _host = await Host.CreateDefaultBuilder()
             .ConfigureWebHost(web => web
@@ -76,7 +76,6 @@ public sealed class DevPortalFixture : IAsyncLifetime
         {
             await _host.StopAsync();
             _host.Dispose();
-            AppHost.Current = null;
         }
 
         if (Directory.Exists(_dataDirectory))

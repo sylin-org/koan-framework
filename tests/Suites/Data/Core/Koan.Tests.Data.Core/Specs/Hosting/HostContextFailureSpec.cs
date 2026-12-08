@@ -5,20 +5,8 @@ using Koan.Tests.Data.Core.Support;
 
 namespace Koan.Tests.Data.Core.Specs.Hosting;
 
-public sealed class HostContextFailureSpec : IDisposable
+public sealed class HostContextFailureSpec
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public HostContextFailureSpec()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     [Fact]
     public void Entity_data_without_a_host_reports_the_required_data_service()
     {

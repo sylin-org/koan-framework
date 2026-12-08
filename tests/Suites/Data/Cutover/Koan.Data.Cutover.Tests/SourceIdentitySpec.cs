@@ -29,7 +29,7 @@ public sealed class SourceIdentitySpec
         try
         {
             await using var host = await Boot(paths, ProviderKeys(paths));
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await using var maintenance = await CloseDefault(host);
 
             using (EntityContext.Source(Archive))
@@ -50,7 +50,7 @@ public sealed class SourceIdentitySpec
         try
         {
             await using var host = await Boot(paths, ProviderKeys(paths));
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await using var maintenance = await CloseDefault(host);
 
             using (EntityContext.Adapter("inmemory"))
@@ -69,7 +69,7 @@ public sealed class SourceIdentitySpec
         try
         {
             await using var host = await Boot(paths, ProviderKeys(paths));
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await new CutoverRecord { Id = "0001", Value = "source" }.Save(TestContext.Current.CancellationToken);
 
             var transition = Koan.Data.Core.Data.Source(Archive).PromoteToDefault();
@@ -94,7 +94,7 @@ public sealed class SourceIdentitySpec
         try
         {
             await using var host = await Boot(paths, ProviderKeys(paths));
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             var authority = host.Services.GetRequiredService<DefaultDataRouteAuthority>();
             var horizon = host.Services.GetRequiredService<DataOperationHorizon>();
             await using var outer = await horizon.Enter(
@@ -135,7 +135,6 @@ public sealed class SourceIdentitySpec
                 // A failed change persists the route record with Default still active.
                 await FailChange(host);
                 File.Exists(paths.State).Should().BeTrue();
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
@@ -161,7 +160,7 @@ public sealed class SourceIdentitySpec
             {
                 ["ConnectionStrings:Default"] = $"Data Source={paths.Source};Pooling=False"
             });
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await using var maintenance = await CloseDefault(host);
 
             var data = host.Services.GetRequiredService<IDataService>();
@@ -219,7 +218,6 @@ public sealed class SourceIdentitySpec
                 saved["generations"]![current.Plan.RouteIdentity]!.GetValue<long>().Should().Be(2);
                 saved["quarantinedRoutes"]!.AsArray().Select(node => node!.GetValue<string>())
                     .Should().ContainSingle().Which.Should().Be(archive.RouteIdentity);
-                AppHost.Current = null;
                 TestHooks.ResetDataConfigs();
             }
 
@@ -276,7 +274,6 @@ public sealed class SourceIdentitySpec
 
     private static void Reset(TestPaths paths)
     {
-        AppHost.Current = null;
         TestHooks.ResetDataConfigs();
         paths.Delete();
     }

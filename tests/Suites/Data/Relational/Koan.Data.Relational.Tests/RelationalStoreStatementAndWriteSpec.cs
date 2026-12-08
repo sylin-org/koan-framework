@@ -197,7 +197,7 @@ public sealed class RelationalStoreStatementAndWriteSpec
         services.AddKoan();
         services.AddSingleton<IDataStoreFactory>(factory);
         var sp = services.BuildServiceProvider();
-        Koan.Core.Hosting.App.AppHost.Current = sp;
+        Koan.Core.Hosting.App.AppHost.Bind(sp);
         return sp;
     }
 

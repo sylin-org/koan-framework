@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Web.Auth.Server.IntegrationTests;
@@ -20,11 +21,12 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// avoid unrelated production boot guards). A web host (TestServer) is required because AddKoan() pulls in the
 /// MVC/web services.
 /// </summary>
-public sealed class PersistedKeyFixture : IAsyncLifetime
+public sealed class PersistedKeyFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -44,7 +46,6 @@ public sealed class PersistedKeyFixture : IAsyncLifetime
                 }));
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddKoan();
                 });
                 web.Configure(_ => { });

@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- ARCH-0091: bespoke Koan.Testing dropped; FieldExclusionFixture uses a local xUnit-v3 TestHost base. -->
+    <ProjectReference Include="..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Core\Koan.Core.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web\Koan.Web.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Mcp\Koan.Mcp.csproj" />

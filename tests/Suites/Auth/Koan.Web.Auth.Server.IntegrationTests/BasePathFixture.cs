@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Web.Auth.Server.IntegrationTests;
@@ -19,7 +20,7 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// SEC-0027 — a real Kestrel host (Development, in-memory data) under the base URL a subclass names, with the settings
 /// it adds. Every request goes to <see cref="ListenUrl"/> plus <see cref="PathBase"/>.
 /// </summary>
-public abstract class BasePathFixture : IAsyncLifetime
+public abstract class BasePathFixture : IAsyncLifetime, IKoanHostFixture
 {
     /// <summary>The configured <c>Koan:Web:ApplicationUrl</c>.</summary>
     public abstract string ApplicationUrl { get; }
@@ -35,6 +36,7 @@ public abstract class BasePathFixture : IAsyncLifetime
     public int Port { get; private set; }
     public string ListenUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -58,7 +60,6 @@ public abstract class BasePathFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddKoan();
                     s.AddKoanWeb();
                     s.AddKoanControllersFrom<TestSignInController>();

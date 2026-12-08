@@ -48,7 +48,7 @@ public sealed class ConformanceOwnershipProbeModule : KoanModule
             _owner = owner;
             _marker = new DelegatingServiceProvider(hostServices);
             Markers[owner] = _marker;
-            _lease = AppHost.Attach(_marker);
+            _lease = AppHost.Bind(_marker);
             return Task.CompletedTask;
         }
 

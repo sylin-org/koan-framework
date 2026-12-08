@@ -21,7 +21,7 @@ namespace Koan.Tests.AI.Unit.Specs.Client;
 /// <c>Ai.BuildChatRequest</c> and both specs fail (the captured request carries no vendor options).
 /// </summary>
 [Trait("Category", "Unit")]
-public sealed class ChatVendorOptionsSpec : IDisposable
+public sealed class ChatVendorOptionsSpec
 {
     private const string ReasoningEffortKey = "reasoning_effort";
     private const string ReasoningEffortValue = "high";
@@ -31,18 +31,6 @@ public sealed class ChatVendorOptionsSpec : IDisposable
     private const string NestedName = "fast-lane";
     private const string PreparsedKey = "logit_bias";
     private const string PreparsedJson = "{\"50256\":-100}";
-
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public ChatVendorOptionsSpec()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
 
     [Fact]
     public async Task Chat_forwards_vendor_options_to_the_adapter_request()

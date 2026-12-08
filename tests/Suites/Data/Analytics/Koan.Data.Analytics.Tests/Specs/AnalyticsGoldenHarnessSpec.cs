@@ -21,7 +21,7 @@ public sealed class AnalyticsGoldenHarnessSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .ConfigureServices(services => services.AddKoan())
             .Start();
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         await new AnalyticsProbe { Name = "harness", Priority = 7, Score = 55m }.Save();
 

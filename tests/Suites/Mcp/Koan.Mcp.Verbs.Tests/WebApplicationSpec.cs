@@ -21,7 +21,6 @@ public sealed class WebApplicationSpec
         var ct = TestContext.Current.CancellationToken;
         try
         {
-            AppHost.Current = null;
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
             builder.Configuration["Koan:Data:Sources:Default:Adapter"] = "sqlite";
             builder.Configuration["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Pooling=False";

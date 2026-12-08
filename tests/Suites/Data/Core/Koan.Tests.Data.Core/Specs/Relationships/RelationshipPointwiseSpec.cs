@@ -1,4 +1,5 @@
 using Koan.Core.Diagnostics;
+using Koan.Core.Hosting.App;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
 using Koan.Tests.Data.Core.Support;
@@ -10,6 +11,7 @@ namespace Koan.Tests.Data.Core.Specs.Relationships;
 [CollectionDefinition(nameof(RelationshipPointwiseSpec), DisableParallelization = true)]
 public sealed class RelationshipPointwiseSpec : IAsyncLifetime
 {
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private DataCoreRuntimeFixture _fixture = null!;
 
     public async ValueTask InitializeAsync()

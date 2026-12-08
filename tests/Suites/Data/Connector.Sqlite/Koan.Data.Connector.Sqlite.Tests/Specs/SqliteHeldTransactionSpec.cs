@@ -560,9 +560,15 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
             using (await EntityContext.Hold("first"))
             {
                 await new Ticket { Title = "held" }.Save();
-                // A flow of its own, so it does not inherit the hold.
+                // A flow of its own, so it does not inherit the hold; suppressing the flow drops the host too, so it
+                // enters the same host explicitly.
+                var services = Koan.Core.Hosting.App.AppHost.Current!;
                 using (ExecutionContext.SuppressFlow())
-                    plain = Task.Run(() => new Ticket { Title = "plain" }.Save());
+                    plain = Task.Run(async () =>
+                    {
+                        using var scope = Koan.Core.Hosting.App.AppHost.PushScope(services);
+                        return await new Ticket { Title = "plain" }.Save();
+                    });
                 (await Task.WhenAny(plain, Task.Delay(500))).Should().NotBe(plain, "the write lock is held");
                 await EntityContext.Commit();
             }

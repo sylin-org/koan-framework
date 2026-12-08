@@ -58,7 +58,6 @@ public sealed class DuckDbIdempotentProvisioningSpec
         }
         finally
         {
-            AppHost.Current = null;
             Delete(reference);
             Delete(target);
         }
@@ -103,15 +102,8 @@ public sealed class DuckDbIdempotentProvisioningSpec
                     .Key(item => item.Id).Name("ID")
                     .Property(item => item.Code).Name("CODE"))))
             .Start(ct);
-        AppHost.Current = host.Services;
-        try
-        {
-            await new IdempotentProbe { Id = id, Code = id }.Save(ct);
-        }
-        finally
-        {
-            AppHost.Current = null;
-        }
+        AppHost.Bind(host.Services);
+        await new IdempotentProbe { Id = id, Code = id }.Save(ct);
     }
 
     private static async Task<(string Name, long Oid)> SingleIndex(string path, CancellationToken ct)

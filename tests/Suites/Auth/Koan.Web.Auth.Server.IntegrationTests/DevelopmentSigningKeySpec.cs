@@ -104,7 +104,6 @@ public sealed class DevelopmentSigningKeySpec
                 web.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(settings));
                 web.ConfigureServices(services =>
                 {
-                    AppHost.Current = null;
                     services.AddKoan();
                 });
                 web.Configure(_ => { });

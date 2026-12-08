@@ -26,8 +26,8 @@ internal sealed class KoanWebStartupFilter(IOptions<KoanWebOptions> options, IOp
     {
         return app =>
         {
-            // Pipeline construction needs the web provider ambiently, but must not replace a newer
-            // process owner. The flow scope also covers downstream startup filters and restores on exit.
+            // Pipeline construction needs the web provider ambiently. The flow scope also covers downstream startup
+            // filters and restores on exit.
             using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(app.ApplicationServices);
 
             var opts = options.Value;
@@ -49,8 +49,8 @@ internal sealed class KoanWebStartupFilter(IOptions<KoanWebOptions> options, IOp
 
                 // WEB-0096: every request, on Kestrel or TestServer, runs under its own host's request provider, as an
                 // in-process KoanWebPipeline.Send request already does. Outermost of Koan's stages, so Entity statics, hooks
-                // and scoped services inside any of them resolve from the host that received the request rather than the
-                // process-wide AppHost root; the push is flow-scoped and restored when the request completes.
+                // and scoped services inside any of them resolve from the host that received the request: Kestrel does not flow the
+                // server's ExecutionContext into a request (T4). The push is flow-scoped and ends with the request.
                 app.Use(async (ctx, nextMiddleware) =>
                 {
                     // A request without RequestServices (none on the server path) keeps the scope its caller pushed.

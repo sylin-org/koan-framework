@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Web.WellKnown.Tests;
 
@@ -17,9 +18,11 @@ namespace Koan.Web.WellKnown.Tests;
 /// delegates the pipeline to <c>KoanWebStartupFilter</c>, and the built-in WellKnown controllers come
 /// from Koan.Web's own registrar.
 /// </summary>
-public sealed class WellKnownWebApplicationFactory : IAsyncLifetime
+public sealed class WellKnownWebApplicationFactory : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     /// <summary>Configuration added after the defaults; set before <see cref="InitializeAsync"/>.</summary>
     public IReadOnlyDictionary<string, string?> Settings { get; init; } = new Dictionary<string, string?>();

@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Koan.Core;
 using Koan.Web.Extensions;
 using Xunit;
+using Koan.Testing.Integration;
 
 namespace Koan.Web.Auth.Integration.Tests;
 
@@ -26,7 +27,7 @@ namespace Koan.Web.Auth.Integration.Tests;
 /// NOT set (reproducing a container/proxy deployment), so the Test provider's relative endpoints must resolve from
 /// the live request host at challenge time — the Bug-2 regression guard.
 /// </summary>
-public sealed class AuthSwapFixture : IAsyncLifetime
+public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
     private string? _priorUrls;
@@ -36,6 +37,7 @@ public sealed class AuthSwapFixture : IAsyncLifetime
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public string PublicBaseUrl => $"http://koan-browser.test:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
     public string Diagnostics => string.Join(Environment.NewLine, _errors);
 
     public async ValueTask InitializeAsync()

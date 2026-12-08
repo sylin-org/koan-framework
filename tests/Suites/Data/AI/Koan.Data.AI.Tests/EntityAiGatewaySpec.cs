@@ -38,6 +38,7 @@ public sealed class EntityAiGatewaySpec
         };
 
         var host = Host.CreateDefaultBuilder()
+            .UseEnvironment("Test")
             .ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(settings))
             .ConfigureServices(services => services.AddKoan())
             .Build();
@@ -48,7 +49,7 @@ public sealed class EntityAiGatewaySpec
     private sealed class FixedWidthPipeline(int width, float[]? vector = null) : IAiPipeline
     {
         public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default) =>
-            Task.FromResult(new AiEmbeddingsResponse { Vectors = [vector ?? new float[width]], Model = "measured-embed" });
+            Task.FromResult(new AiEmbeddingsResponse { Vectors = [vector ?? Unit(width)], Model = "measured-embed" });
 
         public Task<AiChatResponse> Prompt(AiChatRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string> Prompt(string message, string? model = null, AiPromptOptions? opts = null, CancellationToken ct = default) => throw new NotSupportedException();
@@ -63,7 +64,7 @@ public sealed class EntityAiGatewaySpec
         using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "sunset over the harbor" }.Save();
-        await Vector<Note>.Save(note.Id, new float[5]);
+        await Vector<Note>.Save(note.Id, Unit(5));
 
         var hits = await Note.Ai.Search("sunset", s => s.Top(5));
 
@@ -77,7 +78,7 @@ public sealed class EntityAiGatewaySpec
         using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "sunset over the harbor" }.Save();
-        await Vector<Note>.Save(note.Id, new float[5]);
+        await Vector<Note>.Save(note.Id, Unit(5));
 
         var hits = await Note.Ai.Search("sunset");
 
@@ -91,7 +92,7 @@ public sealed class EntityAiGatewaySpec
         using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "dawn over the hills" }.Save();
-        await Vector<Note>.Save(note.Id, new float[5]);
+        await Vector<Note>.Save(note.Id, Unit(5));
 
         var scored = await Note.Ai.SearchScored("dawn", s => s.Top(5));
 
@@ -137,10 +138,18 @@ public sealed class EntityAiGatewaySpec
         using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "the source" }.Save();
-        await Vector<Note>.Save(note.Id, new float[5]);
+        await Vector<Note>.Save(note.Id, Unit(5));
 
         var similar = await note.Similar(limit: 5);
 
         similar.Should().NotContain(n => n.Id == note.Id, "find-similar excludes the source by default");
+    }
+
+    // A cosine space refuses an all-zero vector; a unit vector is the smallest valid one.
+    private static float[] Unit(int width)
+    {
+        var vector = new float[width];
+        vector[0] = 1f;
+        return vector;
     }
 }

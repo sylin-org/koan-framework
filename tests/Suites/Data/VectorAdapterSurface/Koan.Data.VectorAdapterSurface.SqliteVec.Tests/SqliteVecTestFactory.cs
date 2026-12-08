@@ -3,15 +3,19 @@ using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.VectorAdapterSurface.TestKit;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
 namespace Koan.Data.VectorAdapterSurface.SqliteVec.Tests;
 
-public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
+public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory, IKoanHostFixture
 {
     private IHost? _host;
     private string? _root;
+
+    // The live host only: reading the fixture's host must not boot one (Services builds lazily).
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public bool IsAvailable => true;
     public string? UnavailableReason => null;
@@ -38,14 +42,14 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
     {
         await ResetStore(ct).ConfigureAwait(false);
         AggregateConfigs.Reset();
-        Koan.Core.Hosting.App.AppHost.Current = Services;
+        Koan.Core.Hosting.App.AppHost.Bind(Services);
     }
 
     public async Task RestartPreservingStore(CancellationToken ct = default)
     {
         await StopHost(ct).ConfigureAwait(false);
         AggregateConfigs.Reset();
-        Koan.Core.Hosting.App.AppHost.Current = Services;
+        Koan.Core.Hosting.App.AppHost.Bind(Services);
     }
 
     private IHost BuildHost()

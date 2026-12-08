@@ -30,6 +30,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
 
     private readonly FakeStreamingRows<StreamingRecord> _store = new();
     private readonly FakeStreamingRows<CustomKeyRecord> _customStore = new();
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private IntegrationHost _host = null!;
 
     public async ValueTask InitializeAsync() => await StartHostAsync();
@@ -48,7 +49,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
             })
             .Start(TestContext.Current.CancellationToken);
 
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
         TestHooks.ResetDataConfigs();
     }
 
@@ -58,8 +59,6 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     /// </summary>
     private async Task RebootAsync()
     {
-        if (ReferenceEquals(AppHost.Current, _host.Services))
-            AppHost.Current = null;
         TestHooks.ResetDataConfigs();
         await _host.DisposeAsync();
         await StartHostAsync();
@@ -67,9 +66,6 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        if (ReferenceEquals(AppHost.Current, _host.Services))
-            AppHost.Current = null;
-
         TestHooks.ResetDataConfigs();
         await _host.DisposeAsync();
     }

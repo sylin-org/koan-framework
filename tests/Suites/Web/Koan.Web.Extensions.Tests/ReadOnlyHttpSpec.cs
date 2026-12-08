@@ -215,67 +215,59 @@ public sealed class ReadOnlyHttpSpec(RestEntityWebFactory fx)
     [Fact]
     public async Task Fetching_client_mjs_does_not_activate_routes_or_add_diagnostics_for_unused_entities()
     {
-        var previous = AppHost.Current;
-        try
-        {
-            using var host = Host.CreateDefaultBuilder()
-                .ConfigureWebHost(web =>
-                {
-                    web.UseTestServer();
-                    web.UseContentRoot(AppContext.BaseDirectory);
-                    web.UseEnvironment("Development");
-                    web.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["Koan:Environment"] = "Development",
-                        ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
-                        ["Koan:Data:Sources:Default:ConnectionString"] = "memory://readonly-activation-test",
-                        ["Koan:BackgroundServices:Enabled"] = "false",
-                        ["Logging:LogLevel:Default"] = "Warning",
-                    }));
-                    web.ConfigureServices(services =>
-                    {
-                        services.AddKoan();
-                        services.AddKoanControllersFrom<CogController>();
-                    });
-                    web.Configure(_ => { });
-                })
-                .Build();
-
-            await host.StartAsync(Ct);
-            using var client = host.GetTestClient();
-            client.BaseAddress = new Uri("http://localhost");
-
-            var diagnostics = host.Services.GetRequiredService<IDataDiagnostics>();
-            var unusedName = typeof(UnusedCatalogRecord).FullName!;
-            var beforeConfigs = diagnostics.GetEntityConfigsSnapshot();
-            var beforeParticipations = diagnostics.GetAdapterParticipationsSnapshot();
-            var beforePlans = diagnostics.GetSourcePlansSnapshot();
-
-            beforeConfigs.Should().NotContain(c => c.EntityType == unusedName);
-
-            var scriptResp = await client.GetAsync("/_koan/client.mjs", Ct);
-            scriptResp.StatusCode.Should().Be(HttpStatusCode.OK);
-            var script = await scriptResp.Content.ReadAsStringAsync(Ct);
-            script.Should().Contain("roUnused: createEntityClient(");
-
-            diagnostics.GetEntityConfigsSnapshot().Should().NotContain(c => c.EntityType == unusedName);
-            diagnostics.GetEntityConfigsSnapshot().Should().BeEquivalentTo(beforeConfigs);
-            diagnostics.GetAdapterParticipationsSnapshot().Should().BeEquivalentTo(beforeParticipations);
-            diagnostics.GetSourcePlansSnapshot().Should().BeEquivalentTo(beforePlans);
-
-            using (AppHost.PushScope(host.Services))
+        using var host = Host.CreateDefaultBuilder()
+            .ConfigureWebHost(web =>
             {
-                (await UnusedCatalogRecord.Get("absent", Ct)).Should().BeNull();
-            }
+                web.UseTestServer();
+                web.UseContentRoot(AppContext.BaseDirectory);
+                web.UseEnvironment("Development");
+                web.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Koan:Environment"] = "Development",
+                    ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
+                    ["Koan:Data:Sources:Default:ConnectionString"] = "memory://readonly-activation-test",
+                    ["Koan:BackgroundServices:Enabled"] = "false",
+                    ["Logging:LogLevel:Default"] = "Warning",
+                }));
+                web.ConfigureServices(services =>
+                {
+                    services.AddKoan();
+                    services.AddKoanControllersFrom<CogController>();
+                });
+                web.Configure(_ => { });
+            })
+            .Build();
 
-            diagnostics.GetEntityConfigsSnapshot().Should().Contain(c => c.EntityType == unusedName);
+        await host.StartAsync(Ct);
+        using var client = host.GetTestClient();
+        client.BaseAddress = new Uri("http://localhost");
 
-            await host.StopAsync(Ct);
-        }
-        finally
+        var diagnostics = host.Services.GetRequiredService<IDataDiagnostics>();
+        var unusedName = typeof(UnusedCatalogRecord).FullName!;
+        var beforeConfigs = diagnostics.GetEntityConfigsSnapshot();
+        var beforeParticipations = diagnostics.GetAdapterParticipationsSnapshot();
+        var beforePlans = diagnostics.GetSourcePlansSnapshot();
+
+        beforeConfigs.Should().NotContain(c => c.EntityType == unusedName);
+
+        var scriptResp = await client.GetAsync("/_koan/client.mjs", Ct);
+        scriptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var script = await scriptResp.Content.ReadAsStringAsync(Ct);
+        script.Should().Contain("roUnused: createEntityClient(");
+
+        diagnostics.GetEntityConfigsSnapshot().Should().NotContain(c => c.EntityType == unusedName);
+        diagnostics.GetEntityConfigsSnapshot().Should().BeEquivalentTo(beforeConfigs);
+        diagnostics.GetAdapterParticipationsSnapshot().Should().BeEquivalentTo(beforeParticipations);
+        diagnostics.GetSourcePlansSnapshot().Should().BeEquivalentTo(beforePlans);
+
+        using (AppHost.PushScope(host.Services))
         {
-            AppHost.Current = previous;
+            (await UnusedCatalogRecord.Get("absent", Ct)).Should().BeNull();
         }
+
+        diagnostics.GetEntityConfigsSnapshot().Should().Contain(c => c.EntityType == unusedName);
+
+        await host.StopAsync(Ct);
     }
 
     private static string AccessHeader(HttpResponseMessage response)

@@ -12,20 +12,8 @@ using Xunit.Sdk;
 namespace Koan.Tests.AI.Unit.Specs.Work;
 
 [Trait("Category", "Unit")]
-public sealed class AiTraceAndAssertAiSpec : IDisposable
+public sealed class AiTraceAndAssertAiSpec
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public AiTraceAndAssertAiSpec()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     public sealed record IncidentBrief(
         [property: Description("One-line incident summary")] string Summary,
         [property: Description("Severity level")] string Severity);
@@ -41,7 +29,7 @@ public sealed class AiTraceAndAssertAiSpec : IDisposable
 
         using var host = builder.Build();
         await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         try
         {

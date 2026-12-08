@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Web.Auth.Server.IntegrationTests;
@@ -20,13 +21,14 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// edge composed (<c>Koan:Web:Auth:ResourceServer:Enabled</c>), so a request carrying a bearer for the person is
 /// authenticated by that bearer on every ordinary request, the authorization server's included.
 /// </summary>
-public sealed class ResourceEdgeFlowFixture : IAsyncLifetime
+public sealed class ResourceEdgeFlowFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public int Port { get; private set; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started");
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public async ValueTask InitializeAsync()
     {
@@ -47,7 +49,6 @@ public sealed class ResourceEdgeFlowFixture : IAsyncLifetime
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
-                    AppHost.Current = null;
                     s.AddKoan();
                     s.AddKoanWeb();
                     s.AddKoanControllersFrom<TestSignInController>();

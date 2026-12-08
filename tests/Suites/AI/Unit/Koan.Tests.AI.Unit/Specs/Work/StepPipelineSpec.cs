@@ -15,20 +15,8 @@ using Xunit;
 namespace Koan.Tests.AI.Unit.Specs.Work;
 
 [Trait("Category", "Unit")]
-public sealed class StepPipelineSpec : IDisposable
+public sealed class StepPipelineSpec
 {
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public StepPipelineSpec()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     public sealed record SteppedBrief(
         [property: Description("Summary")] string Summary,
         [property: Description("Category")] string Category);
@@ -76,7 +64,7 @@ public sealed class StepPipelineSpec : IDisposable
 
         using var host = builder.Build();
         await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         try
         {
@@ -138,7 +126,7 @@ public sealed class StepPipelineSpec : IDisposable
 
         using var host = builder.Build();
         await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
 
         try
         {

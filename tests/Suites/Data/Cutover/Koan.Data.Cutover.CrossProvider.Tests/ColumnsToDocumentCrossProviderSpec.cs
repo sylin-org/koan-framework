@@ -61,7 +61,7 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
             await SeedLegacy(paths.Legacy, "2024-03-01 10:15:00.5");
 
             await using var host = await Boot(paths, PostgresSchema, MongoDatabase);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             var toPostgres = await Koan.Data.Core.Data.Source(PostgresTarget).PromoteToDefault().Run(Ct);
             toPostgres.Previous.Adapter.Should().Be("sqlite");
@@ -84,7 +84,6 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();
@@ -102,7 +101,7 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
             await SeedLegacy(paths.Legacy, "2024-03-01 10:15:00.1234567");
 
             await using var host = await Boot(paths, SubMsPostgresSchema, SubMsMongoDatabase);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             var transition = Koan.Data.Core.Data.Source(MongoTarget).PromoteToDefault();
             Func<Task> run = () => transition.Run(Ct);
@@ -115,7 +114,6 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();

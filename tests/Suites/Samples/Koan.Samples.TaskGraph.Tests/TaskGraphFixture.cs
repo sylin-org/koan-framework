@@ -1,5 +1,5 @@
 using Koan.Core;
-using Koan.Core.Hosting.App;
+using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -9,11 +9,13 @@ using TaskGraph;
 
 namespace Koan.Samples.TaskGraph.Tests;
 
-public sealed class TaskGraphFixture : IAsyncLifetime
+public sealed class TaskGraphFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");
+
+    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public HttpClient CreateClient()
     {
@@ -24,8 +26,6 @@ public sealed class TaskGraphFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        AppHost.Current = null;
-
         _host = await Host.CreateDefaultBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
@@ -52,6 +52,5 @@ public sealed class TaskGraphFixture : IAsyncLifetime
         if (_host is null) return;
         await _host.StopAsync();
         _host.Dispose();
-        AppHost.Current = null;
     }
 }

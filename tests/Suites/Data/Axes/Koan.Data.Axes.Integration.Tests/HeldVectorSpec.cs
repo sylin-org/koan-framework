@@ -30,6 +30,7 @@ public sealed class HeldVectorSpec : IAsyncLifetime
 
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"koan-vector-hold-{Guid.CreateVersion7():n}.db");
     private IntegrationHost? _host;
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
 
     private static readonly float[] Embedding = [1, 0, 0, 0, 0, 0, 0, 0];
 
@@ -46,14 +47,13 @@ public sealed class HeldVectorSpec : IAsyncLifetime
             .ConfigureServices(services => services.AddKoan(koan =>
                 koan.Data.Source("Default").Vector<HeldVectorDoc>(space => space.Name("held-vector").Dimensions(8))))
             .Start(TestContext.Current.CancellationToken);
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
         {
-            if (ReferenceEquals(AppHost.Current, _host.Services)) AppHost.Current = null;
             await _host.DisposeAsync();
         }
         SqliteConnection.ClearAllPools();

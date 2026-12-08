@@ -26,7 +26,7 @@ public sealed class CutoverStoreMarkerSpec
         try
         {
             await using var host = await Boot(paths, OtherSpelling(paths.Source));
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             var plan = await Koan.Data.Core.Data.Source(Target).PromoteToDefault()
                 .Plan(TestContext.Current.CancellationToken);
@@ -48,7 +48,7 @@ public sealed class CutoverStoreMarkerSpec
         try
         {
             await using var host = await Boot(paths, paths.Target);
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
             await new CutoverRecord { Id = "0001", Value = "source" }.Save(TestContext.Current.CancellationToken);
 
             var plan = await Koan.Data.Core.Data.Source(Target).PromoteToDefault()
@@ -102,7 +102,6 @@ public sealed class CutoverStoreMarkerSpec
 
     private static void Reset(Paths paths)
     {
-        AppHost.Current = null;
         TestHooks.ResetDataConfigs();
         SqliteConnection.ClearAllPools();
         try { Directory.Delete(paths.Root, recursive: true); }

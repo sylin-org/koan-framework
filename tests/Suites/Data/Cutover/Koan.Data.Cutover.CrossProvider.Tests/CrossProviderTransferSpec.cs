@@ -51,7 +51,7 @@ public sealed class CrossProviderTransferSpec(CrossDatabaseFixture databases)
         var host = await Boot(root);
         try
         {
-            AppHost.Current = host.Services;
+            AppHost.Bind(host.Services);
 
             foreach (var record in Seed()) await record.Save(ct);
             var stored = (await FidelityRecord.All(ct)).OrderBy(record => record.Id, StringComparer.Ordinal).ToArray();
@@ -91,7 +91,6 @@ public sealed class CrossProviderTransferSpec(CrossDatabaseFixture databases)
         }
         finally
         {
-            AppHost.Current = null;
             TestHooks.ResetDataConfigs();
             await host.DisposeAsync();
             await SpecStores.Drop(databases, PostgresSchema, MongoDatabase);

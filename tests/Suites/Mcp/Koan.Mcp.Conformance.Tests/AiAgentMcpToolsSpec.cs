@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.AI;
 using Koan.AI.Contracts.Models;
-using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -137,25 +136,17 @@ public sealed class AiAgentMcpToolsSpec(AiAgentMcpToolsFixture fixture) : IClass
         });
 
         fixture.ObservedToolMessages.Clear();
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
-        {
-            var answer = await CustomerSupportAgent.Ask("Check order ord-100", user: new ClaimsPrincipal());
 
-            answer.Should().Contain("SO-2026-100");
-            answer.Should().NotContain("alice.private@example.com", "[Pii] must be redacted from tool responses");
-            answer.Should().NotContain("customerEmail");
+        var answer = await CustomerSupportAgent.Ask("Check order ord-100", user: new ClaimsPrincipal());
 
-            fixture.ObservedTools.Should().NotBeNull();
-            fixture.ObservedTools!.Select(t => t.Name).Should().Contain(n => n.Contains("agent_customer_order", StringComparison.OrdinalIgnoreCase));
-            fixture.ObservedTools.Select(t => t.Name).Should().Contain(n => n.Contains("agent_catalog_item", StringComparison.OrdinalIgnoreCase));
-            fixture.ObservedToolMessages.Should().ContainSingle();
-            fixture.ObservedToolMessages[0].Should().Contain("SO-2026-100").And.NotContain("alice.private@example.com");
-        }
-        finally
-        {
-            AppHost.Current = prevHost;
-        }
+        answer.Should().Contain("SO-2026-100");
+        answer.Should().NotContain("alice.private@example.com", "[Pii] must be redacted from tool responses");
+        answer.Should().NotContain("customerEmail");
+
+        fixture.ObservedTools.Should().NotBeNull();
+        fixture.ObservedTools!.Select(t => t.Name).Should().Contain(n => n.Contains("agent_customer_order", StringComparison.OrdinalIgnoreCase));
+        fixture.ObservedTools.Select(t => t.Name).Should().Contain(n => n.Contains("agent_catalog_item", StringComparison.OrdinalIgnoreCase));
+        fixture.ObservedToolMessages.Should().ContainSingle();
+        fixture.ObservedToolMessages[0].Should().Contain("SO-2026-100").And.NotContain("alice.private@example.com");
     }
 }

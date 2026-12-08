@@ -56,7 +56,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
             .ConfigureServices(services => services.AddKoan())
             .Start();
         _host = host;
-        AppHost.Current = host.Services;
+        AppHost.Bind(host.Services);
         return host.Services;
     }
 

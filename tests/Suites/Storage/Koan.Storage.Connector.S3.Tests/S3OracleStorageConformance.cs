@@ -25,6 +25,9 @@ public sealed class S3OracleStorageConformance : StorageProviderConformance
 
     protected override string Store => S3StorageConstants.ProviderName;
 
+    // T4: open the test's host flow in the constructor, so the host InitializeAsync builds joins it.
+    private readonly IDisposable _hostFlow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+
     public override async ValueTask InitializeAsync()
     {
         _oracle = await S3WireOracle.Start(new S3WireOracleOptions { MaxKeysPerPage = PageSize });

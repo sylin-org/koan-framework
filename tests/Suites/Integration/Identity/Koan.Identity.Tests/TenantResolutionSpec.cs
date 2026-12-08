@@ -21,10 +21,10 @@ namespace Koan.Identity.Tests;
 /// scoped in, which is the whole point of the SnapVault D1 gap this closes.
 /// </summary>
 [Collection("identity")]
-public sealed class TenantResolutionSpec : IdentityHostScopedSpec
+public sealed class TenantResolutionSpec
 {
     private readonly IdentityHostFixture _fx;
-    public TenantResolutionSpec(IdentityHostFixture fx) : base(fx) => _fx = fx;
+    public TenantResolutionSpec(IdentityHostFixture fx) => _fx = fx;
 
     // ── The pure carrier extractors (no host needed) ─────────────────────────────────────────────────────────────
 

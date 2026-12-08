@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.AI;
 using Koan.AI.Contracts.Models;
-using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -161,91 +160,73 @@ public sealed class HierarchicalAiWorkToolsSpec(HierarchicalAiWorkToolsFixture f
     [Fact]
     public async Task Mcp_exposes_decorated_AiPlaybook_and_invokes_it_by_entity_id()
     {
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
+        var playbookTool = await fixture.GetWireTool("hierarchy_order_playbook", TestContext.Current.CancellationToken);
+        playbookTool.Should().NotBeNull("AiPlaybook decorated with [Mcp] must be exposed on MCP tools/list");
+
+        var schemaProps = playbookTool!["inputSchema"]?["properties"]?.AsObject();
+        schemaProps.Should().NotBeNull();
+        schemaProps!.ContainsKey("id").Should().BeTrue();
+
+        // Sub-agent and coordinator without [Mcp] must NOT leak onto top-level MCP tools/list.
+        (await fixture.GetWireTool("hierarchy_catalog_sub_agent", TestContext.Current.CancellationToken)).Should().BeNull();
+        (await fixture.GetWireTool("hierarchy_coordinator_agent", TestContext.Current.CancellationToken)).Should().BeNull();
+
+        await HierarchyOrder.Upsert(new HierarchyOrder
         {
-            var playbookTool = await fixture.GetWireTool("hierarchy_order_playbook", TestContext.Current.CancellationToken);
-            playbookTool.Should().NotBeNull("AiPlaybook decorated with [Mcp] must be exposed on MCP tools/list");
+            Id = "hier-ord-pb",
+            OrderNumber = "ORD-HIER-1",
+            CatalogItemId = "hier-cat-1",
+            BuyerEmail = "buyer.hidden@example.com"
+        }, TestContext.Current.CancellationToken);
 
-            var schemaProps = playbookTool!["inputSchema"]?["properties"]?.AsObject();
-            schemaProps.Should().NotBeNull();
-            schemaProps!.ContainsKey("id").Should().BeTrue();
+        var result = await fixture.CallTool(
+            "hierarchy_order_playbook",
+            new JsonObject { ["id"] = "hier-ord-pb" },
+            TestContext.Current.CancellationToken);
 
-            // Sub-agent and coordinator without [Mcp] must NOT leak onto top-level MCP tools/list.
-            (await fixture.GetWireTool("hierarchy_catalog_sub_agent", TestContext.Current.CancellationToken)).Should().BeNull();
-            (await fixture.GetWireTool("hierarchy_coordinator_agent", TestContext.Current.CancellationToken)).Should().BeNull();
-
-            await HierarchyOrder.Upsert(new HierarchyOrder
-            {
-                Id = "hier-ord-pb",
-                OrderNumber = "ORD-HIER-1",
-                CatalogItemId = "hier-cat-1",
-                BuyerEmail = "buyer.hidden@example.com"
-            }, TestContext.Current.CancellationToken);
-
-            var result = await fixture.CallTool(
-                "hierarchy_order_playbook",
-                new JsonObject { ["id"] = "hier-ord-pb" },
-                TestContext.Current.CancellationToken);
-
-            McpHarnessFixtureBase.IsError(result).Should().BeFalse();
-            var text = McpHarnessFixtureBase.ContentText(result)!;
-            text.Should().Contain("ORD-HIER-1");
-            text.Should().Contain("Express");
-            text.Should().NotContain("buyer.hidden@example.com");
-        }
-        finally
-        {
-            AppHost.Current = prevHost;
-        }
+        McpHarnessFixtureBase.IsError(result).Should().BeFalse();
+        var text = McpHarnessFixtureBase.ContentText(result)!;
+        text.Should().Contain("ORD-HIER-1");
+        text.Should().Contain("Express");
+        text.Should().NotContain("buyer.hidden@example.com");
     }
 
     [Fact]
     public async Task Coordinator_agent_with_Tools_TEntity_TPlaybook_TSubAgent_invokes_hierarchical_tools()
     {
-        var prevHost = AppHost.Current;
-        AppHost.Current = fixture.Services;
-        try
+        await HierarchyOrder.Upsert(new HierarchyOrder
         {
-            await HierarchyOrder.Upsert(new HierarchyOrder
-            {
-                Id = "hier-ord-1",
-                OrderNumber = "ORD-HIER-1",
-                CatalogItemId = "hier-cat-1",
-                BuyerEmail = "secret.buyer@example.com"
-            }, TestContext.Current.CancellationToken);
+            Id = "hier-ord-1",
+            OrderNumber = "ORD-HIER-1",
+            CatalogItemId = "hier-cat-1",
+            BuyerEmail = "secret.buyer@example.com"
+        }, TestContext.Current.CancellationToken);
 
-            await HierarchyCatalogItem.Upsert(new HierarchyCatalogItem
-            {
-                Id = "hier-cat-1",
-                Sku = "SKU-404-PRO",
-                Title = "Precision Hydroponic Sensor"
-            }, TestContext.Current.CancellationToken);
-
-            fixture.ObservedCoordinatorTools.Clear();
-            fixture.ObservedToolResults.Clear();
-
-            var answer = await HierarchyCoordinatorAgent.Ask(
-                "Enrich order hier-ord-1 and inspect catalog item hier-cat-1.",
-                user: new ClaimsPrincipal(),
-                ct: TestContext.Current.CancellationToken);
-
-            fixture.ObservedCoordinatorTools.Should().Contain("hierarchy_order_get_by_id");
-            fixture.ObservedCoordinatorTools.Should().Contain("hierarchy_order_playbook");
-            fixture.ObservedCoordinatorTools.Should().Contain("hierarchy_catalog_sub_agent");
-            fixture.ObservedCoordinatorTools.Should().NotContain("hierarchy_catalog_item_get_by_id",
-                "only the sub-agent holds [Tools<HierarchyCatalogItem>], not the coordinator");
-
-            answer.Should().Contain("ORD-HIER-1");
-            answer.Should().Contain("Express");
-            answer.Should().Contain("SKU-404-PRO");
-            answer.Should().Contain("Precision Hydroponic Sensor");
-            answer.Should().NotContain("secret.buyer@example.com");
-        }
-        finally
+        await HierarchyCatalogItem.Upsert(new HierarchyCatalogItem
         {
-            AppHost.Current = prevHost;
-        }
+            Id = "hier-cat-1",
+            Sku = "SKU-404-PRO",
+            Title = "Precision Hydroponic Sensor"
+        }, TestContext.Current.CancellationToken);
+
+        fixture.ObservedCoordinatorTools.Clear();
+        fixture.ObservedToolResults.Clear();
+
+        var answer = await HierarchyCoordinatorAgent.Ask(
+            "Enrich order hier-ord-1 and inspect catalog item hier-cat-1.",
+            user: new ClaimsPrincipal(),
+            ct: TestContext.Current.CancellationToken);
+
+        fixture.ObservedCoordinatorTools.Should().Contain("hierarchy_order_get_by_id");
+        fixture.ObservedCoordinatorTools.Should().Contain("hierarchy_order_playbook");
+        fixture.ObservedCoordinatorTools.Should().Contain("hierarchy_catalog_sub_agent");
+        fixture.ObservedCoordinatorTools.Should().NotContain("hierarchy_catalog_item_get_by_id",
+            "only the sub-agent holds [Tools<HierarchyCatalogItem>], not the coordinator");
+
+        answer.Should().Contain("ORD-HIER-1");
+        answer.Should().Contain("Express");
+        answer.Should().Contain("SKU-404-PRO");
+        answer.Should().Contain("Precision Hydroponic Sensor");
+        answer.Should().NotContain("secret.buyer@example.com");
     }
 }

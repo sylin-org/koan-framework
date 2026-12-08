@@ -40,6 +40,7 @@ public sealed class RedisDatabaseRoutingSpec : IAsyncLifetime
     [RedisSharded]
     public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
+    private readonly IDisposable _hostFlow = AppHost.OpenFlow();
     private RedisContainer? _container;
     private IntegrationHost? _host;
     private string? _skip;
@@ -82,14 +83,13 @@ public sealed class RedisDatabaseRoutingSpec : IAsyncLifetime
             .ConfigureServices(s => s.AddKoan())
             .Start()
             .ConfigureAwait(false);
-        AppHost.Current = _host.Services;
+        AppHost.Bind(_host.Services);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
         {
-            if (ReferenceEquals(AppHost.Current, _host.Services)) AppHost.Current = null;
             await _host.DisposeAsync().ConfigureAwait(false);
         }
         if (_container is not null) await _container.DisposeAsync().ConfigureAwait(false);
