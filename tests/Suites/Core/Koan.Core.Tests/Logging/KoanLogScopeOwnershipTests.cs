@@ -11,8 +11,7 @@ using Xunit;
 
 namespace Koan.Core.Tests.Logging;
 
-[Collection(nameof(AppHostScopeTests))]
-public sealed class KoanLogScopeOwnershipTests : IDisposable
+public sealed class KoanLogScopeOwnershipTests
 {
     private const string Category = "Koan.Core.Tests.Logging.OwnershipProbe";
     private const string Action = "logging.ownership.probe";
@@ -22,30 +21,18 @@ public sealed class KoanLogScopeOwnershipTests : IDisposable
 
     private static readonly KoanLog.KoanLogScope Log = KoanLog.For(Category);
 
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public KoanLogScopeOwnershipTests()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
-
     [Fact]
-    public void Static_scope_follows_newer_host_and_older_teardown_cannot_redirect_it()
+    public void Static_scope_follows_the_newer_host_and_older_teardown_cannot_redirect_it()
     {
         var olderEntries = new ConcurrentQueue<string>();
         var newerEntries = new ConcurrentQueue<string>();
         using var olderProvider = CreateProvider(olderEntries);
         using var newerProvider = CreateProvider(newerEntries);
 
-        using var olderLease = AppHost.Attach(olderProvider);
+        var olderLease = AppHost.Bind(olderProvider);
         Log.HostInfo(Action, "older");
 
-        using var newerLease = AppHost.Attach(newerProvider);
+        var newerLease = AppHost.Bind(newerProvider);
         Log.HostInfo(Action, "newer");
 
         olderLease.Dispose();
@@ -68,7 +55,7 @@ public sealed class KoanLogScopeOwnershipTests : IDisposable
         using var defaultProvider = CreateProvider(defaultEntries);
         using var alphaProvider = CreateProvider(alphaEntries);
         using var betaProvider = CreateProvider(betaEntries);
-        using var defaultLease = AppHost.Attach(defaultProvider);
+        using var defaultLease = AppHost.Bind(defaultProvider);
 
         async Task Emit(IServiceProvider provider, string outcome)
         {

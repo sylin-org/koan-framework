@@ -54,8 +54,9 @@ public sealed class KoanHostContextException : InvalidOperationException
 
         return $"Koan cannot perform '{operation}' because {reason}. " +
                $"Required service: '{requiredService.FullName ?? requiredService.Name}'. " +
-               "Start the application through services.AddKoan() and a Koan host, use " +
-               "IServiceCollection.StartKoan() for synchronous console startup, or enter " +
-               "AppHost.PushScope(provider) with the required module composed.";
+               "A Koan host belongs to the flow that built it: build it with services.AddKoan() in the flow that uses it " +
+               "(Main, the test), or use IServiceCollection.StartKoan() for synchronous console startup. Work that " +
+               "starts outside that flow (a shared test fixture, a callback that does not flow ExecutionContext, a host " +
+               "built on another thread) enters it with AppHost.PushScope(provider).";
     }
 }

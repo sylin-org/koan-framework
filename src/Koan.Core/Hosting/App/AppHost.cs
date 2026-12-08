@@ -1,35 +1,41 @@
 namespace Koan.Core.Hosting.App;
 
 /// <summary>
-/// Ambient service provider holder for terse APIs and cross-cutting helpers.
+/// The application host a piece of work belongs to: the ambient provider behind Koan's terse surfaces.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Framework hosts attach their provider for the duration of the host lifecycle. The attached
-/// provider is visible to every consumer that doesn't enter an explicit scope and is released
-/// when its owning host stops.
+/// There is no process-wide host. A host belongs to the logical flow it was entered in, and an entry point opens that flow:
+/// an application's <c>Main</c> (building a Koan host binds it to the building flow), a test (the test runner opens a flow
+/// per test), a request (Koan.Web's outermost middleware), and each background owner (it enters its own host). Hosts that
+/// run side by side in one process (parallel tests, several hosts in one program) never see each other.
 /// </para>
 /// <para>
-/// Tests, background jobs, and any caller that needs flow-scoped isolation use
-/// <see cref="PushScope"/>. The scope's value wins over the static global for the duration of
-/// the returned <see cref="IDisposable"/> and only within the current async flow — concurrent
-/// tests / requests / jobs each see their own scoped value without sideways leakage.
-/// </para>
-/// <para>
-/// This replaces the previous purely-static <c>Current</c> field, which forced test factories
-/// to overwrite a shared global and triggered cross-class pollution (the kind that needed
-/// <c>AggregateConfigs.Reset()</c> band-aid to fix).
+/// A flow is shared by reference with everything that runs inside it, so a host started by an async helper still binds to
+/// the flow its caller opened. Releasing a binding marks it released wherever the release runs; a released binding is
+/// transparent, so an older host disposed out of order, or a host whose start failed, never leaves a dead provider behind.
 /// </para>
 /// </remarks>
 public static class AppHost
 {
-    private static IServiceProvider? _global;
-    private static readonly System.Threading.AsyncLocal<IServiceProvider?> _scoped = new();
+    private static readonly AsyncLocal<HostFlow?> _flow = new();
 
+    /// <summary>
+    /// The provider of the host this flow belongs to, or <see langword="null"/> when the flow has no host. Use
+    /// <see cref="GetRequiredService{T}"/> when the operation cannot proceed without one.
+    /// </summary>
     public static IServiceProvider? Current
     {
-        get => _scoped.Value ?? Volatile.Read(ref _global);
-        set => Interlocked.Exchange(ref _global, value);
+        get
+        {
+            for (var flow = _flow.Value; flow is not null; flow = flow.Parent)
+            {
+                var provider = flow.Top;
+                if (provider is not null) return provider;
+            }
+
+            return null;
+        }
     }
 
     /// <summary>
@@ -78,57 +84,113 @@ public static class AppHost
     }
 
     /// <summary>
-    /// Attaches <paramref name="sp"/> as the process-default provider and returns its ownership
-    /// lease. Disposing the lease clears the provider only when that lease still owns the current
-    /// default; it never restores an earlier provider that may already have been disposed.
+    /// Opens a new flow for an entry point (a test, a request, a unit of background work). Hosts bound later in this flow,
+    /// including by async helpers it calls, belong to it; the flow it was opened in stays visible behind them. Dispose to
+    /// close it.
     /// </summary>
-    /// <remarks>
-    /// This is a low-level lifecycle primitive for Koan hosting integrations. The caller must keep
-    /// the returned lease alive for exactly as long as the provider is active and dispose it when
-    /// that provider stops. Applications should normally use a Koan host or <c>StartKoan()</c>
-    /// instead of attaching providers directly.
-    /// </remarks>
-    public static IDisposable Attach(IServiceProvider sp)
-    {
-        ArgumentNullException.ThrowIfNull(sp);
-        Interlocked.Exchange(ref _global, sp);
-        return new HostLease(sp);
-    }
+    /// <remarks>Call it synchronously on the entry's own path: an async method cannot open a flow for its caller.</remarks>
+    public static IDisposable OpenFlow() => Open(provider: null);
 
     /// <summary>
-    /// Pushes <paramref name="sp"/> as the ambient provider for the duration of the returned
-    /// disposable. The override is flow-scoped — visible to children of the current async
-    /// context, invisible to siblings.
+    /// Selects <paramref name="sp"/> for the calling flow until the returned scope is disposed. Use it for work that
+    /// starts outside its host's flow (a callback that does not flow <see cref="ExecutionContext"/>, a background loop, a
+    /// shared test fixture) and for a spec that holds overlapping hosts and means one of them.
     /// </summary>
     public static IDisposable PushScope(IServiceProvider sp)
     {
-        var previous = _scoped.Value;
-        _scoped.Value = sp;
-        return new Pop(previous);
+        ArgumentNullException.ThrowIfNull(sp);
+        return Open(sp);
     }
 
-    private sealed class Pop : IDisposable
+    /// <summary>
+    /// Binds <paramref name="sp"/> to the calling flow until the returned binding is disposed. When the flow was opened by
+    /// an entry point the binding joins it, even from an async helper; otherwise a flow is opened here. Koan binds every
+    /// host it builds; integrations rarely call this directly.
+    /// </summary>
+    public static IDisposable Bind(IServiceProvider sp)
     {
-        private readonly IServiceProvider? _previous;
+        ArgumentNullException.ThrowIfNull(sp);
+        var flow = _flow.Value;
+        if (flow is null || flow.Closed)
+        {
+            flow = new HostFlow(Live(flow));
+            _flow.Value = flow;
+        }
+
+        return flow.Bind(sp);
+    }
+
+    private static IDisposable Open(IServiceProvider? provider)
+    {
+        var flow = new HostFlow(Live(_flow.Value));
+        if (provider is not null) flow.Bind(provider);
+        _flow.Value = flow;
+        return new FlowScope(flow);
+    }
+
+    private static HostFlow? Live(HostFlow? flow)
+    {
+        while (flow is not null && flow.Closed) flow = flow.Parent;
+        return flow;
+    }
+
+    private sealed class FlowScope(HostFlow flow) : IDisposable
+    {
         private int _disposed;
-        public Pop(IServiceProvider? previous) => _previous = previous;
+
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            _scoped.Value = _previous;
+            flow.Close();
+            // Only a dispose on the flow's own path can step it back; anywhere else the closed flow is already transparent.
+            if (ReferenceEquals(_flow.Value, flow)) _flow.Value = Live(flow.Parent);
         }
     }
 
-    private sealed class HostLease(IServiceProvider owner) : IDisposable
+    private sealed class HostFlow(HostFlow? parent)
     {
-        private IServiceProvider? _owner = owner;
+        private readonly List<Binding> _bindings = [];
+        private volatile bool _closed;
 
-        public void Dispose()
+        public HostFlow? Parent { get; } = parent;
+
+        public bool Closed => _closed;
+
+        public IServiceProvider? Top
         {
-            var currentOwner = Interlocked.Exchange(ref _owner, null);
-            if (currentOwner is not null)
+            get
             {
-                Interlocked.CompareExchange(ref _global, null, currentOwner);
+                if (_closed) return null;
+                lock (_bindings)
+                {
+                    return _bindings.Count == 0 ? null : _bindings[^1].Provider;
+                }
+            }
+        }
+
+        public IDisposable Bind(IServiceProvider provider)
+        {
+            var binding = new Binding(this, provider);
+            lock (_bindings) _bindings.Add(binding);
+            return binding;
+        }
+
+        public void Close() => _closed = true;
+
+        private void Release(Binding binding)
+        {
+            lock (_bindings) _bindings.Remove(binding);
+        }
+
+        private sealed class Binding(HostFlow flow, IServiceProvider provider) : IDisposable
+        {
+            private int _released;
+
+            public IServiceProvider Provider { get; } = provider;
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _released, 1) == 0) flow.Release(this);
             }
         }
     }

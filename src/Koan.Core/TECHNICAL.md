@@ -12,17 +12,17 @@ source: src/Koan.Core/
   logical-flow context/carriage contract used by higher pillars.
 - Options: follow ADR ARCH-0040 for constants/options.
 - Error modes: required terse host-backed surfaces use `KoanHostContextException`; avoid magic values.
-- Runtime ownership: the generic-host binder owns the process-default `AppHost` provider from host
-  start through stop, or until the host is disposed without stopping. Explicit flow scopes override that default
-  without mutating its lease. One default per process is the design: Entity statics and `Lifecycle` hooks resolve through
-  it, so hosts that overlap in one process share it unless each flow enters its own with `AppHost.PushScope`
-  (`IntegrationHost.Enter()` in the test kit).
-- Startup order is Koan's, not the application's: the binder attaches the host, runtime discovery runs and every
+- Runtime ownership: there is no process-wide host. A Koan host binds to the logical flow that builds it, through the
+  standard host's `HostBuilt` announcement (`HostFlowBinding`), until its root provider is disposed. Entry points open
+  flows: an application's `Main` (its `Build()`), each test (the test tree's per-test hook), each request (Koan.Web's
+  outermost middleware), and each background owner (it enters its own host). Hosts that run side by side in one
+  process never see each other (T4).
+- Startup order is Koan's, not the application's: the host is bound before it starts, runtime discovery runs and every
   module's `Start` runs in `IHostedLifecycleService.StartingAsync`, which the host completes before any hosted
-  service's `StartAsync`. An application hosted service registered before `AddKoan()` starts with the host attached
-  and Data's routes hydrated. The binder releases the host in `StoppedAsync`, after every hosted service stopped
-  (ARCH-0140). A host configured to start services concurrently (`HostOptions.ServicesStartConcurrently`) runs the
-  starting phase concurrently too, and loses this order.
+  service's `StartAsync`. An application hosted service registered before `AddKoan()` starts inside the host's flow
+  and with Data's routes hydrated (ARCH-0140). A host configured to start services concurrently
+  (`HostOptions.ServicesStartConcurrently`) runs the starting phase concurrently too, and loses this order; its
+  services still inherit the host's flow.
 
 ## Key types
 
@@ -137,17 +137,18 @@ source: src/Koan.Core/
   identities and trust posture, never carried values or implementation exceptions.
 - `KoanContextFingerprint`: a domain-separated, length-delimited SHA-256 identity over a canonical
   carrier bag and optional logical identity parts. It is for dedupe/keys, not confidentiality or trust.
-- `AppHost`: resolves the current flow-scoped provider, then the running host's leased default.
-- `AppHost.PushScope(IServiceProvider)`: selects a provider for one async flow and restores the prior
-  flow value when disposed.
-- `AppHost.Attach(IServiceProvider)`: low-level hosting integration lease. Disposing it clears the
-  process default only if it still owns that binding; it never revives a predecessor.
+- `AppHost.Current`: the provider of the host this flow belongs to, or null. Released bindings are transparent, so a
+  host disposed out of order or a failed start never leaves a dead provider in the flow.
+- `AppHost.OpenFlow()`: an entry point opens a flow; hosts bound later in it, even by async helpers, belong to it.
+- `AppHost.PushScope(IServiceProvider)`: selects a provider for one flow until disposed, for work that starts outside
+  its host's flow (a shared fixture, a callback that does not flow `ExecutionContext`).
+- `AppHost.Bind(IServiceProvider)`: joins the calling flow; Koan binds every host it builds.
 - `AppHost.GetRequiredService<T>(operation)`: resolves a required service from the selected host and
   distinguishes missing host, disposed host, and missing service through `KoanHostContextException`.
 - `AppHost.Identity`: resolves the immutable identity snapshot registered by that same provider;
   hostless callers receive the frozen `KoanEnv` application identity.
 - `KoanLog.For<T>()`: creates a category-only reusable scope. Each emission resolves
-  `ILoggerFactory` from the current `AppHost` provider, so host leases and flow scopes also govern
+  `ILoggerFactory` from the current `AppHost` provider, so host flows also govern
   logging without a second ambient owner.
 - `IKoanRuntimeFacts`: read-only access to the current host's schema-versioned runtime fact envelope.
   Recording a fact the store already holds unchanged (all but its observation time) takes no lock and writes

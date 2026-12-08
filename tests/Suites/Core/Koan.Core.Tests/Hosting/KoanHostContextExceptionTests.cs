@@ -5,22 +5,9 @@ using Xunit;
 
 namespace Koan.Core.Tests.Hosting;
 
-[Collection(nameof(AppHostScopeTests))]
-public sealed class KoanHostContextExceptionTests : IDisposable
+public sealed class KoanHostContextExceptionTests
 {
     private const string Operation = "host context contract probe";
-
-    private readonly IServiceProvider? _initialHost = AppHost.Current;
-
-    public KoanHostContextExceptionTests()
-    {
-        AppHost.Current = null;
-    }
-
-    public void Dispose()
-    {
-        AppHost.Current = _initialHost;
-    }
 
     [Fact]
     public void Required_service_without_a_host_reports_corrective_context()
@@ -38,7 +25,7 @@ public sealed class KoanHostContextExceptionTests : IDisposable
     public void Required_service_from_a_disposed_host_preserves_the_cause()
     {
         var provider = new ServiceCollection().BuildServiceProvider();
-        AppHost.Current = provider;
+        using var scope = AppHost.PushScope(provider);
         provider.Dispose();
 
         var act = () => AppHost.GetRequiredService<ProbeService>(Operation);
@@ -52,7 +39,7 @@ public sealed class KoanHostContextExceptionTests : IDisposable
     public void Required_service_missing_from_an_active_host_names_the_service()
     {
         using var provider = new ServiceCollection().BuildServiceProvider();
-        AppHost.Current = provider;
+        using var scope = AppHost.PushScope(provider);
 
         var act = () => AppHost.GetRequiredService<ProbeService>(Operation);
 
@@ -68,7 +55,7 @@ public sealed class KoanHostContextExceptionTests : IDisposable
         using var provider = new ServiceCollection()
             .AddSingleton<ProbeService>(_ => throw new ProbeConstructionException())
             .BuildServiceProvider();
-        AppHost.Current = provider;
+        using var scope = AppHost.PushScope(provider);
 
         var act = () => AppHost.GetRequiredService<ProbeService>(Operation);
 

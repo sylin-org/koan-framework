@@ -165,8 +165,10 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<KoanContextCarrierRegistry>();
         services.TryAddSingleton<ScopeContextPlan>();
 
-        // Establish the canonical ambient host before other hosted services start. KoanLog and other
-        // terse framework surfaces resolve host-owned services through this same owner.
+        // A Koan host binds to the flow that builds it (Main's, a test's) until its provider is disposed; KoanLog and
+        // the other terse surfaces resolve host-owned services through that flow.
+        HostFlowBinding.EnsureObserving();
+        services.TryAddSingleton<HostFlowBinding>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, AppHostBinderHostedService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupTimelineHostedService>());
 

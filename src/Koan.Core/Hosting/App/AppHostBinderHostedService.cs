@@ -6,25 +6,19 @@ using Koan.Core.Context;
 namespace Koan.Core.Hosting.App;
 
 /// <summary>
-/// Generic-host binder: attaches <see cref="AppHost.Current"/> and initializes <c>KoanEnv</c> in
-/// <see cref="StartingAsync"/>, which the host runs before any hosted service's <c>StartAsync</c>, so an application
-/// hosted service registered before <c>AddKoan()</c> still starts with the host attached (ARCH-0140). The host is
-/// released in <see cref="StoppedAsync"/>, after every hosted service has stopped, or when the host is disposed without
-/// stopping, whose provider is gone with it.
+/// Generic-host start hook: initializes <c>KoanEnv</c> in <see cref="StartingAsync"/>, which the host runs before any
+/// hosted service's <c>StartAsync</c> (ARCH-0140). The host itself is already bound to the flow that built it
+/// (<see cref="HostFlowBinding"/>); hosted services inherit that flow.
 /// </summary>
 internal sealed class AppHostBinderHostedService(
     System.IServiceProvider sp,
-    KoanContextCarrierRegistry? contextCarriers = null) : IHostedLifecycleService, IDisposable
+    KoanContextCarrierRegistry? contextCarriers = null) : IHostedLifecycleService
 {
-    private IDisposable? _hostLease;
-
     public Task StartingAsync(CancellationToken cancellationToken)
     {
         // Force validation of this host's carrier composition before application work starts. The registry itself is
         // host-owned; resolving it here does not attach logical-flow context to the host.
         _ = contextCarriers;
-        Interlocked.Exchange(ref _hostLease, null)?.Dispose();
-        _hostLease = AppHost.Attach(sp);
         try { KoanEnv.TryInitialize(sp); } catch { }
         return Task.CompletedTask;
     }
@@ -37,11 +31,5 @@ internal sealed class AppHostBinderHostedService(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppedAsync(CancellationToken cancellationToken)
-    {
-        Dispose();
-        return Task.CompletedTask;
-    }
-
-    public void Dispose() => Interlocked.Exchange(ref _hostLease, null)?.Dispose();
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
