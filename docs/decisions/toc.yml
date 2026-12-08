@@ -264,6 +264,8 @@
       href: ARCH-0151-adapter-layers-publish-tools-and-specs.md
     - name: ARCH-0152 The data kernel hosts every family through one binding and operation contract; an Entity descriptor is a set of pillar facets; one ambient frame ends at the operation entry
       href: ARCH-0152-data-kernel-one-binding-and-pillar-facets.md
+    - name: ARCH-0153 Express each data-plane decision once - a variant is an explicit state machine, scope identity is a value object, facets are pillar compilers, the pipeline is split by reason to change, conformance composes, options and provenance share one schema, naming is a service, and failure translation uses codes
+      href: ARCH-0153-data-plane-decisions-expressed-once.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
