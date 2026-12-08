@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Koan.Core;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Testing.Integration;
 using Koan.Tests.Shared;
@@ -171,7 +172,7 @@ public sealed class AggregateConfigHostOwnershipSpec
             {
                 services.AddKoan();
                 services.Configure<Koan.Jobs.JobsOptions>(options => options.EnableWorker = false);
-                services.AddSingleton<IDataAdapterFactory>(factory);
+                services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory>(factory);
                 if (repositoryEntries is not null)
                     services.Configure<DataRuntimeOptions>(options =>
                         options.RepositoryEntries = repositoryEntries.Value);
@@ -184,7 +185,7 @@ public sealed class AggregateConfigHostOwnershipSpec
     [DataAdapter(RecordingAdapterFactory.ProviderId)]
     private sealed class SecondAggregateOwnershipEntity : Koan.Data.Core.Model.Entity;
 
-    private sealed class RecordingAdapterFactory : IDataAdapterFactory
+    private sealed class RecordingAdapterFactory : IDataStoreFactory
     {
         public const string ProviderId = "aggregate-owner";
 
@@ -205,11 +206,15 @@ public sealed class AggregateConfigHostOwnershipSpec
 
         public bool FailNextCreate { get; set; }
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile => _inner.Profile;
+
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
         {
-            Volatile.Write(ref _lastServices, sp);
+            Volatile.Write(ref _lastServices, services);
             Interlocked.Increment(ref _createCalls);
             _createCallsByEntity.AddOrUpdate(typeof(TEntity), 1, static (_, count) => count + 1);
             if (Delay > TimeSpan.Zero) Thread.Sleep(Delay);
@@ -218,7 +223,7 @@ public sealed class AggregateConfigHostOwnershipSpec
                 FailNextCreate = false;
                 throw new InvalidOperationException("injected creation failure");
             }
-            return _inner.Create<TEntity, TKey>(sp, source);
+            return _inner.Create<TEntity, TKey>(services, binding);
         }
 
         public StorageNamingCapability GetNamingCapability(IServiceProvider services)

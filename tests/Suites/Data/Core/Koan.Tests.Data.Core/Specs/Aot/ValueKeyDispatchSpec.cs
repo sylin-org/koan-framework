@@ -240,7 +240,7 @@ public sealed class ValueKeyDispatchSpec
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IConfiguration>(configuration);
         registrations.AddKoanDataCore();
-        registrations.AddSingleton<IDataAdapterFactory, NonIsolatingFakeAdapterFactory>();
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
 
         using var services = registrations.BuildServiceProvider();
         var data = services.GetRequiredService<IDataService>();
@@ -250,7 +250,7 @@ public sealed class ValueKeyDispatchSpec
         await variant.Upsert(circle);
         (await variant.Get(circle.Id)).Should().BeSameAs(circle);
         // The variant is inspected on its root's route, through the root's generated operations.
-        data.GetScopeDiagnostics<AotCircle, Guid>().AdapterName.Should().StartWith("NonIsolatingFakeRepository");
+        data.GetScopeDiagnostics<AotCircle, Guid>().AdapterName.Should().StartWith("NonIsolatingFakeStore");
     }
 
     [Fact]

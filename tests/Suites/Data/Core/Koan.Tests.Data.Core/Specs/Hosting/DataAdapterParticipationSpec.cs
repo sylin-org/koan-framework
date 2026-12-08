@@ -63,7 +63,7 @@ public sealed class DataAdapterParticipationSpec
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IConfiguration>(configuration);
         registrations.AddKoanDataCore();
-        registrations.AddSingleton<IDataAdapterFactory>(factory);
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory>(factory);
 
         using var services = registrations.BuildServiceProvider();
         var data = services.GetRequiredService<IDataService>();
@@ -92,7 +92,7 @@ public sealed class DataAdapterParticipationSpec
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IConfiguration>(configuration);
         registrations.AddKoanDataCore();
-        registrations.AddSingleton<IDataAdapterFactory, OtherAdapterFactory>();
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, OtherAdapterFactory>();
         registrations.AddSingleton<IDataDiagnostics, EmptyPublicDiagnostics>();
 
         using var services = registrations.BuildServiceProvider();
@@ -140,7 +140,7 @@ public sealed class DataAdapterParticipationSpec
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IConfiguration>(configuration);
         registrations.AddKoanDataCore();
-        registrations.AddSingleton<IDataAdapterFactory, OtherAdapterFactory>();
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, OtherAdapterFactory>();
 
         using var services = registrations.BuildServiceProvider();
         var health = new ProbeHealthContributor(
@@ -175,7 +175,7 @@ public sealed class DataAdapterParticipationSpec
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddKoanDataCore();
-        services.AddSingleton<IDataAdapterFactory, CanonicalAdapterFactory>();
+        services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, CanonicalAdapterFactory>();
         return services.BuildServiceProvider();
     }
 
@@ -191,28 +191,29 @@ public sealed class DataAdapterParticipationSpec
     }
 #pragma warning restore KOAN011
 
-    private sealed class CountingAdapterFactory : IDataAdapterFactory
+    private sealed class CountingAdapterFactory : Koan.Data.Abstractions.Stores.IDataStoreFactory
     {
         private readonly NonIsolatingFakeAdapterFactory _inner = new();
 
         public string Provider => "counting-provider";
         public int CreateCalls { get; private set; }
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile => _inner.Profile;
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
-            IServiceProvider sp,
-            string source = "Default")
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
         {
             CreateCalls++;
-            return _inner.Create<TEntity, TKey>(sp, source);
+            return _inner.Create<TEntity, TKey>(services, binding);
         }
 
         public StorageNamingCapability GetNamingCapability(IServiceProvider services)
             => _inner.GetNamingCapability(services);
     }
 
-    private sealed class CanonicalAdapterFactory : IDataAdapterFactory
+    private sealed class CanonicalAdapterFactory : Koan.Data.Abstractions.Stores.IDataStoreFactory
     {
         public const string ProviderId = "canonical-provider";
         public const string Alias = "friendly-alias";
@@ -220,30 +221,32 @@ public sealed class DataAdapterParticipationSpec
 
         public string Provider => ProviderId;
         public IReadOnlyCollection<string> Aliases => [Alias];
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile => _inner.Profile;
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
-            IServiceProvider sp,
-            string source = "Default")
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
-            => _inner.Create<TEntity, TKey>(sp, source);
+            => _inner.Create<TEntity, TKey>(services, binding);
 
         public StorageNamingCapability GetNamingCapability(IServiceProvider services)
             => _inner.GetNamingCapability(services);
     }
 
-    private sealed class OtherAdapterFactory : IDataAdapterFactory
+    private sealed class OtherAdapterFactory : Koan.Data.Abstractions.Stores.IDataStoreFactory
     {
         private readonly NonIsolatingFakeAdapterFactory _inner = new();
 
         public string Provider => "other-provider";
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile => _inner.Profile;
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
-            IServiceProvider sp,
-            string source = "Default")
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
-            => _inner.Create<TEntity, TKey>(sp, source);
+            => _inner.Create<TEntity, TKey>(services, binding);
 
         public StorageNamingCapability GetNamingCapability(IServiceProvider services)
             => _inner.GetNamingCapability(services);

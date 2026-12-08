@@ -270,7 +270,7 @@ public sealed class EntityPolymorphismRuntimeSpec
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IConfiguration>(configuration);
         registrations.AddKoanDataCore();
-        registrations.AddSingleton<IDataAdapterFactory, NonIsolatingFakeAdapterFactory>();
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
 
         using var services = registrations.BuildServiceProvider();
         var data = services.GetRequiredService<IDataService>();
@@ -302,7 +302,7 @@ public sealed class EntityPolymorphismRuntimeSpec
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IConfiguration>(configuration);
         registrations.AddKoanDataCore();
-        registrations.AddSingleton<IDataAdapterFactory, NonIsolatingFakeAdapterFactory>();
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
 
         using var services = registrations.BuildServiceProvider();
         var variant = services.GetRequiredService<IDataService>().GetRepository<Anime, string>();
@@ -328,7 +328,7 @@ public sealed class EntityPolymorphismRuntimeSpec
         registrations.AddSingleton<IFieldTransformContributor>(
             new VariantTransformContributor(calls));
         registrations.AddKoanDataCore();
-        registrations.AddSingleton<IDataAdapterFactory, NonIsolatingFakeAdapterFactory>();
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
 
         using var services = registrations.BuildServiceProvider();
         var variant = services.GetRequiredService<IDataService>().GetRepository<Anime, string>();

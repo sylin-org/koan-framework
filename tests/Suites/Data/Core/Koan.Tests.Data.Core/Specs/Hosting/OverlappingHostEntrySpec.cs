@@ -1,6 +1,7 @@
 using Koan.Core;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
+using Koan.Data.Abstractions.Stores;
 using Koan.Testing.Integration;
 using Koan.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,21 +44,24 @@ public sealed class OverlappingHostEntrySpec
                     lock (seen) seen.Add(context.Current.Id);
                     return context.Proceed();
                 }));
-                services.AddSingleton<IDataAdapterFactory>(new OverlapAdapterFactory());
+                services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory>(new OverlapAdapterFactory());
             })
             .Start();
 
     [DataAdapter(OverlapAdapterFactory.ProviderId)]
     private sealed class OverlapNote : Entity;
 
-    private sealed class OverlapAdapterFactory : IDataAdapterFactory
+    private sealed class OverlapAdapterFactory : IDataStoreFactory
     {
         public const string ProviderId = "overlap-owner";
         private readonly NonIsolatingFakeAdapterFactory _inner = new();
         public string Provider => ProviderId;
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile => _inner.Profile;
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
-            where TKey : notnull => _inner.Create<TEntity, TKey>(sp, source);
+            where TKey : notnull => _inner.Create<TEntity, TKey>(services, binding);
         public Koan.Data.Abstractions.Naming.StorageNamingCapability GetNamingCapability(IServiceProvider services)
             => _inner.GetNamingCapability(services);
     }

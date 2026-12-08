@@ -60,7 +60,7 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
                 s.AddKoanTransactions();
                 // The deliberately non-isolating fake (inert unless a source names "fake-noniso") — the fail-closed
                 // safety-net counter-example now that every real KV adapter announces isolation (ARCH-0103).
-                s.AddSingleton<IDataAdapterFactory, NonIsolatingFakeAdapterFactory>();
+                s.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
                 // Spec hooks run inside AddKoan's host composition so they can declare both DI contributors and
                 // Entity lifecycle behavior without process-static test resets.
             })

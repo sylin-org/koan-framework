@@ -1,42 +1,44 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Core;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
-using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Abstractions.Stores;
 
 namespace Koan.Tests.Shared;
 
 /// <summary>
 /// A deliberately <b>non-isolating</b> data adapter for the fail-closed safety-net proofs (ARCH-0099 §1 / ARCH-0101 §8 /
-/// DATA-0106 §4). It is a working in-memory store that declares <c>Query.Linq</c> + <c>Query.Filter(Full)</c> and is an
-/// <see cref="IQueryRepository{TEntity,TKey}"/>, but <b>does not satisfy RowScoped isolation</b> —
-/// so a managed-scoped (tenant / soft-delete / classification) entity routed to it fails closed at
-/// <c>EntityInterceptorPipeline.InspectScopeAdapter</c> with the canonical "does not announce" diagnostic, and a Production boot
-/// of a leaky entity onto it is refused by the data-axis pre-flight.
+/// DATA-0106 §4). It is a working in-memory store that declares <c>Query.Linq</c> + <c>Query.Filter(Full)</c> and
+/// <b>does not satisfy RowScoped isolation</b> - so a managed-scoped (tenant / soft-delete / classification) entity
+/// routed to it fails closed at <c>EntityInterceptorPipeline.InspectScopeAdapter</c> with the canonical "does not
+/// announce" diagnostic, and a Production boot of a leaky entity onto it is refused by the data-axis pre-flight.
 ///
 /// <para><b>Why a fake.</b> Before the ARCH-0103 fleet mandate the JSON adapter was the Docker-free "non-isolating"
 /// example; once every real KV adapter realizes the Shared contract (JSON included), no real adapter is non-isolating, so
 /// the safety-net tests need a fixture that is non-conformant <i>by construction</i>. It is registered explicitly by the
 /// runtime fixtures (never auto-discovered) and is inert unless a source names provider <c>"fake-noniso"</c>.</para>
 /// </summary>
-[ProviderPriority(int.MinValue)]   // never the default/fallback election — only chosen when a source names "fake-noniso"
-public sealed class NonIsolatingFakeAdapterFactory : IDataAdapterFactory
+[ProviderPriority(int.MinValue)]   // never the default/fallback election - only chosen when a source names "fake-noniso"
+public sealed class NonIsolatingFakeAdapterFactory : IDataStoreFactory
 {
     public const string ProviderId = "fake-noniso";
 
     public string Provider => ProviderId;
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
+    public StoreProfile Profile { get; } = new();
+
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+        IServiceProvider services,
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
-        => new NonIsolatingFakeRepository<TEntity, TKey>();
+        => new NonIsolatingFakeStore<TEntity, TKey>();
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
         => new()
@@ -47,106 +49,47 @@ public sealed class NonIsolatingFakeAdapterFactory : IDataAdapterFactory
         };
 }
 
-/// <summary>The non-isolating repository — a plain in-memory dictionary that supports Full filtering but NOT RowScoped.</summary>
-internal sealed class NonIsolatingFakeRepository<TEntity, TKey> :
-    IDataRepository<TEntity, TKey>,
-    IQueryRepository<TEntity, TKey>
+/// <summary>The non-isolating store - a plain in-memory dictionary that supports Full filtering but NOT RowScoped.</summary>
+internal sealed class NonIsolatingFakeStore<TEntity, TKey> : IDataStore<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private readonly ConcurrentDictionary<TKey, TEntity> _store = new();
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, StoredRecord<TEntity>>> _byContainer =
+        new(StringComparer.Ordinal);
 
-    public FilterSupport FilterSupport => FilterSupport.Full;
-    public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.InMemory);
+    private ConcurrentDictionary<string, StoredRecord<TEntity>> Container(ContainerName container) =>
+        _byContainer.GetOrAdd(container.Value, static _ => new(StringComparer.Ordinal));
 
-    public Task<TEntity?> Get(TKey id, CancellationToken ct = default)
-        => Task.FromResult(_store.TryGetValue(id, out var v) ? v : null);
+    public Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
+        => Task.FromResult(Container(container).TryGetValue(key.Text, out var record) ? record : null);
 
-    public Task<IReadOnlyList<TEntity?>> GetMany(IEnumerable<TKey> ids, CancellationToken ct = default)
-        => Task.FromResult((IReadOnlyList<TEntity?>)ids.Select(id => _store.TryGetValue(id, out var v) ? v : null).ToList());
-
-    public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
+    public Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
     {
-        IEnumerable<TEntity> items = _store.Values;
-        if (query.Filter is not null) items = items.Where(InMemoryFilterEvaluator.Compile<TEntity>(query.Filter));
-        var list = items.ToList();
-        return Task.FromResult(new RepositoryQueryResult<TEntity>
+        Container(container)[key.Text] = record;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
+        => Task.FromResult(Container(container).TryRemove(key.Text, out _));
+
+    public Task<long?> Clear(ContainerName container, CancellationToken ct)
+    {
+        var target = Container(container);
+        var count = target.Count;
+        target.Clear();
+        return Task.FromResult<long?>(count);
+    }
+
+    public async IAsyncEnumerable<StoredRecord<TEntity>> Scan(
+        ScanRequest request,
+        ContainerName container,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        foreach (var record in Container(container).Values)
         {
-            Items = list,
-            TotalCount = list.Count,
-            IsEstimate = false,
-            SortHandled = RepositoryQueryResult<TEntity>.NoSortHandled,
-            PaginationHandled = false,
-        });
-    }
-
-    public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
-    {
-        IEnumerable<TEntity> items = _store.Values;
-        if (query.Filter is not null) items = items.Where(InMemoryFilterEvaluator.Compile<TEntity>(query.Filter));
-        return Task.FromResult(new CountResult(items.LongCount(), false));
-    }
-
-    public Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)
-    {
-        _store[model.Id] = model;
-        return Task.FromResult(model);
-    }
-
-    public Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default)
-    {
-        var n = 0;
-        foreach (var m in models) { _store[m.Id] = m; n++; }
-        return Task.FromResult(n);
-    }
-
-    public Task<bool> Delete(TKey id, CancellationToken ct = default) => Task.FromResult(_store.TryRemove(id, out _));
-
-    public Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default)
-    {
-        var n = 0;
-        foreach (var id in ids) if (_store.TryRemove(id, out _)) n++;
-        return Task.FromResult(n);
-    }
-
-    public Task<int> DeleteAll(CancellationToken ct = default)
-    {
-        var n = _store.Count;
-        _store.Clear();
-        return Task.FromResult(n);
-    }
-
-    public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
-    {
-        var n = _store.Count;
-        _store.Clear();
-        return Task.FromResult((long)n);
-    }
-
-    public IBatchSet<TEntity, TKey> CreateBatch() => new Batch(this);
-
-    private sealed class Batch(NonIsolatingFakeRepository<TEntity, TKey> repo) : IBatchSet<TEntity, TKey>
-    {
-        private readonly List<TEntity> _adds = new();
-        private readonly List<TEntity> _updates = new();
-        private readonly List<TKey> _deletes = new();
-        private readonly List<(TKey id, Action<TEntity> mutate)> _mutations = new();
-
-        public IBatchSet<TEntity, TKey> Add(TEntity entity) { _adds.Add(entity); return this; }
-        public IBatchSet<TEntity, TKey> Update(TEntity entity) { _updates.Add(entity); return this; }
-        public IBatchSet<TEntity, TKey> Delete(TKey id) { _deletes.Add(id); return this; }
-        public IBatchSet<TEntity, TKey> Update(TKey id, Action<TEntity> mutate) { _mutations.Add((id, mutate)); return this; }
-        public IBatchSet<TEntity, TKey> Clear() { _adds.Clear(); _updates.Clear(); _deletes.Clear(); _mutations.Clear(); return this; }
-
-        public Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
-        {
-            foreach (var (id, mutate) in _mutations)
-                if (repo._store.TryGetValue(id, out var cur)) { mutate(cur); _updates.Add(cur); }
-            foreach (var e in _adds) repo._store[e.Id] = e;
-            foreach (var e in _updates) repo._store[e.Id] = e;
-            var del = 0;
-            foreach (var id in _deletes) if (repo._store.TryRemove(id, out _)) del++;
-            return Task.FromResult(new BatchResult(_adds.Count, _updates.Count, del));
+            ct.ThrowIfCancellationRequested();
+            yield return record;
+            await Task.Yield();
         }
     }
 }
