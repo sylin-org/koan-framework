@@ -733,14 +733,14 @@ internal sealed class MongoStore<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(instruction);
         return instruction.Name switch
         {
-            DataInstructions.EnsureCreated => await EnsureAsync<TResult>(container, ct).ConfigureAwait(false),
+            DataInstructions.EnsureCreated => await Ensure<TResult>(container, ct).ConfigureAwait(false),
             DataInstructions.Clear => Cast<TResult>(checked((int)(await Clear(container, ct).ConfigureAwait(false) ?? 0L))),
             _ => throw new NotSupportedException(
                 $"Instruction '{instruction.Name}' is not supported by MongoDB for '{typeof(TEntity).Name}'.")
         };
     }
 
-    private async Task<TResult> EnsureAsync<TResult>(ContainerName container, CancellationToken ct)
+    private async Task<TResult> Ensure<TResult>(ContainerName container, CancellationToken ct)
     {
         var verdict = await _schema.Provision(CollectionName(container), ct).ConfigureAwait(false);
         if (verdict.State == Koan.Core.Nodes.NodeState.Unavailable)

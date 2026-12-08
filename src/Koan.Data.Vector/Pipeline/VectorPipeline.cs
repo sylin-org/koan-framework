@@ -195,7 +195,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         var (context, variant, space, predicate, _) = Enter("vector get", ct);
         if (ids.Count == 0) return Array.Empty<VectorPoint<TKey>?>();
 
-        if (await IsMissingExternalReadAsync(context, variant, space, ct).ConfigureAwait(false))
+        if (await IsMissingExternalRead(context, variant, space, ct).ConfigureAwait(false))
             return new VectorPoint<TKey>?[ids.Count];
 
         await EnsureVariantReady(context, variant, DataOperationEffect.Read, ct).ConfigureAwait(false);
@@ -341,7 +341,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         if (contributed is not null && !CanEnforceScopePredicate(contributed))
             throw CreateScopeNotPushableException(contributed);
 
-        if (await IsMissingExternalReadAsync(context, variant, space, ct).ConfigureAwait(false))
+        if (await IsMissingExternalRead(context, variant, space, ct).ConfigureAwait(false))
         {
             VectorSearchOrchestrator.ValidateRequest(space, request, _vectorProfile);
             return new VectorSearchResult<TKey>(
@@ -554,7 +554,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             $"which vector adapter '{_binding.Plan.Adapter}' cannot push natively (vector §3.3). " +
             "Select an adapter implementing IFilteredNearest<TNode> with support for the scope operators or remove the unpushable scope axis.");
 
-    private async ValueTask<bool> IsMissingExternalReadAsync(
+    private async ValueTask<bool> IsMissingExternalRead(
         IDataOperationContext context,
         StorageLocation location,
         VectorSpace space,

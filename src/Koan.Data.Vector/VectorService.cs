@@ -73,10 +73,10 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
     public VectorExecution<TEntity, TKey> Resolve<TEntity, TKey>(DataOperationEffect effect, string operation)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull =>
-        RentAsync<TEntity, TKey>(effect, operation, CancellationToken.None)
+        Rent<TEntity, TKey>(effect, operation, CancellationToken.None)
             .AsTask().GetAwaiter().GetResult();
 
-    public async ValueTask<VectorExecution<TEntity, TKey>> RentAsync<TEntity, TKey>(
+    public async ValueTask<VectorExecution<TEntity, TKey>> Rent<TEntity, TKey>(
         DataOperationEffect effect,
         string operation,
         CancellationToken ct = default)

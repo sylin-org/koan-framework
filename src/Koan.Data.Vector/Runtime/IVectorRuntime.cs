@@ -10,7 +10,7 @@ internal interface IVectorRuntime
         where TEntity : class, IEntity<TKey>
         where TKey : notnull;
 
-    ValueTask<VectorExecution<TEntity, TKey>> RentAsync<TEntity, TKey>(
+    ValueTask<VectorExecution<TEntity, TKey>> Rent<TEntity, TKey>(
         DataOperationEffect effect,
         string operation,
         CancellationToken ct = default)

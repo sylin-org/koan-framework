@@ -38,11 +38,11 @@ internal sealed class VectorVariantLifecycle(
     public bool ProvisionConsent { get; } = consent;
 
     public DataLifecycleSteps VariantLifecycle(ContainerName container) => new(
-        Validate: (node, ct) => ValidateAsync(node, container, ct),
-        Provision: (node, ct) => ProvisionAsync(node, container, ct),
-        Verify: (node, ct) => VerifyAsync(node, ct));
+        Validate: (node, ct) => Validate(node, container, ct),
+        Provision: (node, ct) => Provision(node, container, ct),
+        Verify: (node, ct) => Verify(node, ct));
 
-    private async ValueTask<DataTargetValidation> ValidateAsync(
+    private async ValueTask<DataTargetValidation> Validate(
         AdapterNode node,
         ContainerName container,
         CancellationToken ct)
@@ -82,7 +82,7 @@ internal sealed class VectorVariantLifecycle(
         return DataTargetValidation.Present;
     }
 
-    private async ValueTask<StepVerdict> ProvisionAsync(
+    private async ValueTask<StepVerdict> Provision(
         AdapterNode node,
         ContainerName container,
         CancellationToken ct)
@@ -119,7 +119,7 @@ internal sealed class VectorVariantLifecycle(
         return StepVerdict.Fine;
     }
 
-    private ValueTask<StepVerdict> VerifyAsync(AdapterNode node, CancellationToken ct)
+    private ValueTask<StepVerdict> Verify(AdapterNode node, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var state = node.Slot(static _ => new VectorVariantState());
