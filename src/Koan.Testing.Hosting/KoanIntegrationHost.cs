@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,11 +44,14 @@ public static class KoanIntegrationHost
     public sealed class Builder
     {
         // A test host is hermetic: it does not discover services on the machine it runs on unless a spec opts in
-        // (WithSettings([KoanTestDiscovery.Enabled])).
+        // (WithSettings([KoanTestDiscovery.Enabled])), and it elects a memory-resident store when the suite references
+        // one, unless the spec names a store (KoanTestStores).
         private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal)
         {
-            [KoanTestDiscovery.Key] = KoanTestDiscovery.Off
+            [KoanTestDiscovery.Key] = KoanTestDiscovery.Off,
+            [KoanTestStores.ResidencyKey] = KoanTestStores.Memory,
         };
+        private string? _contentRoot;
         private Action<IServiceCollection>? _configureServices;
         private Action<IConfigurationBuilder>? _configureAppConfiguration;
         // A test host must never run as Production: the bare generic-host default ("Production") trips the
@@ -70,6 +74,17 @@ public static class KoanIntegrationHost
         {
             if (string.IsNullOrWhiteSpace(environment)) throw new ArgumentException("Environment cannot be empty.", nameof(environment));
             _environment = environment;
+            return this;
+        }
+
+        /// <summary>
+        /// Run the host in <paramref name="contentRoot"/> instead of its own temporary directory: for a spec that needs a
+        /// real application's files. The host never deletes a directory it did not create.
+        /// </summary>
+        public Builder WithContentRoot(string contentRoot)
+        {
+            if (string.IsNullOrWhiteSpace(contentRoot)) throw new ArgumentException("Content root cannot be empty.", nameof(contentRoot));
+            _contentRoot = Path.GetFullPath(contentRoot);
             return this;
         }
 
@@ -111,19 +126,33 @@ public static class KoanIntegrationHost
         /// Build the host without starting hosted services. Use when the test needs to
         /// inspect or manipulate the service provider before lifecycle start.
         /// </summary>
+        /// <remarks>
+        /// Each host runs in a content root of its own, a new temporary directory deleted when the host is disposed, so a
+        /// file the host writes under its content root (a SQLite file, the data route state) belongs to that host alone.
+        /// </remarks>
         public IntegrationHost Build()
         {
-            var host = new HostBuilder()
-                .UseEnvironment(_environment)
-                .ConfigureAppConfiguration(cfg =>
-                {
-                    if (_settings.Count > 0) cfg.AddInMemoryCollection(_settings);
-                    _configureAppConfiguration?.Invoke(cfg);
-                })
-                .ConfigureServices(services => _configureServices?.Invoke(services))
-                .Build();
+            var owned = _contentRoot is null ? IntegrationHost.CreateContentRoot() : null;
+            try
+            {
+                var host = new HostBuilder()
+                    .UseEnvironment(_environment)
+                    .UseContentRoot(_contentRoot ?? owned!)
+                    .ConfigureAppConfiguration(cfg =>
+                    {
+                        if (_settings.Count > 0) cfg.AddInMemoryCollection(_settings);
+                        _configureAppConfiguration?.Invoke(cfg);
+                    })
+                    .ConfigureServices(services => _configureServices?.Invoke(services))
+                    .Build();
 
-            return new IntegrationHost(host);
+                return new IntegrationHost(host, owned);
+            }
+            catch
+            {
+                if (owned is not null) IntegrationHost.DeleteContentRoot(owned);
+                throw;
+            }
         }
 
         /// <summary>
@@ -167,9 +196,14 @@ public static class KoanIntegrationHost
 public sealed class IntegrationHost : IAsyncDisposable
 {
     private readonly IHost _host;
+    private readonly string? _ownedContentRoot;
     private bool _disposed;
 
-    internal IntegrationHost(IHost host) { _host = host; }
+    internal IntegrationHost(IHost host, string? ownedContentRoot = null)
+    {
+        _host = host;
+        _ownedContentRoot = ownedContentRoot;
+    }
 
     /// <summary>The DI container produced by the host.</summary>
     public IServiceProvider Services => _host.Services;
@@ -197,6 +231,31 @@ public sealed class IntegrationHost : IAsyncDisposable
     internal ValueTask DisposeAfterFailedStart() => DisposeCore(stopHost: false);
 
     public ValueTask DisposeAsync() => DisposeCore(stopHost: true);
+
+    internal static string CreateContentRoot()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "koan-test-hosts", Guid.CreateVersion7().ToString("n"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    /// <summary>
+    /// Best effort: a store may still hold a file for a moment after disposal (a pooled SQLite connection), and a test
+    /// must not fail on cleanup. What cannot be deleted stays under the temporary directory.
+    /// </summary>
+    internal static void DeleteContentRoot(string path)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+                return;
+            }
+            catch (IOException) { Thread.Sleep(50 * (attempt + 1)); }
+            catch (UnauthorizedAccessException) { Thread.Sleep(50 * (attempt + 1)); }
+        }
+    }
 
     private async ValueTask DisposeCore(bool stopHost)
     {
@@ -229,6 +288,10 @@ public sealed class IntegrationHost : IAsyncDisposable
         catch (Exception disposeFailure) when (stopFailure is not null)
         {
             throw new AggregateException("Integration host stop and disposal both failed.", stopFailure, disposeFailure);
+        }
+        finally
+        {
+            if (_ownedContentRoot is not null) DeleteContentRoot(_ownedContentRoot);
         }
 
         if (stopFailure is not null) ExceptionDispatchInfo.Capture(stopFailure).Throw();
