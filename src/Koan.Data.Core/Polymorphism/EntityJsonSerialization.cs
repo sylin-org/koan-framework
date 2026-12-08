@@ -79,7 +79,8 @@ public static class EntityJsonSerialization
 
     public static JsonSerializerOptions Apply(
         JsonSerializerOptions options,
-        IEnumerable<DataScopeField>? scopeFields = null)
+        IEnumerable<DataScopeField>? scopeFields = null,
+        IReadOnlyDictionary<string, object?>? managedValues = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -109,7 +110,7 @@ public static class EntityJsonSerialization
             KoanJsonModifiers.ApplyBase(typeInfo);
             ApplyEntityDocumentContract(typeInfo);
             if (scopeList is { Length: > 0 } || !ManagedFieldRegistry.IsEmpty)
-                ManagedFieldJsonInjector.Apply(typeInfo, scopeList);
+                ManagedFieldJsonInjector.Apply(typeInfo, scopeList, managedValues);
         });
 
         return options;

@@ -166,17 +166,9 @@ internal sealed class LegacyPath<TEntity, TKey>(IDataRepository<TEntity, TKey> s
         => Stamped(call, (batch, options, ct), static s => s.batch.Save(s.options, s.ct));
 
     /// <summary>
-    /// Runs <paramref name="run"/> inside the call's write values: guarded values (with any overrides) enter a write
-    /// scope; overrides alone enter an override scope; no values call the store directly.
+    /// Runs <paramref name="run"/> for the store call. The legacy write-values frame is gone: a primitive store gets
+    /// the operation and its stamped values explicitly, so this path has nothing to install.
     /// </summary>
     private static Task<T> Stamped<TState, T>(StoreCall call, TState state, Func<TState, Task<T>> run)
-        => call.IsNone ? run(state) : StampedCore(call, state, run);
-
-    private static async Task<T> StampedCore<TState, T>(StoreCall call, TState state, Func<TState, Task<T>> run)
-    {
-        using (call.Values is { } values
-                   ? ManagedFieldWriteScope.Enter(values, call.Overrides)
-                   : ManagedFieldWriteScope.EnterOverrides(call.Overrides!))
-            return await run(state);
-    }
+        => run(state);
 }

@@ -230,10 +230,12 @@ moves.
 - **M4 / relational fallback - done (2026-12-07).** `RelationalStructuredValueCodec.Serialize` no longer falls back
   to `ManagedFieldWriteScope.Effective`; the `managedFields` argument is the only source (no caller passes
   `includeManagedFields` without it). Proof: solution builds 0 errors, Relational **398/398**.
-- **M4 / remaining, blocked on the deferred JSON path:** `ManagedFieldJsonInjector.Apply` installs synthetic
-  properties whose getters read `ManagedFieldWriteScope.Effective` at serialization time, so the values must reach
-  them at `Apply` time before the frame can go. Then `LegacyPath` and the ~18 `IDataAdapterFactory` test fakes
-  migrate, and `LegacyStoreAmbient` is deleted.
+- **M4 / write frame and second ambient - done (2026-12-07).** `ManagedFieldJsonInjector.Apply` takes managed-field
+  values explicitly at `Apply` time (threaded through `EntityJsonSerialization.Apply`), `LegacyPath` installs no
+  frame, and **`ManagedFieldWriteScope` and `LegacyStoreAmbient` are deleted**. Proof: solution builds 0 errors;
+  `Koan.Tests.Data.Core` **1,066/1,066**; `ValueKeyDispatchSpec` **10/10**.
+- **M4 / remaining:** `LegacyPath` itself and the ~18 test fakes implementing only `IDataAdapterFactory`; migrate
+  them to `IDataStoreFactory`, then delete `LegacyPath` and the legacy adapter contract.
 
 ## Definition of done
 

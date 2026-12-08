@@ -26,7 +26,10 @@ public static class ManagedFieldJsonInjector
     /// <paramref name="typeInfo"/>, reading its value from <see cref="ManagedFieldWriteScope.Effective"/>.
     /// No-op when no managed or scope fields apply.
     /// </summary>
-    public static void Apply(JsonTypeInfo typeInfo, IReadOnlyList<DataScopeField>? scopeFields = null)
+    public static void Apply(
+        JsonTypeInfo typeInfo,
+        IReadOnlyList<DataScopeField>? scopeFields = null,
+        IReadOnlyDictionary<string, object?>? managedValues = null)
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         if (typeInfo.Kind != JsonTypeInfoKind.Object) return;
@@ -35,16 +38,20 @@ public static class ManagedFieldJsonInjector
         if (managed.Count == 0 && (scopeFields is null || scopeFields.Count == 0)) return;
 
         foreach (var d in managed)
-            AddSyntheticProperty(typeInfo, d.StorageName, d.ClrType);
+            AddSyntheticProperty(typeInfo, d.StorageName, d.ClrType, managedValues);
 
         if (scopeFields is not null)
         {
             foreach (var field in scopeFields)
-                AddSyntheticProperty(typeInfo, field.StorageName, field.ClrType);
+                AddSyntheticProperty(typeInfo, field.StorageName, field.ClrType, managedValues);
         }
     }
 
-    private static void AddSyntheticProperty(JsonTypeInfo typeInfo, string name, Type clrType)
+    private static void AddSyntheticProperty(
+        JsonTypeInfo typeInfo,
+        string name,
+        Type clrType,
+        IReadOnlyDictionary<string, object?>? values)
     {
         EntityFamilyStorage.EnsureFieldAvailable(name, "A framework-managed field");
         if (typeInfo.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)))
@@ -59,10 +66,10 @@ public static class ManagedFieldJsonInjector
             ? typeof(object)
             : clrType;
         var prop = typeInfo.CreateJsonPropertyInfo(propertyType, name);
-        prop.Get = _ => ManagedFieldWriteScope.Effective is { } s && s.TryGetValue(name, out var v) ? v : null;
+        prop.Get = _ => values is { } s && s.TryGetValue(name, out var v) ? v : null;
         prop.Set = null;
         prop.ShouldSerialize = (_, _) =>
-            ManagedFieldWriteScope.Effective is { } s && s.TryGetValue(name, out var v) && v is not null;
+            values is { } s && s.TryGetValue(name, out var v) && v is not null;
         typeInfo.Properties.Add(prop);
     }
 

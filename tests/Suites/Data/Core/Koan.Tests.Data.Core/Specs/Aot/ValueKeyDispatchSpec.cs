@@ -345,30 +345,29 @@ public sealed class ValueKeyDispatchSpec
     public void A_value_type_managed_field_serializes_without_a_runtime_Nullable_instantiation()
     {
         var flag = new DataScopeField("flag", "__aot_flag", typeof(bool));
-        var options = new JsonSerializerOptions
+        JsonSerializerOptions Options(IReadOnlyDictionary<string, object?>? managed) => new()
         {
             TypeInfoResolver = new DefaultJsonTypeInfoResolver
             {
                 Modifiers =
                 {
-                    static info =>
+                    info =>
                     {
                         if (info.Type == typeof(ManagedProbe))
-                            ManagedFieldJsonInjector.Apply(info, [new DataScopeField("flag", "__aot_flag", typeof(bool))]);
+                            ManagedFieldJsonInjector.Apply(info, [new DataScopeField("flag", "__aot_flag", typeof(bool))], managed);
                     }
                 }
             }
         };
 
-        var property = options.GetTypeInfo(typeof(ManagedProbe)).Properties.Single(p => p.Name == flag.StorageName);
+        var absent = Options(null);
+        var property = absent.GetTypeInfo(typeof(ManagedProbe)).Properties.Single(p => p.Name == flag.StorageName);
         property.PropertyType.IsGenericType.Should().BeFalse("no Nullable<T> is closed over the value type at run time");
 
-        JsonSerializer.Serialize(new ManagedProbe(), options).Should().NotContain(flag.StorageName,
+        JsonSerializer.Serialize(new ManagedProbe(), absent).Should().NotContain(flag.StorageName,
             "an absent value-type field is skipped without unboxing null");
-        using (ManagedFieldWriteScope.Enter(new Dictionary<string, object?> { [flag.StorageName] = true }))
-        {
-            JsonSerializer.Serialize(new ManagedProbe(), options).Should().Contain("\"__aot_flag\":true");
-        }
+        var values = new Dictionary<string, object?> { [flag.StorageName] = true };
+        JsonSerializer.Serialize(new ManagedProbe(), Options(values)).Should().Contain("\"__aot_flag\":true");
     }
 
     [Fact]
