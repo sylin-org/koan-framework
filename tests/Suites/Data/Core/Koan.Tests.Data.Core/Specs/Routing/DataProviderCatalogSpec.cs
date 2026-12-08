@@ -130,14 +130,17 @@ public sealed class DataProviderCatalogSpec
         string provider,
         bool floor = false,
         IReadOnlyList<string>? aliases = null,
-        IReadOnlyList<string>? references = null) : IDataAdapterFactory
+        IReadOnlyList<string>? references = null) : Koan.Data.Abstractions.Stores.IDataStoreFactory
     {
         public string Provider { get; } = provider;
         public IReadOnlyCollection<string> Aliases { get; } = aliases ?? [];
         public IReadOnlyCollection<string> ReferenceIdentities { get; } = references ?? [];
         public bool IsAutomaticFloor { get; } = floor;
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile { get; } = new();
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull => throw new NotSupportedException();
 

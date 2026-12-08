@@ -129,11 +129,12 @@ public sealed class DataProviderSetupSpec
 
     private sealed class SetupFactory(
         Func<DataProviderProbeContext, CancellationToken, Task<DataProviderProbeResult>>? probe = null)
-        : IDataAdapterFactory, IDataAdapterSetup
+        : Koan.Data.Abstractions.Stores.IDataStoreFactory, IDataAdapterSetup
     {
         public string Provider => "sample";
         public IReadOnlyCollection<string> Aliases => ["sample-alias"];
         public IReadOnlyCollection<string> ReferenceIdentities => [];
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile { get; } = new();
         public int ProbeCount { get; private set; }
         public DataProviderProbeContext? LastCandidate { get; private set; }
 
@@ -151,7 +152,9 @@ public sealed class DataProviderSetupSpec
             return probe?.Invoke(candidate, ct) ?? Task.FromResult(DataProviderProbeResult.Ready());
         }
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull => throw new NotSupportedException();
 

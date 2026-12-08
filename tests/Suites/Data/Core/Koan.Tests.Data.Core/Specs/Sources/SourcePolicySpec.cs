@@ -396,7 +396,7 @@ public sealed class SourcePolicySpec
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddKoan();
-        services.AddSingleton<IDataAdapterFactory>(factory);
+        services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory>(factory);
         await using var provider = services.BuildServiceProvider();
         var data = provider.GetRequiredService<IDataService>();
         using var route = EntityContext.With(source: "Legacy");
@@ -657,14 +657,17 @@ public sealed class SourcePolicySpec
         public DbConnection Create(string connectionString) { CreateCalls++; throw new InvalidOperationException("must not create"); }
     }
 
-    private sealed class CountingAdapterFactory : IDataAdapterFactory
+    private sealed class CountingAdapterFactory : Koan.Data.Abstractions.Stores.IDataStoreFactory
     {
         public string Provider => "effect-gate-spy";
         public int CreateCalls { get; private set; }
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile { get; } = new();
         public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new();
         public void DescribeClaims(IDataClaims claims) { }
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = "Default")
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
         {
