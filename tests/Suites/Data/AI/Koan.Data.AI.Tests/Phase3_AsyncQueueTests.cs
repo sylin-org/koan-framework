@@ -136,21 +136,14 @@ public class Phase3_AsyncQueueTests
 
         var contextCarriers = new KoanContextCarrierRegistry(Array.Empty<IKoanContextCarrier>());
 
+        // The worker processes the async Entities of the host that composed it, so it takes that host's plan.
+        var plan = new EmbeddingPlan();
+
         // Act
-        var worker = new Workers.EmbeddingWorker(logger, options, null, contextCarriers);
-#pragma warning disable CS0618 // compile-lock the exact released constructor, including an explicit null telemetry arg
-        var legacyWorker = new Workers.EmbeddingWorker(logger, options, null);
-#pragma warning restore CS0618
+        var worker = new Workers.EmbeddingWorker(logger, options, null, contextCarriers, plan);
 
         // Assert
         worker.Should().NotBeNull();
-        legacyWorker.Should().NotBeNull();
-        typeof(Workers.EmbeddingWorker).GetConstructor(
-        [
-            typeof(ILogger<Workers.EmbeddingWorker>),
-            typeof(IOptions<EmbeddingWorkerOptions>),
-            typeof(EmbeddingTelemetry)
-        ]).Should().NotBeNull("the released 0.17 constructor shape remains available");
     }
 
     [Fact]

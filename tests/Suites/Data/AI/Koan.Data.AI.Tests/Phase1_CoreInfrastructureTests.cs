@@ -541,14 +541,16 @@ public class Phase1_CoreInfrastructureTests
         text.Should().Contain("Field 2 Value", "empty properties array falls back to AllStrings policy");
         text.Should().NotContain("test-id", "Id is excluded by the AllStrings fallback");
     }
+
+    /// <summary>
+    /// Test entity with Explicit policy but no Properties or Template specified, used to test error handling.
+    /// Invalid on purpose, so it stays private: a private nested type is outside Entity discovery, and a discoverable
+    /// Entity with this declaration would refuse every host this assembly composes.
+    /// </summary>
+    [Koan.Data.AI.Attributes.Embedding(Policy = Koan.Data.AI.Attributes.EmbeddingPolicy.Explicit)]
+    private sealed class TestExplicitEntityWithoutProperties : Koan.Data.Core.Model.Entity
+    {
+        public string Field { get; set; } = "";
+    }
 }
 
-/// <summary>
-/// Test entity with Explicit policy but no Properties or Template specified
-/// Used to test error handling
-/// </summary>
-[Koan.Data.AI.Attributes.Embedding(Policy = Koan.Data.AI.Attributes.EmbeddingPolicy.Explicit)]
-public class TestExplicitEntityWithoutProperties : Koan.Data.Core.Model.Entity
-{
-    public string Field { get; set; } = "";
-}

@@ -139,23 +139,27 @@ public sealed class DerivedVectorSpaceSpec
             throw new NotSupportedException();
     }
 
-    private static async Task<IHost> Boot(Action<KoanApplicationBuilder> compose)
-    {
-        // In a shipping application the [Embedding] registry is source-generated. This assembly deliberately
-        // does not run that generator — it also hosts fixtures that are invalid on purpose — so these three
-        // entities register themselves, which is the same input the generator would supply.
-        EmbeddingRegistry.RegisterTypes([
-            typeof(DerivedDoc), typeof(DeclaredDoc), typeof(WidthlessDoc),
-            typeof(GlobalWidthDoc), typeof(LocalBeatsGlobalDoc), typeof(MeasuredDoc)]);
-
-        return await Boot(compose, new Dictionary<string, string?>());
-    }
+    // In a shipping application generated Entity discovery brings these Entities to the host. This assembly does not run
+    // Koan's generator, so each host declares the ones it composes: the same input discovery would supply.
+    private static Task<IHost> Boot(Action<KoanApplicationBuilder> compose)
+        => Boot(koan =>
+        {
+            koan.Data.Embedding<MeasuredDoc>();
+            compose(koan);
+        }, new Dictionary<string, string?>());
 
     private static async Task<IHost> Boot(Action<KoanApplicationBuilder> compose, Dictionary<string, string?> settings)
     {
-        EmbeddingRegistry.RegisterTypes([
-            typeof(DerivedDoc), typeof(DeclaredDoc), typeof(WidthlessDoc),
-            typeof(GlobalWidthDoc), typeof(LocalBeatsGlobalDoc)]);
+        void Declare(KoanApplicationBuilder koan)
+        {
+            koan.Data
+                .Embedding<DerivedDoc>()
+                .Embedding<DeclaredDoc>()
+                .Embedding<WidthlessDoc>()
+                .Embedding<GlobalWidthDoc>()
+                .Embedding<LocalBeatsGlobalDoc>();
+            compose(koan);
+        }
 
         settings["Koan:Data:Sources:Default:Adapter"] = "inmemory";
         settings["Koan:Data:VectorDefaults:DefaultProvider"] = "inmemory";
@@ -164,7 +168,7 @@ public sealed class DerivedVectorSpaceSpec
         var host = Host.CreateDefaultBuilder()
             .UseEnvironment("Test")
             .ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(settings))
-            .ConfigureServices(services => services.AddKoan(compose))
+            .ConfigureServices(services => services.AddKoan(Declare))
             .Build();
         await host.StartAsync();
         return host;

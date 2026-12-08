@@ -40,7 +40,6 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
     public void Dispose()
     {
         Ai.Sources.Reset();
-        EmbeddingRegistry.ResetForTesting();
 
         foreach (var dir in _tempDirs)
         {
@@ -310,9 +309,8 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
     {
         var onnxModelPath = FindOnnxModelPath();
 
+        // SwitchboardBareEmbedDoc reaches every host through this assembly's generated Entity discovery.
         // 1. InMemory elected -> 384 dimensions.
-        EmbeddingRegistry.ResetForTesting();
-        EmbeddingRegistry.RegisterTypes([typeof(SwitchboardBareEmbedDoc)]);
         using (var host = await StartHost(
             new Dictionary<string, string?>
             {
@@ -331,8 +329,6 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         }
 
         // 2. ONNX elected -> 384 dimensions.
-        EmbeddingRegistry.ResetForTesting();
-        EmbeddingRegistry.RegisterTypes([typeof(SwitchboardBareEmbedDoc)]);
         using (var host = await StartHost(new Dictionary<string, string?>
         {
             ["Koan:Providers:Data"] = "inmemory",
@@ -351,8 +347,6 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         }
 
         // 3. OpenAI elected (with Onnx also functional, switched via Koan:Providers:Ai.Embed = "openai") -> 1536 dimensions.
-        EmbeddingRegistry.ResetForTesting();
-        EmbeddingRegistry.RegisterTypes([typeof(SwitchboardBareEmbedDoc)]);
         using (var host = await StartHost(new Dictionary<string, string?>
         {
             ["Koan:Providers:Data"] = "inmemory",

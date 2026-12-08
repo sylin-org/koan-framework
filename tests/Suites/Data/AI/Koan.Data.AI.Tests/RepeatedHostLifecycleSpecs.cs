@@ -92,8 +92,6 @@ public sealed class RepeatedHostLifecycleSpecs
     [Fact]
     public async Task Sequential_hosts_register_one_embedding_lifecycle_handler()
     {
-        EmbeddingRegistry.RegisterTypes([typeof(RepeatedHostEmbeddingEntity)]);
-
         var first = await StartHost("memory://lifecycle-handler-host-a");
         try
         {
@@ -132,7 +130,8 @@ public sealed class RepeatedHostLifecycleSpecs
             {
                 services.AddSingleton(new RepeatedHostMarker(connectionString));
                 services.AddLogging();
-                services.AddKoan();
+                // This assembly does not run Koan's generator, so each host declares the [Embedding] Entity it composes.
+                services.AddKoan(koan => koan.Data.Embedding<RepeatedHostEmbeddingEntity>());
             })
             .Start();
 }

@@ -22,9 +22,17 @@ source: src/Koan.Data.AI/
 ## Runtime ownership
 
 - Immutable reflection and attribute metadata may remain in process-wide caches.
-- `EmbeddingRegistry` and `MediaAnalysisRegistry` contain only process-wide entity `Type` discovery
-  facts. Generated module initialization and loaded-assembly discovery populate them additively; their
-  public registration entry points are framework infrastructure, not per-host runtime extension APIs.
+- `EmbeddingPlan` and `MediaAnalysisPlan` are per-host: `DataAiModule.Register` composes them from
+  the host's generated Entity discovery (`KoanRegistry.GetDiscoveredImplementors(typeof(IEntity),
+  services)`, inactive assemblies filtered), keeping the Entities that carry `[Embedding]`/`[Embed]` or
+  `[MediaAnalysis]`/`[Understand<T>]`. An Entity joins a plan only while its host composes; joining
+  closes its lifecycle hooks and, for embedding, its derived vector space in that host alone. The
+  worker, health check, job-type contributor, width probe and report read the host's plan; there is
+  no process-wide registry and nothing to reset.
+- An Entity that discovery cannot see (an assembly compiled without Koan's generator, a generic Entity
+  closed at run time) is declared inside `AddKoan(koan => ...)` with `koan.Data.Embedding<TEntity>()`
+  or `koan.Data.MediaAnalysis<TEntity>()`. The attribute still carries the configuration; the verb is
+  idempotent and refused once composition has completed.
 - Loggers, adapters, configuration, lifecycle registrations, and backend-dependent confirmations are
   host-owned and must not be captured in static initializers.
 - Sequential hosts may reuse the same closed-generic Entity and metadata paths without retaining the

@@ -42,10 +42,6 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        // The [Embedding] registry is populated by a source generator that does not run on this test assembly
-        // through a ProjectReference, so register the type explicitly before AddKoan() wires its hooks.
-        Koan.Data.AI.EmbeddingRegistry.RegisterTypes([typeof(ReentrancyDoc), typeof(AsyncEmbeddingDoc)]);
-
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithWorkers()
@@ -64,6 +60,9 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
                 s.AddAiProvider(_ => _embedder);
                 s.AddKoan(koan =>
                 {
+                    // This assembly does not run Koan's generator, so the host declares the [Embedding] Entities it
+                    // composes; AddKoan() then wires their hooks in this host.
+                    koan.Data.Embedding<ReentrancyDoc>().Embedding<AsyncEmbeddingDoc>();
                     var source = koan.Data.Source("Default");
                     source.Vector<ReentrancyDoc>(space => Space(space, "reentrancy"));
                     source.Vector<AsyncEmbeddingDoc>(space => Space(space, "async-embedding"));
@@ -89,7 +88,7 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
     public async Task Saving_a_sync_embedding_entity_stores_the_vector_without_recursing()
     {
         // Sanity: the hook must actually be wired for this type, else the test trivially passes.
-        Koan.Data.AI.EmbeddingRegistry.GetRegisteredTypes().Should().Contain(typeof(ReentrancyDoc),
+        _host!.Services.GetRequiredService<EmbeddingPlan>().Types.Should().Contain(typeof(ReentrancyDoc),
             "the [Embedding] hook must be registered for this entity, or the test exercises nothing");
 
         // Pre-fix this Save recursed to a StackOverflow; reaching the assertions at all is the core guard.

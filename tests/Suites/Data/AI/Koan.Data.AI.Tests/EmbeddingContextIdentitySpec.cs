@@ -26,14 +26,13 @@ public sealed class EmbeddingContextIdentitySpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        EmbeddingRegistry.RegisterTypes([typeof(ContextQueuedDocument)]);
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .ConfigureServices(services =>
             {
                 services.AddLogging();
-                services.AddKoan();
+                services.AddKoan(koan => koan.Data.Embedding<ContextQueuedDocument>());
                 services.Configure<EmbeddingWorkerOptions>(options => options.Enabled = false);
                 services.TryAddEnumerable(
                     ServiceDescriptor.Singleton<IKoanContextCarrier, QueueTenantContextCarrier>());

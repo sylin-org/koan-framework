@@ -28,8 +28,6 @@ public sealed class EntityAiGatewaySpec
 
     private static async Task<IHost> StartHost()
     {
-        EmbeddingRegistry.RegisterTypes([typeof(Note)]);
-
         var settings = new Dictionary<string, string?>
         {
             ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
@@ -40,7 +38,7 @@ public sealed class EntityAiGatewaySpec
         var host = Host.CreateDefaultBuilder()
             .UseEnvironment("Test")
             .ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(settings))
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(koan => koan.Data.Embedding<Note>()))
             .Build();
         await host.StartAsync();
         return host;

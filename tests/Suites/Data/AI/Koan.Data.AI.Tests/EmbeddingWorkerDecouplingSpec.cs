@@ -26,7 +26,6 @@ public sealed class EmbeddingWorkerDecouplingSpec
     [Fact]
     public async Task Disabling_embedding_worker_still_submits_embed_jobs_via_job_coordinator()
     {
-        EmbeddingRegistry.RegisterTypes([typeof(DecoupledEmbedArticle)]);
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
@@ -34,7 +33,7 @@ public sealed class EmbeddingWorkerDecouplingSpec
                 ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",
                 ["Koan:BackgroundServices:Enabled"] = "false"
             })
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(koan => koan.Data.Embedding<DecoupledEmbedArticle>()))
             .Start(TestContext.Current.CancellationToken);
 
         using var _ = host.Enter();
@@ -62,7 +61,6 @@ public sealed class EmbeddingWorkerDecouplingSpec
     [Fact]
     public async Task Updating_entity_with_embedding_worker_disabled_resubmits_via_job_coordinator()
     {
-        EmbeddingRegistry.RegisterTypes([typeof(DecoupledEmbedArticle)]);
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
@@ -70,7 +68,7 @@ public sealed class EmbeddingWorkerDecouplingSpec
                 ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",
                 ["Koan:BackgroundServices:Enabled"] = "false"
             })
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(koan => koan.Data.Embedding<DecoupledEmbedArticle>()))
             .Start(TestContext.Current.CancellationToken);
 
         using var _ = host.Enter();
@@ -103,7 +101,6 @@ public sealed class EmbeddingWorkerDecouplingSpec
     [Fact]
     public async Task UpsertMany_post_upsert_hook_failure_still_enqueues_embed_jobs_for_remaining_entities()
     {
-        EmbeddingRegistry.RegisterTypes([typeof(DecoupledEmbedArticle)]);
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
@@ -111,11 +108,16 @@ public sealed class EmbeddingWorkerDecouplingSpec
                 ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",
                 ["Koan:BackgroundServices:Enabled"] = "false"
             })
-            .ConfigureServices(services => services.AddKoan(() => DecoupledEmbedArticle.Lifecycle.AfterUpsert(ctx =>
+            .ConfigureServices(services => services.AddKoan(koan =>
             {
-                if (ctx.Current.Title == "Boom")
-                    throw new InvalidOperationException("Simulated post-upsert hook failure.");
-            })))
+                koan.Data.Embedding<DecoupledEmbedArticle>();
+                DecoupledEmbedArticle.Lifecycle.AfterUpsert(ctx =>
+                {
+                    if (ctx.Current.Title == "Boom")
+                        throw new InvalidOperationException("Simulated post-upsert hook failure.");
+                });
+            }))
+
             .Start(TestContext.Current.CancellationToken);
 
         using var _ = host.Enter();

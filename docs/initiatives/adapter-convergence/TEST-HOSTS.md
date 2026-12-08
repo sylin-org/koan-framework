@@ -58,7 +58,7 @@ For comparison, lean test lanes recorded about 0.3 s per boot (`ARCH-0109:64-66`
   - `KoanStartupTimeline` (`:71-94`) and `ProvenanceRegistry` (`:10-15`) fall back to process-wide singletons.
   - `AppBootstrapper` keeps `_registrySummary` and a static test seam (`AppBootstrapper.cs:29,474`).
   - `EntityMetadataProvider.cs:8-10` holds the access evaluators in static properties that `WebModule.cs:128-129` sets.
-  - `EmbeddingRegistry` and `MediaAnalysisRegistry` have `ResetForTesting`.
+  - `EmbeddingRegistry` and `MediaAnalysisRegistry` have `ResetForTesting`. (T5: both deleted. Each host composes an `EmbeddingPlan` and a `MediaAnalysisPlan` from its own Entity discovery; an assembly without the generator declares with `koan.Data.Embedding<T>()` / `koan.Data.MediaAnalysis<T>()`.)
   - Some tests change process environment variables, and `Configuration.cs:96-110` reads the environment before host configuration.
 
 ## 3. The fix, by owner and by shape
@@ -91,7 +91,7 @@ Step 7, one host per shape (tests). Use a class or assembly fixture per host sha
 Which projects can turn parallelism on:
 - After steps 2 and 3: none yet. Boots are only cheaper.
 - After step 4: `Koan.Tests.Data.Core` and the roughly 23 suites whose `AssemblyInfo` gives only `AppHost` as the reason, such as Tenancy.
-- After step 5: AI unit (MediaAnalysisRegistry), Integration Bootstrap (the static seam), and the S3 and DynamoDb hermetic suites. The AI connector, Auth, CouchDb and Identity suites follow once they pass environment values through configuration.
+- After step 5: AI unit (MediaAnalysisRegistry is gone; `Ai.Sources.Reset`, `Client.With` and `AiCategoryScope` remain), Integration Bootstrap (the static seam), and the S3 and DynamoDb hermetic suites. The AI connector, Auth, CouchDb and Identity suites follow once they pass environment values through configuration.
 - Stay serial for now: suites with fixed ports, which move to port 0 first, and suites limited by container CPU.
 - Also remove step 3 of "Adding a suite" in `tests/README.md` and `docs/engineering/test-authoring.md:56`.
 

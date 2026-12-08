@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Data.AI.Attributes;
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,7 +30,8 @@ public sealed class EmbeddingHookRegistrationSpec : IAsyncLifetime
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
-            .ConfigureServices(s => { s.AddLogging(); s.AddKoan(); })
+            // This assembly does not run Koan's generator, so the host declares the [Embedding] Entity it composes.
+            .ConfigureServices(s => { s.AddLogging(); s.AddKoan(koan => koan.Data.Embedding<EmbeddingHookEntity>()); })
             .Start();
     }
 
@@ -41,9 +43,13 @@ public sealed class EmbeddingHookRegistrationSpec : IAsyncLifetime
     [Fact]
     public void Host_boots_with_an_Entity_T_shaped_embedding_entity()
     {
-        // Reaching here means AddKoan() registered the embedding hook for EmbeddingHookEntity (below)
-        // without throwing — the FlattenHierarchy fix in Koan.Data.AI's registrar.
-        _host.Should().NotBeNull();
+        // The host booted and AddKoan() closed the embedding hook for EmbeddingHookEntity (below) without throwing,
+        // the FlattenHierarchy fix in Koan.Data.AI's registrar. The handler proves the hook path actually ran.
+        _host!.Services.GetRequiredService<EmbeddingPlan>().Types.Should().Contain(typeof(EmbeddingHookEntity));
+        _host.Services.GetRequiredService<IDataDiagnostics>()
+            .GetLifecyclePlansSnapshot()
+            .Single(info => info.EntityType.EndsWith(nameof(EmbeddingHookEntity), StringComparison.Ordinal))
+            .HandlerCounts["after-upsert"].Should().Be(1);
     }
 }
 

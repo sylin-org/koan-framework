@@ -31,10 +31,6 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        EmbeddingRegistry.RegisterTypes([typeof(ModelForwardedDoc)]);
-        MediaAnalysisRegistry.Register(typeof(SyncMediaDoc), async: false);
-        MediaAnalysisRegistry.Register(typeof(AsyncMediaDoc), async: true);
-
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithWorkers()
@@ -46,6 +42,11 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
                 s.AddAiProvider(_ => _adapter);
                 s.AddKoan(koan =>
                 {
+                    // This assembly does not run Koan's generator, so the host declares what it composes.
+                    koan.Data
+                        .Embedding<ModelForwardedDoc>()
+                        .MediaAnalysis<SyncMediaDoc>()
+                        .MediaAnalysis<AsyncMediaDoc>();
                     koan.Data.Source("Default").Vector<ModelForwardedDoc>(space => space
                         .Name("model-forwarded")
                         .Dimensions(3)

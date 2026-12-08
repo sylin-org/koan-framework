@@ -32,8 +32,6 @@ public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
         _storageRoot = Path.Combine(Path.GetTempPath(), "koan-data-ai-understand-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_storageRoot);
 
-        EmbeddingRegistry.RegisterTypes([typeof(TestPhoto)]);
-
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
@@ -47,6 +45,7 @@ public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
             {
                 services.AddKoan(koan =>
                 {
+                    koan.Data.Embedding<TestPhoto>().MediaAnalysis<TestPhoto>();
                     koan.Data.Source("Default").Vector<TestPhoto>(space => space
                         .Name("test-photos")
                         .Dimensions(384)
@@ -237,8 +236,10 @@ public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
         public PhotoCritique? Critique { get; set; }
     }
 
+    // Invalid on purpose, so it stays private: a private nested type is outside Entity discovery, and a discoverable
+    // Entity with this declaration would refuse every host this assembly composes.
     [Embed("{Title} {Customer.Email}")]
-    public sealed class ClassifiedDottedTemplateEntity : Entity
+    private sealed class ClassifiedDottedTemplateEntity : Entity
     {
         public string Title { get; set; } = "";
         public SensitiveCustomer Customer { get; set; } = new();

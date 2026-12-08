@@ -42,24 +42,21 @@ public sealed class AsyncEmbeddingOnNamedSourceSpec
     {
         var ct = TestContext.Current.CancellationToken;
 
-        // The [Embedding] registry is populated by a source generator that does not run on this test assembly through a
-        // ProjectReference, so register the type explicitly before AddKoan() wires its hooks.
-        EmbeddingRegistry.RegisterTypes([typeof(SecondarySourceEmbeddingDoc)]);
-
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting(EnvironmentKey, TestEnvironment)
             .WithSetting(DefaultAdapterKey, InMemoryAdapter)
             .WithSetting(SecondaryAdapterKey, InMemoryAdapter)
             .ConfigureServices(services =>
             {
-                services.AddKoan();
+                // This assembly does not run Koan's generator, so the host declares the [Embedding] Entity it composes.
+                services.AddKoan(koan => koan.Data.Embedding<SecondarySourceEmbeddingDoc>());
                 // No Jobs worker: the submitted job must stay queued so the assertion reads what the save submitted.
                 services.Configure<JobsOptions>(options => options.EnableWorker = false);
             })
             .Start(ct);
         using var appScope = host.Enter();
 
-        EmbeddingRegistry.AsyncEntityTypes.Should().Contain(typeof(SecondarySourceEmbeddingDoc),
+        host.Services.GetRequiredService<EmbeddingPlan>().AsyncTypes.Should().Contain(typeof(SecondarySourceEmbeddingDoc),
             "the async embedding hook must be wired for this entity, or the save exercises nothing");
 
         using (EntityContext.Source(SecondarySource))

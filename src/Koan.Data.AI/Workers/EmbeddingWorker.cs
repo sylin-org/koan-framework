@@ -19,17 +19,9 @@ public class EmbeddingWorker(
     ILogger<EmbeddingWorker> logger,
     IOptions<EmbeddingWorkerOptions> options,
     EmbeddingTelemetry? telemetry,
-    KoanContextCarrierRegistry contextCarriers) : BackgroundService
+    KoanContextCarrierRegistry contextCarriers,
+    EmbeddingPlan plan) : BackgroundService
 {
-    /// <summary>Compatibility constructor for the public 0.17.0 infrastructure shape.</summary>
-    [Obsolete("Direct EmbeddingWorker construction is compatibility-only; let AddKoan compose Core context.")]
-    public EmbeddingWorker(
-        ILogger<EmbeddingWorker> logger,
-        IOptions<EmbeddingWorkerOptions> options,
-        EmbeddingTelemetry? telemetry = null)
-        : this(logger, options, telemetry, new KoanContextCarrierRegistry([]))
-    {
-    }
 
     // Rate limiting: track embeddings generated per minute
     private readonly ConcurrentQueue<DateTimeOffset> _recentEmbeddings = new();
@@ -89,13 +81,9 @@ public class EmbeddingWorker(
     {
         var processedCount = 0;
 
-        // Process jobs for each registered entity type
-        foreach (var entityType in EmbeddingRegistry.GetRegisteredTypes())
+        // Process jobs for each async ([Embedding(Async = true)]) entity type this host composed
+        foreach (var entityType in plan.AsyncTypes)
         {
-            // Only process entity types with Async=true
-            if (!EmbeddingRegistry.AsyncEntityTypes.Contains(entityType))
-                continue;
-
             try
             {
                 var count = await ProcessEntityTypeJobs(entityType, ct);
@@ -483,11 +471,8 @@ public class EmbeddingWorker(
         {
             var cutoff = DateTimeOffset.UtcNow - options.Value.CompletedJobRetention;
 
-            foreach (var entityType in EmbeddingRegistry.GetRegisteredTypes())
+            foreach (var entityType in plan.AsyncTypes)
             {
-                if (!EmbeddingRegistry.AsyncEntityTypes.Contains(entityType))
-                    continue;
-
                 await CleanupEntityTypeJobs(entityType, cutoff, ct);
             }
         }

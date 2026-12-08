@@ -5,7 +5,7 @@ namespace Koan.Data.AI.Health;
 
 /// <summary>
 /// Health check for media analysis operations and queue processing.
-/// Monitors registered entity types and detects stuck processing jobs.
+/// Monitors the media-analysis entity types this host composed and detects stuck processing jobs.
 ///
 /// Health status determination:
 /// - Healthy: No registered types, or all processing normally
@@ -13,7 +13,8 @@ namespace Koan.Data.AI.Health;
 /// - Unhealthy: Unexpected errors during health evaluation
 /// </summary>
 internal sealed class MediaAnalysisHealthCheck(
-    ILogger<MediaAnalysisHealthCheck> logger) : IHealthCheck
+    ILogger<MediaAnalysisHealthCheck> logger,
+    MediaAnalysisPlan plan) : IHealthCheck
 {
     private static readonly TimeSpan StuckProcessingThreshold = TimeSpan.FromMinutes(10);
 
@@ -23,7 +24,7 @@ internal sealed class MediaAnalysisHealthCheck(
     {
         try
         {
-            var registeredTypes = MediaAnalysisRegistry.GetRegisteredTypes();
+            var registeredTypes = plan.Types;
             if (registeredTypes.Count == 0)
             {
                 return Task.FromResult(HealthCheckResult.Healthy(
@@ -33,7 +34,7 @@ internal sealed class MediaAnalysisHealthCheck(
             var data = new Dictionary<string, object>
             {
                 ["registered_entity_types"] = registeredTypes.Count,
-                ["async_entity_types"] = MediaAnalysisRegistry.AsyncEntityTypes.Count(),
+                ["async_entity_types"] = plan.AsyncTypes.Count,
             };
 
             // Basic health: report registered types

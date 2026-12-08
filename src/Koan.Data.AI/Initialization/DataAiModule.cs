@@ -8,6 +8,7 @@ using Koan.Core;
 using Koan.Core.Context;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Core.Hosting.Registry;
 using Koan.Core.Observability;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Vector;
@@ -32,8 +33,8 @@ using Koan.Jobs;
 namespace Koan.Data.AI.Initialization;
 
 /// <summary>
-/// Auto-registers [Embedding] and [MediaAnalysis] entities discovered via source-generated registries
-/// and assembly scanning, wiring up entity lifecycle hooks.
+/// Composes each host's <see cref="EmbeddingPlan"/> and <see cref="MediaAnalysisPlan"/> from the host's own generated
+/// Entity discovery, wiring up entity lifecycle hooks in that host.
 /// Automatically configures embedding generation and media analysis on Save().
 /// </summary>
 // The width probe asks a live adapter, and AiModule.Start is what activates the provider plan. Without this
@@ -46,25 +47,32 @@ public sealed class DataAiModule : KoanModule
     private const string MediaAnalysisResultsContextKey = "koan:data:ai:media-analysis-results";
     private const string MediaAnalysisPriorStateContextKey = "koan:data:ai:media-analysis-prior-state";
 
+    // The plans this host composes. Report has no provider, so the module keeps the same instances the host resolves;
+    // a declaration the composition makes after Register lands in the same object.
+    private EmbeddingPlan? _embedding;
+    private MediaAnalysisPlan? _media;
+
     public override void Register(IServiceCollection services)
     {
-        // Use source-generated registry populated at module initialization
-        var embeddingTypes = EmbeddingRegistry.GetRegisteredTypes();
+        // Both plans are attached even when empty, so the worker, health check and job contributor always resolve them.
+        _embedding = EmbeddingPlan.Of(services);
+        _media = MediaAnalysisPlan.Of(services);
 
-        // Register event hooks only for entity types with lifecycle enabled (attribute present)
-        foreach (var entityType in embeddingTypes)
+        // The host's own Entities, as its generated discovery reports them (inactive assemblies filtered): an Entity
+        // carrying [Embedding] / [Embed] or [MediaAnalysis] / [Understand<T>] joins this host's plans, and only this host's.
+        foreach (var entityType in KoanRegistry.GetDiscoveredImplementors(typeof(Koan.Data.Abstractions.IEntity), services)
+                     .Where(static type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters)
+                     .OrderBy(static type => type.FullName, StringComparer.Ordinal))
         {
-            var metadata = EmbeddingMetadata.Resolve(entityType);
-            if (metadata.LifecycleEnabled)
+            if (entityType.IsDefined(typeof(EmbeddingAttribute), inherit: true))
             {
-                RegisterEmbeddingHooks(entityType);
+                EmbeddingPlan.Include(entityType);
             }
 
-            // Reference = Intent: an Entity that declared its embedding model and width has said everything a
-            // vector space needs, so contribute one rather than making the application restate it in a
-            // composition callback. Vector cannot read [Embedding] (it does not reference this pillar), so the
-            // contribution flows this way. An explicit declaration always outranks it.
-            DeclareDerivedVectorSpace(services, entityType, metadata);
+            if (MediaAnalysisMetadata.Resolve(entityType) is not null)
+            {
+                MediaAnalysisPlan.Include(entityType);
+            }
         }
 
         services.TryAddSingleton<MeasuredEmbeddingWidths>();
@@ -88,63 +96,6 @@ public sealed class DataAiModule : KoanModule
         services.AddHealthChecks()
             .AddCheck<Health.EmbeddingHealthCheck>("embeddings", tags: new[] { "ai", "embeddings", "ready" });
 
-        // Registry already populated by generators; nothing else to track here
-
-        // ============================================================
-        // [MediaAnalysis] support
-        // ============================================================
-
-        // Scan loaded assemblies for [MediaAnalysis] and [Understand<T>] entities
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            Type[] types;
-            try
-            {
-                types = assembly.GetTypes();
-            }
-            catch (ReflectionTypeLoadException ex)
-            {
-                types = ex.Types.Where(static t => t is not null).Cast<Type>().ToArray();
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var type in types)
-            {
-                if (type is null || !type.IsClass || type.IsAbstract)
-                {
-                    continue;
-                }
-
-                var attr = type.GetCustomAttribute<MediaAnalysisAttribute>();
-                if (attr != null)
-                {
-                    MediaAnalysisRegistry.Register(type, attr.Async);
-                }
-                else
-                {
-                    var understandInfo = InspectUnderstandAttributes(type);
-                    if (understandInfo.HasUnderstand)
-                    {
-                        MediaAnalysisRegistry.Register(type, understandInfo.IsAsync);
-                    }
-                }
-            }
-        }
-
-        // Discover and register [MediaAnalysis] entities
-        var mediaTypes = MediaAnalysisRegistry.GetRegisteredTypes();
-        foreach (var entityType in mediaTypes)
-        {
-            var metadata = MediaAnalysisMetadata.Resolve(entityType);
-            if (metadata != null)
-            {
-                RegisterMediaAnalysisHooks(entityType);
-            }
-        }
-
         // Ensure Koan.Jobs is wired and contribute async [Embedding] / [MediaAnalysis] work types.
         services.AddKoanJobs();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobTypeContributor, DataAiJobTypeContributor>());
@@ -163,7 +114,7 @@ public sealed class DataAiModule : KoanModule
     {
         module.Describe(Version);
 
-        var registeredTypes = EmbeddingRegistry.GetRegisteredTypes();
+        var registeredTypes = _embedding?.Types ?? [];
         var syncCount = registeredTypes.Count(t => !EmbeddingMetadata.Resolve(t).Async);
         var asyncCount = registeredTypes.Count(t => EmbeddingMetadata.Resolve(t).Async);
 
@@ -181,7 +132,7 @@ public sealed class DataAiModule : KoanModule
         }
 
         // Media analysis entities
-        var mediaTypes = MediaAnalysisRegistry.GetRegisteredTypes();
+        var mediaTypes = _media?.Types ?? [];
         if (mediaTypes.Any())
         {
             module.AddNote($"Registered {mediaTypes.Count} media-analysis entities");
@@ -206,7 +157,7 @@ public sealed class DataAiModule : KoanModule
     /// Nothing is invented: when no layer supplies a width, no space is derived and the Vector pillar keeps its
     /// corrective, because a wrong width fails on the first embed rather than at composition.
     /// </summary>
-    private static void DeclareDerivedVectorSpace(IServiceCollection services, Type entityType, EmbeddingMetadata metadata)
+    internal static void DeclareDerivedVectorSpace(IServiceCollection services, Type entityType, EmbeddingMetadata metadata)
     {
         services.ContributeVectorSpace(entityType, provider =>
         {
@@ -291,11 +242,11 @@ public sealed class DataAiModule : KoanModule
     public override async Task Start(IServiceProvider services, CancellationToken ct)
     {
         var widths = services.GetService<MeasuredEmbeddingWidths>();
-        if (widths is null) return;
+        if (widths is null || services.GetService<EmbeddingPlan>() is not { } plan) return;
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Data.AI");
         var configured = services.GetService<IOptions<AiOptions>>()?.Value?.Embed;
 
-        foreach (var model in EmbeddingRegistry.GetRegisteredTypes()
+        foreach (var model in plan.Types
                      .Select(EmbeddingMetadata.Resolve)
                      .Where(metadata => metadata.Dimensions <= 0 && (configured?.Dimensions ?? 0) <= 0)
                      .Select(metadata => metadata.Model)
@@ -330,7 +281,7 @@ public sealed class DataAiModule : KoanModule
     /// </summary>
     [RequiresUnreferencedCode("Embedding hooks use reflection against entity lifecyle APIs.")]
     [RequiresDynamicCode("Embedding hooks create closed generic delegates at runtime.")]
-    private static void RegisterEmbeddingHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
+    internal static void RegisterEmbeddingHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
     {
         if (!Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape))
         {
@@ -357,7 +308,7 @@ public sealed class DataAiModule : KoanModule
     /// </summary>
     [RequiresUnreferencedCode("Media analysis hooks use reflection against entity lifecycle APIs.")]
     [RequiresDynamicCode("Media analysis hooks create closed generic delegates at runtime.")]
-    private static void RegisterMediaAnalysisHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
+    internal static void RegisterMediaAnalysisHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
     {
         if (!Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape))
         {
@@ -659,42 +610,19 @@ public sealed class DataAiModule : KoanModule
         }
     }
 
-    private static (bool HasUnderstand, bool IsAsync) InspectUnderstandAttributes(Type type)
-    {
-        var hasUnderstand = false;
-        var isAsync = false;
-
-        foreach (var rawAttr in type.GetCustomAttributes(inherit: true))
-        {
-            var attrType = rawAttr.GetType();
-            if (!attrType.IsGenericType || attrType.GetGenericTypeDefinition() != typeof(UnderstandAttribute<>))
-            {
-                continue;
-            }
-
-            hasUnderstand = true;
-            if (attrType.GetProperty(nameof(UnderstandAttribute<object>.Async))?.GetValue(rawAttr) is true)
-            {
-                isAsync = true;
-            }
-        }
-
-        return (hasUnderstand, isAsync);
-    }
-
     private sealed class DataAiJobTypeContributor : IJobTypeContributor
     {
         public IEnumerable<Type> GetWorkTypes(IServiceProvider services)
         {
             yield return typeof(Koan.AI.PlaybookJob);
 
-            foreach (var entityType in EmbeddingRegistry.AsyncEntityTypes)
+            foreach (var entityType in services.GetService<EmbeddingPlan>()?.AsyncTypes ?? [])
             {
                 if (Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
                     yield return typeof(EmbedJob<>).MakeGenericType(entityType);
             }
 
-            foreach (var entityType in MediaAnalysisRegistry.AsyncEntityTypes)
+            foreach (var entityType in services.GetService<MediaAnalysisPlan>()?.AsyncTypes ?? [])
             {
                 if (Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
                     yield return typeof(MediaAnalysisJob<>).MakeGenericType(entityType);

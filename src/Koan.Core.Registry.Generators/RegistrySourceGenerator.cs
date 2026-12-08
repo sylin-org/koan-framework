@@ -66,7 +66,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             .Select(static (compilation, _) => new CompilationMetadata(
                 compilation.AssemblyName,
                 compilation.GetTypeByMetadataName("Koan.Core.Hosting.Registry.KoanRegistry") is not null,
-                compilation.GetTypeByMetadataName("Koan.Data.AI.EmbeddingRegistry") is not null,
                 compilation.GetTypeByMetadataName("Koan.Data.Core.Model.EntityDescriptor") is not null,
                 compilation.GetTypeByMetadataName("Koan.Data.Core.Model.StoredEnumCode") is not null,
                 ResolveAiWorkRegistryBinding(compilation)));
@@ -94,7 +93,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             var model = RegistryModel.Create(
                 identity,
                 emitSemanticModules: !settings.IsTestProject,
-                compilation.HasEmbeddingRegistry,
                 compilation.HasEntityDescriptor,
                 compilation.HasStoredEnumCode,
                 compilation.AiWorkRegistry,
@@ -208,7 +206,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var toolsAttribute = compilation.GetTypeByMetadataName("Koan.AI.ToolsAttribute");
         var aiEvaluatorAttribute = compilation.GetTypeByMetadataName("Koan.AI.AiEvaluatorAttribute");
         var discoverableAttribute = compilation.GetTypeByMetadataName("Koan.Core.KoanDiscoverableAttribute");
-        var embeddingAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingAttribute");
         var providesAttribute = compilation.GetTypeByMetadataName("Koan.Core.ProvidesCapabilityAttribute");
         var requiresAttribute = compilation.GetTypeByMetadataName("Koan.Core.RequiresCapabilityAttribute");
         var activatesWhenAttribute = compilation.GetTypeByMetadataName("Koan.Core.ActivatesWhenAttribute");
@@ -254,7 +251,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     EquatableArray<string>.Empty,
                     EquatableArray<string>.Empty,
                     IsServiceDiscoveryAdapter: false,
-                    IsEmbeddingEntity: false,
                     IsConfiguredEntity: false,
                     IsConfiguredAi: false,
                     Playbook: null,
@@ -278,8 +274,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
         var isServiceDiscoveryAdapter = serviceDiscoveryInterface is not null
             && Implements(symbol, serviceDiscoveryInterface);
-        var isEmbeddingEntity = embeddingAttribute is not null
-            && FindAttribute(symbol, embeddingAttribute) is not null;
         var isConfiguredEntity = configuredEntityInterface is not null
             && Implements(symbol, configuredEntityInterface);
         var isConfiguredAi = configuredAiInterface is not null
@@ -321,7 +315,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         if (!isConcreteModule
             && !isInvalidContributionOwner
             && !isServiceDiscoveryAdapter
-            && !isEmbeddingEntity
             && !isConfiguredEntity
             && !isConfiguredAi
             && !playbookInfo.HasValue
@@ -343,7 +336,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             requires,
             activatesWhen,
             isServiceDiscoveryAdapter,
-            isEmbeddingEntity,
             isConfiguredEntity,
             isConfiguredAi,
             playbookInfo,
@@ -1765,7 +1757,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     private readonly record struct CompilationMetadata(
         string? AssemblyName,
         bool HasRegistryInfrastructure,
-        bool HasEmbeddingRegistry,
         bool HasEntityDescriptor,
         bool HasStoredEnumCode,
         AiWorkRegistryBinding? AiWorkRegistry);
@@ -1841,7 +1832,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         EquatableArray<string> Requires,
         EquatableArray<string> ActivatesWhen,
         bool IsServiceDiscoveryAdapter,
-        bool IsEmbeddingEntity,
         bool IsConfiguredEntity,
         bool IsConfiguredAi,
         PlaybookInfo? Playbook,
@@ -1918,7 +1908,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     private readonly record struct RegistryModel(
         ImmutableArray<SemanticModuleInfo> SemanticModules,
         ImmutableArray<string> ServiceDiscoveryAdapters,
-        ImmutableArray<string> EmbeddingEntities,
         ImmutableArray<string> ConfiguredEntities,
         ImmutableArray<string> ConfiguredAiTypes,
         ImmutableArray<PlaybookInfo> AiPlaybooks,
@@ -1927,7 +1916,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         ImmutableArray<DeclaredEntityInfo> DeclaredEntities,
         ImmutableArray<DiscoverableInfo> DiscoveredImplementors,
         ImmutableArray<InvalidContributionOwnerInfo> InvalidContributionOwners,
-        bool HasEmbeddingRegistry,
         bool HasEntityDescriptor,
         bool HasStoredEnumCode,
         AiWorkRegistryBinding? AiWorkRegistryBinding)
@@ -1935,7 +1923,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         public bool HasEntries =>
             SemanticModules.Length > 0 ||
             ServiceDiscoveryAdapters.Length > 0 ||
-            EmbeddingEntities.Length > 0 ||
             ConfiguredEntities.Length > 0 ||
             ConfiguredAiTypes.Length > 0 ||
             AiPlaybooks.Length > 0 ||
@@ -1946,7 +1933,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         internal static RegistryModel Create(
             string moduleIdentity,
             bool emitSemanticModules,
-            bool hasEmbeddingRegistry,
             bool hasEntityDescriptor,
             bool hasStoredEnumCode,
             AiWorkRegistryBinding? aiWorkRegistryBinding,
@@ -1954,7 +1940,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         {
             var semanticModules = ImmutableArray.CreateBuilder<SemanticModuleInfo>();
             var serviceDiscoveryAdapters = ImmutableArray.CreateBuilder<string>();
-            var embeddingEntities = ImmutableArray.CreateBuilder<string>();
             var configuredEntities = ImmutableArray.CreateBuilder<string>();
             var configuredAiTypes = ImmutableArray.CreateBuilder<string>();
             var playbooksByType = new Dictionary<string, (PlaybookInfo Base, ImmutableArray<string>.Builder Works, ImmutableArray<string>.Builder Understands)>(StringComparer.Ordinal);
@@ -2009,11 +1994,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     serviceDiscoveryAdapters.Add(candidate.DisplayName);
                 }
 
-                if (candidate.IsEmbeddingEntity)
-                {
-                    embeddingEntities.Add(candidate.DisplayName);
-                }
-
                 if (candidate.IsConfiguredEntity)
                 {
                     configuredEntities.Add(candidate.DisplayName);
@@ -2060,9 +2040,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 serviceDiscoveryAdapters
                     .OrderBy(static s => s, StringComparer.Ordinal)
                     .ToImmutableArray(),
-                embeddingEntities
-                    .OrderBy(static s => s, StringComparer.Ordinal)
-                    .ToImmutableArray(),
                 configuredEntities
                     .OrderBy(static s => s, StringComparer.Ordinal)
                     .ToImmutableArray(),
@@ -2085,7 +2062,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     .ThenBy(static d => d.Implementer, StringComparer.Ordinal)
                     .ToImmutableArray(),
                 invalidContributionOwners.ToImmutable(),
-                hasEmbeddingRegistry,
                 hasEntityDescriptor,
                 hasStoredEnumCode,
                 aiWorkRegistryBinding);
@@ -2170,17 +2146,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     }
                     sb.AppendLine("        });");
                 }
-            }
-
-            if (model.EmbeddingEntities.Length > 0 && model.HasEmbeddingRegistry)
-            {
-                sb.AppendLine("        global::Koan.Data.AI.EmbeddingRegistry.RegisterTypes(new global::System.Type[]");
-                sb.AppendLine("        {");
-                foreach (var typeName in model.EmbeddingEntities)
-                {
-                    sb.Append("            typeof(").Append(typeName).AppendLine("),");
-                }
-                sb.AppendLine("        });");
             }
 
             if (model.ConfiguredEntities.Length > 0)
