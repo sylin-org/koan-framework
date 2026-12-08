@@ -102,7 +102,7 @@ public sealed class AiRefusedConfigurationSpec
                 host.WithSetting("Koan:Ai:AutoDiscoveryEnabled", "false");
                 foreach (var (key, value) in settings) host.WithSetting(key, value);
             },
-            Ct);
+            ct: Ct);
 
     private sealed class StubCloud : IChat
     {

@@ -163,7 +163,7 @@ public sealed class AiSourceRecordSpec
                 foreach (var (key, value) in settings ?? []) builder.WithSetting(key, value);
                 if (environment is not null) builder.WithEnvironment(environment);
             },
-            Ct);
+            ct: Ct);
 
         // Only the spec's own sources: a referenced connector's node may wait out its discovery timeout.
         var graph = host.GetRequiredService<AdapterGraph>();

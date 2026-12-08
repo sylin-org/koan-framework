@@ -95,7 +95,7 @@ public sealed class AiUsageAndGateSpec
                 foreach (var key in new[] { "Koan:Ai:AnthropicCli:Executable", "Koan:Ai:OpenAiCli:Executable", "Koan:Ai:GeminiCli:Executable", "Koan:Ai:Agy:Executable" })
                     host.WithSetting(key, "koan-spec-missing-cli");
             },
-            Ct);
+            ct: Ct);
 
     private sealed class Stub(string id, UsageShape usage, int maxConcurrent) : IChatStream
     {

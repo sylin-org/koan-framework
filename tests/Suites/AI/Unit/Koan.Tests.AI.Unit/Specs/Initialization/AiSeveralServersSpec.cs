@@ -159,5 +159,5 @@ public sealed class AiSeveralServersSpec
                 host.WithSetting("Koan:Ai:Ollama:DefaultModel", Model);
                 for (var i = 0; i < endpoints.Length; i++) host.WithSetting($"Koan:Ai:Ollama:Endpoints:{i}", endpoints[i]);
             },
-            Ct);
+            ct: Ct);
 }

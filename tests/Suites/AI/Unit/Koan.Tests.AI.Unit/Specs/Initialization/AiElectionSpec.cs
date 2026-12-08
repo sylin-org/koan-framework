@@ -133,7 +133,7 @@ public sealed class AiElectionSpec : IDisposable
     [Fact]
     public async Task AddInMemoryAi_elects_the_double_through_configuration()
     {
-        await using var host = await KoanTestHost.Start(services => services.AddInMemoryAi(), MissingClis, Ct);
+        await using var host = await KoanTestHost.Start(services => services.AddInMemoryAi(), MissingClis, ct: Ct);
 
         var chat = Elected(host, "chat");
         chat.Summary.Should().Contain("'inmemory-ai'").And.Contain("Koan:Providers:Ai");
@@ -154,7 +154,7 @@ public sealed class AiElectionSpec : IDisposable
                 MissingClis(builder);
                 builder.WithSetting("Koan:Providers:Ai.Chat", "stub-cloud");
             },
-            Ct);
+            ct: Ct);
 
         Elected(host, "chat").Summary.Should().Contain("'stub-cloud'");
         Elected(host, "embed").Summary.Should().Contain("'inmemory-ai'");
@@ -203,7 +203,7 @@ public sealed class AiElectionSpec : IDisposable
                 services.AddAiProvider(_ => new StubCloudTwin());
             },
             MissingClis,
-            Ct);
+            ct: Ct);
 
         var node = AiSourceSlot.Of(host.GetRequiredService<AdapterGraph>(), "stub-cloud")!.Node;
         var ready = () => node.Ready(Ct).AsTask();
@@ -241,7 +241,7 @@ public sealed class AiElectionSpec : IDisposable
                 MissingClis(host);
                 foreach (var (key, value) in settings) host.WithSetting(key, value);
             },
-            Ct);
+            ct: Ct);
     }
 
     /// <summary>A CLI on the sub-layer: its executable resolves, and it is signed in when its auth file exists. Its
