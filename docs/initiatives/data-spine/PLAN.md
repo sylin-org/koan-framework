@@ -234,8 +234,9 @@ moves.
   values explicitly at `Apply` time (threaded through `EntityJsonSerialization.Apply`), `LegacyPath` installs no
   frame, and **`ManagedFieldWriteScope` and `LegacyStoreAmbient` are deleted**. Proof: solution builds 0 errors;
   `Koan.Tests.Data.Core` **1,066/1,066**; `ValueKeyDispatchSpec` **10/10**.
-- **M4 / remaining:** `LegacyPath` itself and the ~18 test fakes implementing only `IDataAdapterFactory`; migrate
-  them to `IDataStoreFactory`, then delete `LegacyPath` and the legacy adapter contract.
+- **M4 / remaining:** `LegacyPath` itself and the test fakes implementing only `IDataAdapterFactory`. Four
+  selection-only fakes (DuckDb and SQLite configuration/source-node specs) are migrated to `IDataStoreFactory`
+  and their specs pass (**13/13** each); the rest remain, then `LegacyPath` and the legacy adapter contract go.
 
 ## Definition of done
 

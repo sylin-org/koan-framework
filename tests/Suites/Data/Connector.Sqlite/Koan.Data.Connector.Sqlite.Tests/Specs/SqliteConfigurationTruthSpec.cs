@@ -105,7 +105,7 @@ public sealed class SqliteConfigurationTruthSpec
             .ConfigureServices(services =>
             {
                 services.AddKoan();
-                services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
+                services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, HigherPriorityAdapter>();
             })
             .Start();
 
@@ -127,7 +127,7 @@ public sealed class SqliteConfigurationTruthSpec
             .ConfigureServices(services =>
             {
                 services.AddKoan();
-                services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
+                services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, HigherPriorityAdapter>();
             })
             .Start();
 
@@ -152,7 +152,7 @@ public sealed class SqliteConfigurationTruthSpec
                              .ConfigureServices(services =>
                              {
                                  services.AddKoan();
-                                 services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
+                                 services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, HigherPriorityAdapter>();
                              })
                              .Start())
             {
@@ -190,16 +190,18 @@ public sealed class SqliteConfigurationTruthSpec
         => Path.Combine(Path.GetTempPath(), $"koan-sqlite-config-{label}-{Guid.CreateVersion7():n}.db");
 
     [ProviderPriority(100)]
-    private sealed class HigherPriorityAdapter : IDataAdapterFactory
+    private sealed class HigherPriorityAdapter : Koan.Data.Abstractions.Stores.IDataStoreFactory
     {
         public string Provider => "configuration-test";
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
-            IServiceProvider sp,
-            string source = "Default")
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile { get; } = new();
+
+        public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
-            => throw new NotSupportedException("The selection-only adapter does not create repositories.");
+            => throw new NotSupportedException("The selection-only adapter does not create stores.");
 
         public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new();
     }
