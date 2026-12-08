@@ -42,12 +42,13 @@
 
 ## 3. Work Queue (execute one bounded closed unit at a time)
 
-### Unit 1 (Immediate): Phase 5 Close `Z1`
-- Read `docs/initiatives/adapter-convergence/README.md` (phase 5) and `tasks/phase-5-close.md` if it exists; the vector phase is complete.
-- **`Z1`** deletes the remaining bridges: `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, and `IDescribesCapabilities` for non-data families; confirm `0` callers before each deletion.
+### Unit 1 (Immediate): `R69a` / `R69b` (invert the binding, delete the grant)
+- The design is approved: break-and-rebuild an inversion, not a public exposure. `SourceBindings` is the only creator of `SourceBinding`; the family hook receives `IBindingContext` and returns `FamilyAttachment(Slot, Release)`; pillars consume `IBindingSource` / `IBindingLease` / `IBindingContext` / `IDataOperationContext`, all implemented by internal Core types.
+- **`R69a`** (Core only, §0.5 commit): add `StorageLocation` to `Koan.Data.Abstractions.Stores`; add the four ports in `Koan.Data.Core`; invert `RentFamily`; adapt `VectorService` to the hook shape. Prove with the full `Koan.Tests.Data.Core` project, Tenancy, Axes, and the docker-free forge.
+- **`R69b`**: move `VectorPipeline`/`VectorService` onto the ports; delete `[assembly: InternalsVisibleTo("Koan.Data.Vector")]` from `Koan.Data.Core/AssemblyInfo.cs`; add an architecture spec asserting no pillar grant; rerun the full vector matrix (`11/11`), Data core, Tenancy, Axes, GardenCoop C02, SnapVault, and the docker-free set.
+- Acceptance: `R69` closes, so the consolidation register has no open row and `Z2`/`Z3` can archive the initiative.
 - Check `§0.5` Core commit isolation before editing any `src/Koan.Core*` or `src/Koan.Testing` file.
 - Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder, and check for a lingering `Koan.Tests.Data.Core.exe` holding the test binary.
-- History: the vector phase closed `V1`–`V16` (`11/11` stores). **`R69` remains open**: removing `Koan.Data.Core`'s `InternalsVisibleTo("Koan.Data.Vector")` breaks `VectorPipeline` because `SourceBinding`, `DataOperationContext`, and `StorageVariant` are internal; it needs a shared contract decision.
 
 ---
 
