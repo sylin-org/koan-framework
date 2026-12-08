@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 using Koan.Core.Composition;
-using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,7 +18,8 @@ public readonly struct EventGateway<TModel>
     /// Register a handler for one event type on this Entity kind. The handler receives the Entity
     /// snapshot, the occurrence metadata, and the strongly-typed event details. A null return from
     /// the filter function filters the occurrence (same semantics as <c>IHandleEntityEvent.Where</c>).
-    /// Must be called before the host starts (composition time), so the binding pipeline sees it.
+    /// The registration belongs to the host being composed: call it inside <c>AddKoan(() =&gt; ...)</c>,
+    /// an <c>IConfiguredEntity.Configure</c> method or a Koan module registration method. Anywhere else it throws.
     /// </summary>
     public EventGateway<TModel> On<TEvent>(
         Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task> handler,
@@ -28,14 +27,7 @@ public readonly struct EventGateway<TModel>
         where TEvent : class
     {
         ArgumentNullException.ThrowIfNull(handler);
-        EventSubscriptionRegistry.Add<TModel, TEvent>(handler, where);
-        return this;
-    }
-
-    /// <summary>Remove every gateway-registered handler for this Entity kind. Intended for test isolation.</summary>
-    public EventGateway<TModel> Reset()
-    {
-        EventSubscriptionRegistry.Reset<TModel>();
+        EventSubscriptionRegistry.Declare($"{typeof(TModel).Name}.EventGateway.On").Add(handler, where);
         return this;
     }
 }
@@ -78,94 +70,17 @@ internal sealed class EventSubscriptionCatalog
 
     public IEnumerable<(Type Model, Type Event)> Registrations =>
         _handlers.Keys.Select(static k => (k.Model, k.Event)).ToArray();
-
-    public void Reset<TModel>()
-    {
-        foreach (var key in _handlers.Keys.Where(static k => k.Model == typeof(TModel)).ToList())
-            _handlers.TryRemove(key, out _);
-    }
-
-    public static EventSubscriptionCatalog CreateSeededFrom(EventSubscriptionCatalog source)
-    {
-        var catalog = new EventSubscriptionCatalog();
-        foreach (var entry in source._handlers)
-        {
-            lock (entry.Value)
-            {
-                if (entry.Value.Count > 0)
-                {
-                    catalog._handlers[entry.Key] = [.. entry.Value];
-                }
-            }
-        }
-        return catalog;
-    }
 }
 
+/// <summary>
+/// The owner of a host's <see cref="EventSubscriptionCatalog"/>. A declaration writes into the catalog of the host being
+/// composed, and the module attaches one so the built host always resolves it. There is no process catalog.
+/// </summary>
 internal static class EventSubscriptionRegistry
 {
-    private static readonly EventSubscriptionCatalog FallbackCatalog = new();
-
     public static void EnsureAttached(IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        _ = Attach(services);
-    }
+        => _ = KoanCompositionScope.Attach(services, static () => new EventSubscriptionCatalog());
 
-    public static EventSubscriptionCatalog Current()
-    {
-        if (KoanCompositionScope.TryGetServices(out var services))
-            return Attach(services);
-        if (TryGetService(AppHost.Current, out var hostCatalog))
-            return hostCatalog;
-        return FallbackCatalog;
-    }
-
-    public static void Add<TModel, TEvent>(
-        Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task> handler,
-        Func<TModel, EventOccurrence<TEvent>, bool>? where)
-        where TModel : class, IEntity
-        where TEvent : class
-        => Current().Add(handler, where);
-
-    public static IReadOnlyList<(Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task>, Func<TModel, EventOccurrence<TEvent>, bool>?)>
-        Get<TModel, TEvent>()
-        where TModel : class, IEntity
-        where TEvent : class
-        => Current().Get<TModel, TEvent>();
-
-    public static IEnumerable<(Type Model, Type Event)> Registrations => Current().Registrations;
-
-    public static void Reset<TModel>() => Current().Reset<TModel>();
-
-    private static EventSubscriptionCatalog Attach(IServiceCollection services)
-    {
-        var catalog = FindAttached(services);
-        if (catalog is not null) return catalog;
-        catalog = EventSubscriptionCatalog.CreateSeededFrom(FallbackCatalog);
-        services.AddSingleton(catalog);
-        return catalog;
-    }
-
-    private static EventSubscriptionCatalog? FindAttached(IServiceCollection services)
-        => services.Where(static descriptor => descriptor.ServiceType == typeof(EventSubscriptionCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<EventSubscriptionCatalog>()
-            .LastOrDefault();
-
-    private static bool TryGetService(IServiceProvider? services, [NotNullWhen(true)] out EventSubscriptionCatalog? catalog)
-    {
-        catalog = null;
-        if (services is null) return false;
-        try
-        {
-            catalog = services.GetService(typeof(EventSubscriptionCatalog)) as EventSubscriptionCatalog;
-            return catalog is not null;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
-    }
+    public static EventSubscriptionCatalog Declare(string operation)
+        => KoanCompositionScope.Declare(operation, static () => new EventSubscriptionCatalog());
 }
-

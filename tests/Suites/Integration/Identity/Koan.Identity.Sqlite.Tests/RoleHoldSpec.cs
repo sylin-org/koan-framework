@@ -21,8 +21,8 @@ namespace Koan.Identity.Sqlite.Tests;
 /// <summary>
 /// SEC-0036: a role, member or overwrite change inside <c>EntityContext.Hold</c> joins that transaction, and outside any scope
 /// it is a short hold of its own. A rollback or a failed commit leaves no row, no moved position, no changed bag and no
-/// after-event; a commit makes all of it visible at once, and only then. Every handler registered here filters on the keys it
-/// owns, because the registry is process-wide.
+/// after-event; a commit makes all of it visible at once, and only then. A spec that needs role handlers declares them while
+/// its own host composes, so they belong to that host alone.
 /// </summary>
 public sealed class RoleHoldSpec
 {
@@ -208,7 +208,11 @@ public sealed class RoleHoldSpec
             await using var host = await RoleSqliteSpec.Start(path, settings: new()
             {
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Pooling=False;Foreign Keys=True",
-            });
+            }, declare: () => Entity.Role.MemberAdded(context =>
+            {
+                if (context.Current.Key == "role:failed") Interlocked.Increment(ref raised);
+                return ValueTask.CompletedTask;
+            }));
             using var app = AppHost.PushScope(host.Services);
             var roles = host.Services.GetRequiredService<RoleCollection>();
             await new HeldRoleNote { Text = "table exists" }.Save();
@@ -224,11 +228,6 @@ public sealed class RoleHoldSpec
             }
 
             var before = await roles.Bag("person:failed", true);
-            Entity.Role.MemberAdded(context =>
-            {
-                if (context.Current.Key == "role:failed") Interlocked.Increment(ref raised);
-                return ValueTask.CompletedTask;
-            });
 
             using (await EntityContext.Hold("refused at commit"))
             {
@@ -253,11 +252,7 @@ public sealed class RoleHoldSpec
             await roles.Add("role:failed", "person:failed").WaitAsync(TimeSpan.FromSeconds(30));
             Volatile.Read(ref raised).Should().Be(1, "the store came free, and a change outside a scope has raised by the time it returns");
         }
-        finally
-        {
-            Entity.Role.Reset();
-            RoleSqliteSpec.Delete(path);
-        }
+        finally { RoleSqliteSpec.Delete(path); }
     }
 
     [Fact]
@@ -271,19 +266,10 @@ public sealed class RoleHoldSpec
         var cancelledToken = false;
         var note = new HeldRoleNote { Text = "from a handler" };
         Exception? refused = null;
+        RoleCollection roles = null!;
         try
         {
-            await using var host = await RoleSqliteSpec.Start(path);
-            using var app = AppHost.PushScope(host.Services);
-            var roles = host.Services.GetRequiredService<RoleCollection>();
-            await roles.Define("role:events", "Events", ["global:events"]);
-            await roles.Define("role:failing", "Failing", ["global:failing"]);
-            await roles.Add("role:events", "person:other");
-            var otherBefore = await roles.Bag("person:other", true);
-            await roles.Bag("person:held", true);
-            await roles.Bag("person:later", true);
-
-            Entity.Role.MemberAdded(async context =>
+            await using var host = await RoleSqliteSpec.Start(path, declare: () => Entity.Role.MemberAdded(async context =>
             {
                 if (context.Current.Key == "role:failing") throw new InvalidOperationException("a failing handler");
                 if (context.Current.Key != "role:events") return;
@@ -297,7 +283,17 @@ public sealed class RoleHoldSpec
                 await note.Save();
                 try { await roles.Add("role:events", "person:recursive"); }
                 catch (InvalidOperationException recursive) { refused = recursive; }
-            });
+            }));
+            using var app = AppHost.PushScope(host.Services);
+            roles = host.Services.GetRequiredService<RoleCollection>();
+            await roles.Define("role:events", "Events", ["global:events"]);
+            await roles.Define("role:failing", "Failing", ["global:failing"]);
+            await roles.Add("role:events", "person:other");
+            var otherBefore = await roles.Bag("person:other", true);
+            await roles.Bag("person:held", true);
+            await roles.Bag("person:later", true);
+            lock (added) added.Should().BeEquivalentTo(new[] { "person:other" }, "the handler is the host's from its first change");
+            lock (added) added.Clear();
 
             using var change = new CancellationTokenSource();
             using (await EntityContext.Hold("events"))
@@ -334,11 +330,7 @@ public sealed class RoleHoldSpec
             await roles.Add("role:failing", "person:plain");
             (await roles.Members("role:failing")).Items.Should().HaveCount(2, "outside a scope too, a failing after-event is logged, because the commit stands");
         }
-        finally
-        {
-            Entity.Role.Reset();
-            RoleSqliteSpec.Delete(path);
-        }
+        finally { RoleSqliteSpec.Delete(path); }
     }
 
     [Fact]
@@ -347,15 +339,10 @@ public sealed class RoleHoldSpec
         var path = Temp("before-events");
         var note = new HeldRoleNote { Text = "from a before-event" };
         Exception? recursive = null;
+        RoleCollection roles = null!;
         try
         {
-            await using var host = await RoleSqliteSpec.Start(path);
-            using var app = AppHost.PushScope(host.Services);
-            var roles = host.Services.GetRequiredService<RoleCollection>();
-            await roles.Define("role:before", "Before");
-            await roles.Define("role:veto", "Veto");
-
-            Entity.Role.MemberAdding(async context =>
+            await using var host = await RoleSqliteSpec.Start(path, declare: () => Entity.Role.MemberAdding(async context =>
             {
                 if (context.Current.Key == "role:veto") return RoleChangeDecision.Veto("no", "not this one");
                 if (context.Current.Key != "role:before") return RoleChangeDecision.Continue();
@@ -363,7 +350,11 @@ public sealed class RoleHoldSpec
                 try { await roles.Remove("role:before", "person:nobody"); }
                 catch (InvalidOperationException refused) { recursive = refused; }
                 return RoleChangeDecision.Continue();
-            });
+            }));
+            using var app = AppHost.PushScope(host.Services);
+            roles = host.Services.GetRequiredService<RoleCollection>();
+            await roles.Define("role:before", "Before");
+            await roles.Define("role:veto", "Veto");
 
             using (await EntityContext.Hold("rolled back"))
             {
@@ -387,11 +378,7 @@ public sealed class RoleHoldSpec
             (await roles.Members("role:before")).Items.Should().ContainSingle();
             (await HeldRoleNote.Get(note.Id)).Should().NotBeNull();
         }
-        finally
-        {
-            Entity.Role.Reset();
-            RoleSqliteSpec.Delete(path);
-        }
+        finally { RoleSqliteSpec.Delete(path); }
     }
 
     [Fact]
@@ -499,19 +486,18 @@ public sealed class RoleHoldSpec
         ITransactionCoordinator? inside = null;
         try
         {
-            await using var host = await RoleSqliteSpec.Start(path);
-            using var app = AppHost.PushScope(host.Services);
-            var roles = host.Services.GetRequiredService<RoleCollection>();
-            await roles.Define("role:plain", "Plain");
-            await roles.Define("role:held", "Held");
-            Entity.Role.MemberAdding(async context =>
+            await using var host = await RoleSqliteSpec.Start(path, declare: () => Entity.Role.MemberAdding(async context =>
             {
                 if (context.Subject != "person:plain") return RoleChangeDecision.Continue();
                 inside = EntityContext.CurrentTransaction;
                 underWay.TrySetResult();
                 await goOn.Task;
                 return RoleChangeDecision.Continue();
-            });
+            }));
+            using var app = AppHost.PushScope(host.Services);
+            var roles = host.Services.GetRequiredService<RoleCollection>();
+            await roles.Define("role:plain", "Plain");
+            await roles.Define("role:held", "Held");
 
             var plain = Outside(host.Services, () => roles.Add("role:plain", "person:plain"));
             await underWay.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -540,7 +526,6 @@ public sealed class RoleHoldSpec
         finally
         {
             goOn.TrySetResult();
-            Entity.Role.Reset();
             RoleSqliteSpec.Delete(path);
         }
     }

@@ -1,6 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
 using Koan.Core.Composition;
-using Koan.Core.Hosting.App;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Identity.Roles;
@@ -24,6 +22,11 @@ public sealed record OverwriteChangeContext(PermissionOverwrite? Previous, Permi
 
 public sealed class RolePostEventException(string message, Exception innerException) : Exception(message, innerException);
 
+/// <summary>
+/// Declares role lifecycle handlers (<c>Entity.Role</c>). A handler belongs to the host being composed: declare it inside
+/// <c>AddKoan(() =&gt; ...)</c>, an <c>IConfiguredEntity.Configure</c> method or a Koan module registration method.
+/// Anywhere else it throws, and a host never runs another host's handlers.
+/// </summary>
 public sealed class RoleLifecycleBuilder
 {
     public RoleLifecycleBuilder MemberAdding(Func<RoleChangeContext, ValueTask<RoleChangeDecision>> h) => Add(RoleEventKind.MemberAdding, h);
@@ -40,8 +43,12 @@ public sealed class RoleLifecycleBuilder
     public RoleLifecycleBuilder OverwriteChanged(Func<OverwriteChangeContext, ValueTask> h) => Add(RoleEventKind.OverwriteChanged, h);
     public RoleLifecycleBuilder OverwriteRemoving(Func<OverwriteChangeContext, ValueTask<RoleChangeDecision>> h) => Add(RoleEventKind.OverwriteRemoving, h);
     public RoleLifecycleBuilder OverwriteRemoved(Func<OverwriteChangeContext, ValueTask> h) => Add(RoleEventKind.OverwriteRemoved, h);
-    public RoleLifecycleBuilder Reset() { RoleEventRegistry.Reset(); return this; }
-    private static RoleLifecycleBuilder Add(RoleEventKind kind, Delegate handler) { ArgumentNullException.ThrowIfNull(handler); RoleEventRegistry.Add(kind, handler); return new(); }
+    private RoleLifecycleBuilder Add(RoleEventKind kind, Delegate handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        RoleEventRegistry.Declare($"Entity.Role.{kind}").Add(kind, handler);
+        return this;
+    }
 }
 
 internal enum RoleEventKind
@@ -61,11 +68,6 @@ public sealed class RoleEventCatalog
     internal void Add(RoleEventKind kind, Delegate handler)
     {
         lock (_gate) _handlers[kind] = _handlers.TryGetValue(kind, out var h) ? [.. h, handler] : [handler];
-    }
-
-    public void Reset()
-    {
-        lock (_gate) _handlers.Clear();
     }
 
     internal void DemandMutationAllowed()
@@ -115,73 +117,17 @@ public sealed class RoleEventCatalog
     {
         lock (_gate) return _handlers.TryGetValue(kind, out var h) ? h : [];
     }
-
-    internal static RoleEventCatalog CreateSeededFrom(RoleEventCatalog source)
-    {
-        var catalog = new RoleEventCatalog();
-        lock (source._gate)
-        {
-            foreach (var entry in source._handlers)
-            {
-                if (entry.Value.Length > 0)
-                {
-                    catalog._handlers[entry.Key] = [.. entry.Value];
-                }
-            }
-        }
-        return catalog;
-    }
 }
 
+/// <summary>
+/// The owner of a host's <see cref="RoleEventCatalog"/>. A declaration writes into the catalog of the host being
+/// composed, and the module attaches one so the built host always resolves it. There is no process catalog.
+/// </summary>
 internal static class RoleEventRegistry
 {
-    private static readonly RoleEventCatalog FallbackCatalog = new();
-
     public static void EnsureAttached(IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        _ = Attach(services);
-    }
+        => _ = KoanCompositionScope.Attach(services, static () => new RoleEventCatalog());
 
-    public static RoleEventCatalog Current()
-    {
-        if (KoanCompositionScope.TryGetServices(out var services))
-            return Attach(services);
-        if (TryGetService(AppHost.Current, out var hostCatalog))
-            return hostCatalog;
-        return FallbackCatalog;
-    }
-
-    public static void Add(RoleEventKind kind, Delegate handler) => Current().Add(kind, handler);
-    public static void Reset() => Current().Reset();
-
-    private static RoleEventCatalog Attach(IServiceCollection services)
-    {
-        var catalog = FindAttached(services);
-        if (catalog is not null) return catalog;
-        catalog = RoleEventCatalog.CreateSeededFrom(FallbackCatalog);
-        services.AddSingleton(catalog);
-        return catalog;
-    }
-
-    private static RoleEventCatalog? FindAttached(IServiceCollection services)
-        => services.Where(static descriptor => descriptor.ServiceType == typeof(RoleEventCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<RoleEventCatalog>()
-            .LastOrDefault();
-
-    private static bool TryGetService(IServiceProvider? services, [NotNullWhen(true)] out RoleEventCatalog? catalog)
-    {
-        catalog = null;
-        if (services is null) return false;
-        try
-        {
-            catalog = services.GetService(typeof(RoleEventCatalog)) as RoleEventCatalog;
-            return catalog is not null;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
-    }
+    public static RoleEventCatalog Declare(string operation)
+        => KoanCompositionScope.Declare(operation, static () => new RoleEventCatalog());
 }

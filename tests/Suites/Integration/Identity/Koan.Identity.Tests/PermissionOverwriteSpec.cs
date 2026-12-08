@@ -166,20 +166,20 @@ public sealed class PermissionOverwriteSpec
         var roleRoutes = Operator(new Koan.Identity.Web.RoleManagementController(bounded, options));
         var deny = new Koan.Identity.Web.PermissionOverwriteController.SaveOverwriteRequest(null, [P]);
 
-        Koan.Data.Core.Model.Entity.Role.Reset()
+        await using (var failing = await IdentityHostFixture.Boot(() => Koan.Data.Core.Model.Entity.Role
             .MemberAdding(_ => throw new InvalidOperationException("store unavailable"))
-            .OverwriteChanging(_ => throw new InvalidOperationException("store unavailable"));
-        try
+            .OverwriteChanging(_ => throw new InvalidOperationException("store unavailable"))))
+        using (failing.Enter())
         {
-            var open = Operator(new Koan.Identity.Web.RoleManagementController(Roles, _fixture.Services.GetRequiredService<IOptions<RoleOptions>>()));
-            await Roles.Define($"role:open:{suffix}", "Open", [P]);
+            var failingRoles = failing.Services.GetRequiredService<RoleCollection>();
+            var open = Operator(new Koan.Identity.Web.RoleManagementController(failingRoles, failing.Services.GetRequiredService<IOptions<RoleOptions>>()));
+            await failingRoles.Define($"role:open:{suffix}", "Open", [P]);
             var add = () => open.AddMember($"role:open:{suffix}", $"person:open:{suffix}", default);
             await add.Should().ThrowAsync<InvalidOperationException>().WithMessage("store unavailable");
-            var put = () => Operator(new Koan.Identity.Web.PermissionOverwriteController(Roles))
+            var put = () => Operator(new Koan.Identity.Web.PermissionOverwriteController(failingRoles))
                 .Put(OverwriteSubjectKind.Role, $"role:open:{suffix}", $"resource:open:{suffix}", deny, default);
             await put.Should().ThrowAsync<InvalidOperationException>().WithMessage("store unavailable");
         }
-        finally { Koan.Data.Core.Model.Entity.Role.Reset(); }
 
         (await roleRoutes.AddMember(key, $"person:one:{suffix}", default)).Result.Should().BeOfType<Microsoft.AspNetCore.Mvc.OkObjectResult>();
         var roleBound = (await roleRoutes.AddMember(other, $"person:one:{suffix}", default)).Result
@@ -514,25 +514,24 @@ public sealed class PermissionOverwriteSpec
     {
         var resource = $"resource:events:{Guid.NewGuid():N}";
         var changed = 0; var removed = 0;
-        Koan.Data.Core.Model.Entity.Role.Reset()
+        await using var host = await IdentityHostFixture.Boot(() => Koan.Data.Core.Model.Entity.Role
             .OverwriteChanging(context => ValueTask.FromResult(context.Current.Deny.Contains("global:vetoed")
                 ? RoleChangeDecision.Veto("overwrite.vetoed", "Vetoed by the application.")
                 : RoleChangeDecision.Continue()))
             .OverwriteChanged(context => { changed++; context.Phase.Should().Be(RoleChangePhase.After); return ValueTask.CompletedTask; })
-            .OverwriteRemoved(_ => { removed++; return ValueTask.CompletedTask; });
-        try
-        {
-            var vetoed = () => Roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], ["global:vetoed"]);
-            await vetoed.Should().ThrowAsync<UnauthorizedAccessException>();
-            (await Roles.Overwrites(resource)).Items.Should().BeEmpty();
+            .OverwriteRemoved(_ => { removed++; return ValueTask.CompletedTask; }));
+        using var app = host.Enter();
+        var roles = host.Services.GetRequiredService<RoleCollection>();
 
-            await Roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], [P]);
-            await Roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], [P]);
-            (await Roles.RemoveOverwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone)).Should().BeTrue();
-            (await Roles.RemoveOverwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone)).Should().BeFalse();
-            changed.Should().Be(1); removed.Should().Be(1);
-        }
-        finally { Koan.Data.Core.Model.Entity.Role.Reset(); }
+        var vetoed = () => roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], ["global:vetoed"]);
+        await vetoed.Should().ThrowAsync<UnauthorizedAccessException>();
+        (await roles.Overwrites(resource)).Items.Should().BeEmpty();
+
+        await roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], [P]);
+        await roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], [P]);
+        (await roles.RemoveOverwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone)).Should().BeTrue();
+        (await roles.RemoveOverwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone)).Should().BeFalse();
+        changed.Should().Be(1); removed.Should().Be(1);
 
         var generic = () => Row(OverwriteSubjectKind.Role, RoleTokens.Everyone, Deny()).Save();
         (await generic.Should().ThrowAsync<EntityLifecycleCancelledException>()).Which.ReasonCode.Should().Be("role.mutation.guard");
@@ -542,19 +541,19 @@ public sealed class PermissionOverwriteSpec
     public async Task A_lifecycle_handler_that_changes_an_overwrite_is_refused_instead_of_waiting_on_the_lock()
     {
         var resource = $"resource:recursive:{Guid.NewGuid():N}";
-        Koan.Data.Core.Model.Entity.Role.Reset().OverwriteChanging(async context =>
+        RoleCollection roles = null!;
+        await using var host = await IdentityHostFixture.Boot(() => Koan.Data.Core.Model.Entity.Role.OverwriteChanging(async context =>
         {
-            await Roles.Overwrite(resource, OverwriteSubjectKind.Person, "person:nested", [P], []);
+            await roles.Overwrite(resource, OverwriteSubjectKind.Person, "person:nested", [P], []);
             return RoleChangeDecision.Continue();
-        });
-        try
-        {
-            var change = () => Roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], [P])
-                .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-            await change.Should().ThrowAsync<InvalidOperationException>().WithMessage("Recursive role mutation*");
-        }
-        finally { Koan.Data.Core.Model.Entity.Role.Reset(); }
-        (await Roles.Overwrites(resource)).Items.Should().BeEmpty();
+        }));
+        using var app = host.Enter();
+        roles = host.Services.GetRequiredService<RoleCollection>();
+
+        var change = () => roles.Overwrite(resource, OverwriteSubjectKind.Role, RoleTokens.Everyone, [], [P])
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await change.Should().ThrowAsync<InvalidOperationException>().WithMessage("Recursive role mutation*");
+        (await roles.Overwrites(resource)).Items.Should().BeEmpty();
     }
 
     [Fact]

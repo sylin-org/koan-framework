@@ -126,23 +126,25 @@ using Koan.Data.Core;                  // Save/Query extensions
 using Koan.Data.Core.Model;            // Entity
 using Koan.Communication;              // Events, Raise, EventGateway
 
-Note.EventGateway.On<NoteCreated>((note, occurrence, ct) =>
+builder.Services.AddKoan(() =>
 {
-    Console.WriteLine($"note {note.Id} created: {occurrence.Details?.Title}");
-    return Task.CompletedTask;
+    Note.EventGateway.On<NoteCreated>((note, occurrence, ct) =>
+    {
+        Console.WriteLine($"note {note.Id} created: {occurrence.Details?.Title}");
+        return Task.CompletedTask;
+    });
+
+    // with a filter (same semantics as IHandleEntityEvent.Where):
+    Note.EventGateway.On<NoteArchived>(
+        (note, occurrence, ct) => archive(note),
+        where: (note, occurrence) => note.Title != "draft");
 });
-
-// with a filter (same semantics as IHandleEntityEvent.Where):
-Note.EventGateway.On<NoteArchived>(
-    (note, occurrence, ct) => archive(note),
-    where: (note, occurrence) => note.Title != "draft");
-
-// release all gateway-registered handlers for this type (test isolation):
-Note.EventGateway.Reset();
 ```
 
-Must be called **before the host starts** (composition time), so the binding pipeline sees the
-registration. Handlers receive the Entity snapshot, occurrence metadata, and the strongly-typed
+A registration belongs to the host being composed: make it inside `AddKoan(() => ...)`, an
+`IConfiguredEntity.Configure` method, or a module's registration method. Anywhere else it throws,
+and a host never sees another host's registrations, so there is nothing to reset between tests:
+each test boots the host it declares. Handlers receive the Entity snapshot, occurrence metadata, and the strongly-typed
 event details. A lambda that throws is a handler failure: its delivery settles as failed, and the
 process-local runtime does not retry it.
 

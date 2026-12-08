@@ -103,21 +103,58 @@ public sealed class RoleCollectionSpec
     {
         var key = $"role:event:{Guid.NewGuid():N}";
         var adding = 0; var added = 0; var removing = 0; var removed = 0;
-        Koan.Data.Core.Model.Entity.Role.Reset()
+        await using var host = await IdentityHostFixture.Boot(() => Koan.Data.Core.Model.Entity.Role
             .MemberAdding(context => { adding++; context.Subject.Should().Be("person:event"); return ValueTask.FromResult(RoleChangeDecision.Continue()); })
             .MemberAdded(_ => { added++; return ValueTask.CompletedTask; })
             .MemberRemoving(_ => { removing++; return ValueTask.FromResult(RoleChangeDecision.Continue()); })
-            .MemberRemoved(_ => { removed++; return ValueTask.CompletedTask; });
-        try
+            .MemberRemoved(_ => { removed++; return ValueTask.CompletedTask; }));
+        using var app = host.Enter();
+        var roles = host.Services.GetRequiredService<RoleCollection>();
+
+        await roles.Define(key, "Event role", []);
+        var member = await roles.Add(key, "person:event");
+        (await roles.Add(key, "person:event")).Id.Should().Be(member.Id, "adding again returns the same membership");
+        (await roles.Remove(key, "person:event")).Should().BeTrue();
+        (await roles.Remove(key, "person:event")).Should().BeFalse("they are no longer a member");
+        (adding, added, removing, removed).Should().Be((1, 1, 1, 1));
+    }
+
+    /// <summary>A handler belongs to the host that declared it: host B, composed beside host A, neither sees nor runs
+    /// host A's handlers, and a declaration outside any composition is refused.</summary>
+    [Fact] public async Task A_role_handler_declared_in_one_host_does_not_run_in_another()
+    {
+        var key = $"role:overlap:{Guid.NewGuid():N}";
+        var inA = 0;
+        await using var hostA = await IdentityHostFixture.Boot(() => Koan.Data.Core.Model.Entity.Role
+            .MemberAdding(context => ValueTask.FromResult(context.Subject == "person:blocked"
+                ? RoleChangeDecision.Veto("veto.a", "Blocked in host A.")
+                : RoleChangeDecision.Continue()))
+            .MemberAdded(_ => { Interlocked.Increment(ref inA); return ValueTask.CompletedTask; }));
+        await using var hostB = await IdentityHostFixture.Boot();
+
+        using (hostA.Enter())
         {
-            await Roles.Define(key, "Event role", []);
-            var member = await Roles.Add(key, "person:event");
-            (await Roles.Add(key, "person:event")).Id.Should().Be(member.Id, "adding again returns the same membership");
-            (await Roles.Remove(key, "person:event")).Should().BeTrue();
-            (await Roles.Remove(key, "person:event")).Should().BeFalse("they are no longer a member");
-            (adding, added, removing, removed).Should().Be((1, 1, 1, 1));
+            var roles = hostA.Services.GetRequiredService<RoleCollection>();
+            await roles.Define(key, "Overlap", []);
+            var blocked = () => roles.Add(key, "person:blocked");
+            await blocked.Should().ThrowAsync<UnauthorizedAccessException>();
+            await roles.Add(key, "person:open");
         }
-        finally { Koan.Data.Core.Model.Entity.Role.Reset(); }
+
+        Volatile.Read(ref inA).Should().Be(1);
+
+        using (hostB.Enter())
+        {
+            var roles = hostB.Services.GetRequiredService<RoleCollection>();
+            await roles.Define(key, "Overlap", []);
+            await roles.Add(key, "person:blocked");
+            (await roles.Members(key)).Items.Should().ContainSingle("host A's veto does not run in host B");
+        }
+
+        Volatile.Read(ref inA).Should().Be(1, "host A's after-handler does not run for host B's change");
+
+        var outside = () => Koan.Data.Core.Model.Entity.Role.MemberAdded(_ => ValueTask.CompletedTask);
+        outside.Should().Throw<InvalidOperationException>().WithMessage("*Entity.Role.MemberAdded*AddKoan*");
     }
 
     /// <summary>SEC-0036: a route with no holds keeps a change as it is: no scope around it, and a failing after-event reaches the caller.</summary>
@@ -126,18 +163,17 @@ public sealed class RoleCollectionSpec
         var key = $"role:plain:{Guid.NewGuid():N}";
         Koan.Data.Core.EntityContext.CurrentTransaction.Should().BeNull();
         var scoped = true;
-        Koan.Data.Core.Model.Entity.Role.Reset()
+        await using var host = await IdentityHostFixture.Boot(() => Koan.Data.Core.Model.Entity.Role
             .MemberAdding(_ => { scoped = Koan.Data.Core.EntityContext.CurrentTransaction is not null; return ValueTask.FromResult(RoleChangeDecision.Continue()); })
-            .MemberAdded(_ => throw new InvalidOperationException("a failing handler"));
-        try
-        {
-            await Roles.Define(key, "Plain");
-            var add = () => Roles.Add(key, "person:plain");
-            await add.Should().ThrowAsync<RolePostEventException>();
-            scoped.Should().BeFalse();
-            (await Roles.Members(key)).Items.Should().ContainSingle("the change had committed");
-        }
-        finally { Koan.Data.Core.Model.Entity.Role.Reset(); }
+            .MemberAdded(_ => throw new InvalidOperationException("a failing handler")));
+        using var app = host.Enter();
+        var roles = host.Services.GetRequiredService<RoleCollection>();
+
+        await roles.Define(key, "Plain");
+        var add = () => roles.Add(key, "person:plain");
+        await add.Should().ThrowAsync<RolePostEventException>();
+        scoped.Should().BeFalse();
+        (await roles.Members(key)).Items.Should().ContainSingle("the change had committed");
     }
 
     /// <summary>A person's roles are one read of their membership rows by person; a role's other members do not

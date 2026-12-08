@@ -23,7 +23,8 @@ namespace Koan.Identity.Roles;
 /// </summary>
 public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> options, IIdentityActorAccessor? actor = null, RoleEventCatalog? events = null)
 {
-    private RoleEventCatalog Events => events ?? RoleEventRegistry.Current();
+    // The host's catalog when the host builds the collection; one hand-built without it raises no handler.
+    private RoleEventCatalog Events { get; } = events ?? new RoleEventCatalog();
     private readonly RoleOptions _options = RoleContract.Validate(options.Value);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _overwriteLock = new(1, 1);
