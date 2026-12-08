@@ -1,3 +1,5 @@
+using Koan.Core.Hosting.App;
+using Koan.Core.Semantics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Core.Composition;
@@ -37,6 +39,74 @@ public static class KoanCompositionScope
     {
         services = Current.Value!;
         return services is not null;
+    }
+
+    /// <summary>
+    /// Declares into the composed catalog <typeparamref name="T"/> of the host being composed: the catalog the
+    /// current composition already holds, or the one <paramref name="create"/> makes, registered once as an instance
+    /// singleton so the built host resolves the same object.
+    /// </summary>
+    /// <remarks>
+    /// A declaration belongs to the host being composed: inside <c>AddKoan(() =&gt; ...)</c>, an
+    /// <see cref="IConfiguredEntity.Configure"/> method or a Koan module registration method. Once that composition is
+    /// complete (the outermost <c>AddKoan</c> returned) the catalog belongs to a built host and a declaration throws,
+    /// even inside an explicitly re-entered scope. There is no process fallback catalog and nothing to reset.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// No Koan composition is active, or the active composition is already complete. The message names
+    /// <paramref name="operation"/>.
+    /// </exception>
+    public static T Declare<T>(string operation, Func<T> create) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        var services = RequireServices(operation);
+        return SemanticCompositionSession.GetOrCreate(services).FindOrAddCatalog(services, create, operation);
+    }
+
+    /// <summary>
+    /// Attaches the composed catalog <typeparamref name="T"/> to <paramref name="services"/>: finds the one it holds
+    /// or adds the one <paramref name="create"/> makes. Module registration uses it so constructor-injected readers
+    /// always resolve a catalog, declared into or not. Idempotent per collection; no open composition is required.
+    /// </summary>
+    public static T Attach<T>(IServiceCollection services, Func<T> create) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(create);
+        return SemanticCompositionSession.GetOrCreate(services).FindOrAddCatalog(services, create, operation: null);
+    }
+
+    /// <summary>
+    /// The composed catalog <typeparamref name="T"/> for the calling flow: the open composition's when one is open
+    /// (it may not hold one yet), otherwise the bound host's, otherwise <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// While a composition is open the bound host is never consulted, so a host composing inside another host's flow
+    /// reads only its own declarations. A disposed host reads as no host.
+    /// </remarks>
+    public static T? Find<T>() where T : class
+    {
+        if (TryGetServices(out var services)) return Find<T>(services);
+
+        var host = AppHost.Current;
+        if (host is null) return null;
+        try
+        {
+            return host.GetService(typeof(T)) as T;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The composed catalog <typeparamref name="T"/> that <paramref name="services"/> holds, without adding one.</summary>
+    public static T? Find<T>(IServiceCollection services) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var session = SemanticCompositionSession.Find(services);
+        return session is not null
+            ? session.FindCatalog<T>(services)
+            : SemanticCompositionSession.ScanCatalog<T>(services);
     }
 
     /// <summary>

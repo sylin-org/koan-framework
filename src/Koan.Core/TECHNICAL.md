@@ -27,6 +27,14 @@ source: src/Koan.Core/
 ## Key types
 
 - Core primitives surfaced by other modules (data, web, messaging, ai).
+- `KoanCompositionScope` (`Koan.Core.Composition`): the one owner of composed catalogs, the per-host state a pillar
+  declares into while a host composes. `Declare<T>(operation, create)` requires an open composition and refuses one
+  whose `AddKoan` already completed (the session's freeze), naming the operation either way; it finds or adds the
+  catalog through a per-collection `Type -> instance` index on `SemanticCompositionSession`, registering the instance
+  once as a singleton so the built host resolves the same object. `Attach<T>(services, create)` is the module
+  registration path (idempotent, no open scope needed). `Find<T>()` reads the open composition only when one is open,
+  otherwise the flow's bound host (a disposed host reads as none); `Find<T>(services)` reads one collection. There is
+  no process fallback catalog, no seeding and no reset: two collections never share a catalog.
 - `IKeyedLeaseGate`: process-local same-key action exclusion. One short lock joins gate lookup with
   caller registration and final-reference retirement with removal; waiting and executing callers
   retain the same gate. Semaphore waits, actions and releases run outside that lock. Timeout covers

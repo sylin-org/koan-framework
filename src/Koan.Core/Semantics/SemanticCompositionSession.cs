@@ -24,6 +24,8 @@ internal sealed class SemanticCompositionSession
     private readonly Dictionary<Type, IScheduledContributionTarget> _scheduledTargets = [];
     private int _contributionFinalization;
     private bool _frozen;
+    private readonly Dictionary<IServiceCollection, Dictionary<Type, object>> _catalogs =
+        new(ReferenceEqualityComparer.Instance);
 
     private SemanticCompositionSession(IServiceCollection services)
     {
@@ -56,16 +58,119 @@ internal sealed class SemanticCompositionSession
         ArgumentNullException.ThrowIfNull(services);
         lock (services)
         {
-            var existing = services
-                .Where(static descriptor => descriptor.ServiceType == typeof(SemanticCompositionSession))
-                .Select(static descriptor => descriptor.ImplementationInstance)
-                .OfType<SemanticCompositionSession>()
-                .SingleOrDefault();
+            var existing = Find(services);
             if (existing is not null) return existing;
 
             var created = new SemanticCompositionSession(services);
             services.AddSingleton(created);
             return created;
+        }
+    }
+
+    /// <summary>The session that travels with <paramref name="services"/>, without creating one.</summary>
+    /// <remarks>The session is among the first descriptors of a Koan collection, so the forward walk stops early.</remarks>
+    public static SemanticCompositionSession? Find(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        lock (services)
+        {
+            foreach (var descriptor in services)
+            {
+                if (descriptor.ServiceType == typeof(SemanticCompositionSession)
+                    && !descriptor.IsKeyedService
+                    && descriptor.ImplementationInstance is SemanticCompositionSession session)
+                {
+                    return session;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Finds the composed catalog <typeparamref name="T"/> that <paramref name="services"/> holds, or adds the one
+    /// <paramref name="create"/> makes as an instance singleton. A declaration (<paramref name="operation"/> set) is
+    /// refused once this composition has frozen: the catalog then belongs to a built host and no longer changes.
+    /// </summary>
+    public T FindOrAddCatalog<T>(IServiceCollection services, Func<T> create, string? operation) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(create);
+        lock (services)
+        {
+            if (operation is not null && IsFrozen)
+            {
+                throw new InvalidOperationException(
+                    $"{operation} must be declared while Koan is composing the application, and this application's " +
+                    "composition is already complete. Place the declaration inside builder.Services.AddKoan(() => { ... }), " +
+                    "an IConfiguredEntity.Configure method or a Koan module registration method.");
+            }
+
+            var index = CatalogIndex(services);
+            if (index.TryGetValue(typeof(T), out var known)) return (T)known;
+
+            var catalog = ScanCatalog<T>(services);
+            if (catalog is null)
+            {
+                catalog = create() ?? throw new InvalidOperationException(
+                    $"The factory for composed catalog '{typeof(T).FullName}' returned null.");
+                services.AddSingleton(catalog);
+            }
+
+            index[typeof(T)] = catalog;
+            return catalog;
+        }
+    }
+
+    /// <summary>The composed catalog <typeparamref name="T"/> that <paramref name="services"/> holds, without adding one.</summary>
+    public T? FindCatalog<T>(IServiceCollection services) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        lock (services)
+        {
+            var index = CatalogIndex(services);
+            if (index.TryGetValue(typeof(T), out var known)) return (T)known;
+
+            var catalog = ScanCatalog<T>(services);
+            if (catalog is not null) index[typeof(T)] = catalog;
+            return catalog;
+        }
+    }
+
+    /// <summary>
+    /// The instance singleton of <typeparamref name="T"/> in <paramref name="services"/>; the last one wins, as in DI.
+    /// A collection copied from another carries its catalogs as descriptors, so the scan finds them on first use.
+    /// </summary>
+    public static T? ScanCatalog<T>(IServiceCollection services) where T : class
+    {
+        T? found = null;
+        foreach (var descriptor in services)
+        {
+            if (descriptor.ServiceType == typeof(T)
+                && !descriptor.IsKeyedService
+                && descriptor.ImplementationInstance is T instance)
+            {
+                found = instance;
+            }
+        }
+
+        return found;
+    }
+
+    // One Type -> instance index per collection this session composes. Keyed by collection, never shared across
+    // collections: a copy made before freezing starts empty and fills from its own descriptors.
+    private Dictionary<Type, object> CatalogIndex(IServiceCollection services)
+    {
+        lock (_gate)
+        {
+            if (!_catalogs.TryGetValue(services, out var index))
+            {
+                index = [];
+                _catalogs[services] = index;
+            }
+
+            return index;
         }
     }
 
