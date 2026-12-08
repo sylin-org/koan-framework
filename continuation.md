@@ -107,6 +107,6 @@ card named beside it.
 | `O4` | How null sort values are segmented when a sorted stream seeks (`R79`); reframed by the read window | `RW7` |
 | `O5` | The size gap after `Z2`: accept with revised estimates, or new cards | `C2` |
 | `O6` | What `dev` becomes on release (2.x or a new major), and the compatibility text in `CLAUDE.md` | release, after `C2` |
-| `O7` | The test host's default store: InMemory, or SQLite in memory per host so SQL paths stay tested | `T2` |
-| `O8` | Which Entities boot readies a table for: every Entity the host composed, or only those on its default route | `T2` |
-| `O9` | A hostless Entity call (no host scope in the flow): throw `MissingHost`, or the entry point always enters the scope so it cannot happen | `T4` |
+| `O7` | The test host's default store: InMemory, or SQLite in memory per host so SQL paths stay tested | decided 2026-12-08: the recommendation in the ledger |
+| `O8` | Which Entities boot readies a table for: every Entity the host composed, or only those on its default route | decided 2026-12-08: the recommendation in the ledger |
+| `O9` | A hostless Entity call (no host scope in the flow): throw `MissingHost`, or the entry point always enters the scope so it cannot happen | decided 2026-12-08: the recommendation in the ledger |
