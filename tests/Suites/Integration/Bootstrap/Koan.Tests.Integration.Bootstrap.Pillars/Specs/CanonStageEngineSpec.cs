@@ -19,6 +19,7 @@ public sealed class CanonStageEngineSpec
 {
     private static Task<IntegrationHost> StartHost()
         => PillarHost.Configure()
+            .WithWorkers() // the stage engine rides the job worker, which a test host holds unless asked
             .ConfigureServices(services => services.AddKoan())
             .Start();
 
