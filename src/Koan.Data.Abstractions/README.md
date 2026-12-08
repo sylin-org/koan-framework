@@ -14,8 +14,10 @@ dotnet add package Sylin.Koan.Data.Abstractions
 
 ## Meaningful use
 
-An adapter implements `IDataRepository<TEntity,TKey>` and, when applicable, `IQueryRepository<TEntity,TKey>`.
-It advertises only behavior it proves through the shared capability model:
+An adapter's `IDataStoreFactory` creates an `IDataStore<TEntity,TKey>`; the store declares each further capability
+by implementing its interface (`IStoreQuery<TEntity,TKey>`, `IBulkWrite<TEntity,TKey>`, and so on). It declares only
+behavior it proves. The Data pipeline binds those declarations once per route and reports them through the shared
+capability model:
 
 ```csharp
 var capabilities = DataCapabilities.For(repository, repository.GetType().Name);
@@ -37,13 +39,13 @@ Entity mutation contracts follow the same rule:
   `CompleteItemOutcomes`, one outcome per builder call in logical call order. `IBatchSet.Delete(id)` matches on
   identity alone, so Data dispatches only ids visible in the caller's scope; a delete it withholds reports `Missing`
   (DATA-0124).
-- `IDataAdapterFactory.ResolveStoreIdentity(services, source)` names the physical store a source opens, as a one-way
+- `IAdapterFactory.ResolveStoreIdentity(services, source)` names the physical store a source opens, as a one-way
   identity. Two sources reaching one database file, server database and schema, or directory return the same value;
   Data uses it to refuse a transfer onto its own container (DATA-0125). `null` falls back to the source plan.
-- `IDataAdapterFactory.ProveDistinctStores(services, source, other, ct)` answers whether two sources whose identities
+- `IAdapterFactory.ProveDistinctStores(services, source, other, ct)` answers whether two sources whose identities
   differ are proven to be different stores, from the stores themselves and without writing. A `Move` runs between two
   stores of one provider only when this returns true (DATA-0143); the default is false.
-- `IDataAdapterFactory.ReadStoreMarker(services, source, create, ct)` reads the store marker: one random id in the
+- `IAdapterFactory.ReadStoreMarker(services, source, create, ct)` reads the store marker: one random id in the
   reserved `StoreMarker.Name` (`__koan_store`) table, collection, key or file of the namespace the source addresses,
   created only under the source's DDL consent. Two endpoints are one store exactly when they read the same id; Move and
   cutover ask it before `ProveDistinctStores` (DATA-0148). The marker is never listed as a container. `null` (the
@@ -143,7 +145,7 @@ for query ownership, capability semantics, and adapter compatibility rules.
 `IInsertOnlyRepository<TEntity,TKey>` is an optional native write guarantee, bound on
 `DataCapabilities.InsertOnly`. It inserts an absent physical identity and never replaces an existing row.
 Reuse `MutationResult` for Inserted/Committed or Conflict/NotCommitted with no existing entity.
-Ordinary `IDataRepository.Upsert` and `IMutationOutcomeRepository.UpsertWithOutcome` remain upserts.
+Ordinary `Upsert` and `UpsertWithOutcome` remain upserts.
 Unsupported identity shapes fail before persistence; ambiguous native outcomes remain failures.
 
 ## Enum storage contract

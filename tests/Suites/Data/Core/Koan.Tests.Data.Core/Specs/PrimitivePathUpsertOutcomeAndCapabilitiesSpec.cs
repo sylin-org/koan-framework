@@ -87,22 +87,15 @@ public sealed class PrimitivePathUpsertOutcomeAndCapabilitiesSpec
     }
 
     [Fact]
-    public void DataCapabilities_For_resolves_value_keyed_repository_without_IHasDataCapabilities()
+    public void DataCapabilities_For_does_not_read_the_interfaces_of_a_repository_that_bound_nothing()
     {
+        // The repository implements query, insert-only, conditional-write, outcome, bulk-remove and instruction
+        // interfaces, but no pipeline bound them: capabilities are bound per route, never read from an object.
         var caps = DataCapabilities.For(new RawGuidRepository(), "raw-guid");
 
         caps.Owner.Should().Be("raw-guid");
-        caps.Query.Should().BeTrue();
-        caps.Linq.Should().BeTrue();
-        caps.FastCount.Should().BeTrue();
-        caps.FilterSupport.Should().Be(FilterSupport.Full);
-        caps.InsertOnly.Should().BeTrue();
-        caps.ConditionalReplace.Should().BeTrue();
-        caps.MutationOutcomes.Should().BeTrue();
-        caps.RowScoped.Should().BeTrue();
-        caps.BulkRemove.Should().BeTrue();
-        caps.MaxRemoveItems.Should().Be(25);
-        caps.ReportsRemoveOutcomes.Should().BeTrue();
-        caps.Instructions.Should().BeTrue();
+        caps.AllCapabilityIds().Should().BeEmpty();
+        caps.Query.Should().BeFalse();
+        caps.InsertOnly.Should().BeFalse();
     }
 }

@@ -116,8 +116,7 @@ public static class ServiceCollectionExtensions
             static services => services.GetRequiredService<Routing.SourceBindings>());
 
         services.AddSingleton<Routing.DataProviderCatalog>(sp => new Routing.DataProviderCatalog(
-            sp.GetServices<IDataAdapterFactory>().Cast<IAdapterFactory>()
-                .Concat(sp.GetServices<Abstractions.Stores.IDataStoreFactory>()),
+            sp.GetServices<Abstractions.Stores.IDataStoreFactory>(),
             sp.GetService<Koan.Core.Composition.KoanApplicationReferenceManifest>()));
         services.AddSingleton(sp => new DataProviderSetup(
             sp,
@@ -150,7 +149,7 @@ public static class ServiceCollectionExtensions
         // Registered by default so DataService.Direct(...) works out-of-box — no separate AddKoanDataDirect().
         services.AddSingleton<Direct.IDirectDataService, Direct.DirectDataService>();
         // EntitySchemaGuard + ISchemaHealthContributor were removed in DATA-0095 Phase 1c.1.
-        // Adapters now implement IDataRepository.EnsureReady directly; the facade calls it.
+        // Readiness runs through the store path and the source binding node.
         services.AddSingleton<DataDiagnostics>();
         services.AddSingleton<IDataDiagnostics>(sp => sp.GetRequiredService<DataDiagnostics>());
         // Relationship metadata scanning (ParentAttribute, etc.)

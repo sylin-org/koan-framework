@@ -127,7 +127,7 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
     }
 
     [Fact]
-    public async Task Cross_tenant_ManagedFieldWriteScope_refuses_overwriting_or_deleting_other_tenants_docs_in_Batch_Save()
+    public async Task Cross_tenant_managed_values_refuse_overwriting_or_deleting_other_tenants_docs_in_Batch_Save()
     {
         var scopeField = ConformanceScope.StorageName("unit_tenant");
         await using var server = new StubCouchDbServer();

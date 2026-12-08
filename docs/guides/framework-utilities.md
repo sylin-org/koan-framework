@@ -136,8 +136,7 @@ An implementation assembly contains at most one concrete `KoanModule`.
   before any hosted service's `StartAsync` (ARCH-0140). Folds the "register a bootstrap `IHostedService` for
   startup" idiom into one verb.
 - `void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)` (virtual) — publish
-  provenance. Named `Report` (not `Describe`) to disambiguate from per-provider capabilities
-  (`IDescribesCapabilities.Describe`, ARCH-0084).
+  provenance.
 - `void ReportComposition(KoanCompositionBuilder composition, IServiceProvider services)` (virtual) —
   optionally project already-resolved safe decisions from this active retained module. Do not perform
   provider election, structural contribution, or application work here.

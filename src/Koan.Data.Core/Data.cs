@@ -1318,11 +1318,10 @@ public static partial class Data<TEntity, TKey>
     }
 
     internal static bool SupportsUnorderedStream()
-        => Repo is EntityInterceptorPipeline<TEntity, TKey> pipeline &&
-           (pipeline.UsesPrimitiveStore || DataCapabilities.For(pipeline).BoundedPaging);
+        => Repo is EntityInterceptorPipeline<TEntity, TKey>;
 
-    /// <summary>Internal unordered Entity enumeration for framework-maintained catalogues. Primitive stores expose
-    /// their lazy Scan; legacy stores retain the normal bounded ordered stream contract.</summary>
+    /// <summary>Internal unordered Entity enumeration for framework-maintained catalogues: the store's lazy Scan, or
+    /// the ordered stream when the filter carries a counterpart predicate.</summary>
     internal static async IAsyncEnumerable<TEntity> UnorderedStream(
         QueryDefinition query,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)

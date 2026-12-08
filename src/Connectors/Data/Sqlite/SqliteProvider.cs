@@ -174,7 +174,7 @@ public sealed partial class SqliteProvider :
 
                     // Non-creating policies (External, ReadOnly, NoDdl, Validate) validate schema over ConnectionUse.ReadOnly
                     // so missing tables/files raise SchemaMismatchException without touching disk.
-                    if (!plan.UsesLegacyProvisioningReadiness || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
+                    if (!plan.MayProvisionStorage || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
                         return ValueTask.FromResult(DataTargetValidation.Present);
 
                     return ValueTask.FromResult(DataTargetValidation.Missing(
@@ -197,7 +197,7 @@ public sealed partial class SqliteProvider :
                     ct.ThrowIfCancellationRequested();
                     if (route.Local is { IsInMemory: false } local && !File.Exists(local.Path))
                     {
-                        if (!plan.UsesLegacyProvisioningReadiness || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
+                        if (!plan.MayProvisionStorage || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
                             return StepVerdict.Fine;
                         return StepVerdict.CouldNot(
                             AdapterReason.Unreachable,

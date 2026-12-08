@@ -81,7 +81,7 @@ internal static class DataLifecyclePipeline
                         untilChanged: validation.UntilChanged);
 
                 case DataTargetValidationKind.Missing:
-                    if (!hasProvision || !plan.UsesLegacyProvisioningReadiness)
+                    if (!hasProvision || !plan.MayProvisionStorage)
                     {
                         if (validation.Error is { } missingError) throw missingError();
                         return StepVerdict.CouldNot(

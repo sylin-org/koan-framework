@@ -23,17 +23,17 @@ using Koan.Data.Core.Transactions;
 namespace Koan.Data.Core;
 
 /// <summary>
-/// Adds cross-cutting behaviors on top of an underlying repository:
+/// Adds cross-cutting behaviors on top of the store path (<see cref="IStorePath{TEntity,TKey}"/>):
 /// - Ensures identifiers for all upserts (single, many, batch)
 /// - Auto-updates [Timestamp] fields on save operations
 /// - Owns host-composed Entity Lifecycle around materialization, upsert, and removal
 /// - Advertises query/write capabilities
 /// - Bridges the structured query (<see cref="IQueryRepository{TEntity,TKey}"/>) and raw query
-///   (<see cref="IRawQueryRepository{TEntity,TKey}"/>) surfaces of the inner adapter
+///   (<see cref="IRawQueryRepository{TEntity,TKey}"/>) surfaces of the store
 /// - Forwards instruction execution when supported by the adapter
 /// - Honours <b>managed fields</b> (DATA-0105 §3b) — the invisible framework-managed isolation discriminators a
 ///   cross-cutting module registers (e.g. Koan.Tenancy). The pipeline is the gateway for the repository path: it
-///   stamps the managed value on writes (the inner adapter persists + verifies it), AND-folds a managed predicate
+///   stamps the managed value on writes (the store persists + verifies it), AND-folds a managed predicate
 ///   into reads, lowers key-ops to managed-scoped queries (IDOR), scopes RemoveAll/DeleteAll, and fails closed on
 ///   the paths the managed predicate cannot cover (raw / conditional-replace / a non-isolating adapter).
 /// Provider/module decorators sit inside this pipeline. This is the one application-facing Data boundary,
@@ -68,7 +68,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     // The one way the pipeline reaches its store (D5b): every store call goes through this path, told its operation.
     private readonly IStorePath<TEntity, TKey> _path;
-    internal bool UsesPrimitiveStore => _path.Capabilities.Primitive;
     private readonly StorageWritePlan _writePlan;
     private readonly StorageFieldTransformPlan _fieldTransforms;
     private readonly StorageFieldTransformPlan.Compiled _fieldTransform;
@@ -127,7 +126,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     internal EffectiveStoragePolicy StoragePolicy { get; }
 
     public EntityInterceptorPipeline(
-        IDataRepository<TEntity, TKey>? inner,
+        IStorePath<TEntity, TKey> path,
         IReadFilterContributor[]? readContributors = null,
         EntityLifecyclePlan<TEntity>? lifecycle = null,
         DataSubjectScope? scope = null,
@@ -142,11 +141,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         IStoreGeneratedIdentity? identity = null,
         Model.EntityCatalog? catalog = null,
         SourceBinding? sourceBinding = null,
-        IServiceProvider? services = null,
-        IStorePath<TEntity, TKey>? path = null)
+        IServiceProvider? services = null)
     {
-        // The host hands the path it built and decorated; a pipeline built alone reaches its repository directly.
-        _path = path ?? new LegacyPath<TEntity, TKey>(inner ?? throw new ArgumentNullException(nameof(inner)));
+        // The host hands the path it built and decorated.
+        _path = path ?? throw new ArgumentNullException(nameof(path));
         var bound = _path.Capabilities.Bound;
         var excludeTtlReadFilter = !bound.Query && bound.NativeExpiry;
         var applicableContributors = (readContributors ?? Array.Empty<IReadFilterContributor>())
@@ -444,11 +442,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 "none available the call fails closed under an active scope rather than read across scopes.");
     }
 
-    private void RequireQuery()
-    {
-        if (!_path.Capabilities.Query) throw LegacyPath<TEntity, TKey>.QueryUnsupported();
-    }
-
     public DataCapabilities Capabilities => _path.Capabilities.Bound;
 
     public bool SupportsQuery => _path.Capabilities.Bound.Query;
@@ -549,9 +542,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 ct);
             if (!scope.Bound.ContainerParticles.IsEmpty || scope.Bound.PhysicalSource is not null)
                 RequireScopeStatic();
-            // On the primitive path the pipeline reads the binding/source node readiness status;
-            // legacy stores keep EnsureReady inside the bridge on unrestricted sources only.
-            if (ensureReadiness && (_path.Capabilities.Primitive || _sourcePlan.UsesLegacyProvisioningReadiness))
+            // The pipeline reads the binding/source node readiness status.
+            if (ensureReadiness)
                 await _path.EnsureReady(scope, ct);
             // DATA-0183 trap 5: a store-generated key (a rowid, an identity column) is exempt from the Id validation
             // rules exactly as an explicit map's generated key is. Asked once; a bind refusal propagates uncached.

@@ -251,7 +251,7 @@ public sealed class DataSourceRegistry
 
     /// <summary>
     /// Binds how the host resolves a source's physical store: the elected provider's
-    /// <see cref="Abstractions.IRecordStoreFactory.ResolveStoreIdentity"/>, through its own route resolution. Bound once,
+    /// <see cref="Abstractions.IAdapterFactory.ResolveStoreIdentity"/>, through its own route resolution. Bound once,
     /// at host composition; a registry with no binding keeps the declared identity.
     /// </summary>
     internal void BindPhysicalIdentity(Func<string, string, string?> resolve)
@@ -526,7 +526,7 @@ public sealed class DataSourceRegistry
 
     /// <summary>
     /// The one-way identity Koan derives from connection material: a SHA-256 hex digest, or <c>none</c> for a blank
-    /// value. Adapters use it for <see cref="Abstractions.IRecordStoreFactory.ResolveStoreIdentity"/>, so store and
+    /// value. Adapters use it for <see cref="Abstractions.IAdapterFactory.ResolveStoreIdentity"/>, so store and
     /// plan connection identities are reduced the same way and neither retains the raw value.
     /// </summary>
     public static string IdentityOf(string? value) => Identity(value);

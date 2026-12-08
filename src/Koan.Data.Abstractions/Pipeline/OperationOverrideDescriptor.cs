@@ -6,7 +6,7 @@ namespace Koan.Data.Abstractions.Pipeline;
 /// an operation <i>means</i> something other than its default — the canonical case is soft-delete: <c>Delete</c> ⇒
 /// set <see cref="Field"/> to <see cref="OnDeleteValue"/> instead of physically removing the row. The facade applies
 /// it at the delete chokepoint: it loads the visible (read-scoped) row and re-persists it with the field set, through
-/// the UNGUARDED operation-override write channel (<see cref="ManagedFieldWriteScope.Overrides"/>) so the mutable
+/// the UNGUARDED operation-override write channel (the overrides of the store call) so the mutable
 /// state field is injected but never wrongly conflict-guarded.
 ///
 /// <para>All OTHER isolation is retained — the load is still read-scoped (tenant / moderation IDOR), so a soft-delete

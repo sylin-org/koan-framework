@@ -234,7 +234,6 @@ internal sealed class SourceBinding : IDataStoreBinding, IBindingContext
             {
                 IDataStoreFactory primitive => new PrimitivePath<TEntity, TKey>(
                     this, primitive.Create<TEntity, TKey>(_services, this), primitive.Profile),
-                IDataAdapterFactory legacy => new LegacyPath<TEntity, TKey>(legacy.Create<TEntity, TKey>(_services, Source)),
                 _ => throw new InvalidOperationException($"Record factory '{Factory.Provider}' does not create a store.")
             };
             Volatile.Write(ref _path, path);

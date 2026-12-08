@@ -154,7 +154,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 ? typed
                 : (TResult)Convert.ChangeType(cleared, typeof(TResult), System.Globalization.CultureInfo.InvariantCulture);
         }
-        // Schema investigation never runs readiness (DATA-0183, ruling Q4): legacy readiness can provision a table or a
+        // Schema investigation never runs readiness (DATA-0183, ruling Q4): readiness can provision a table or a
         // file, and a Columns binding's readiness would throw its refusals instead of reporting them.
         await using var operationScope = await Guard(
             effect,

@@ -10,8 +10,7 @@ namespace Koan.Data.Core.Stores;
 /// <summary>
 /// The record pipeline's way to its store (adapter convergence D5b): every store call the pipeline makes, each told the
 /// operation it serves and, for a write, the values it stamps. The pipeline keeps discovering what its store can do; it
-/// reaches the store only through this path. <see cref="LegacyPath{TEntity,TKey}"/> serves a legacy repository by
-/// setting the ambient frame around each call; D5c gives primitive stores the same inputs explicitly.
+/// reaches the store only through this path, which hands the store those inputs explicitly (D5c).
 /// </summary>
 internal interface IStorePath<TEntity, TKey>
     where TEntity : class, IEntity<TKey>

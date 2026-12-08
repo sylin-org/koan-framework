@@ -174,8 +174,8 @@ validation:
 - Native bulk methods execute once for the prepared set. A mismatched affected count is outcome-unknown and is never
   replayed. Lifecycle preparation completes for the whole set before dispatch; completion callbacks run only after
   an exact successful receipt.
-- Exact upsert insert/update distinction is optional and requires both `DataCapabilities.MutationOutcomes` and
-  `IMutationOutcomeRepository`. Ordinary `Save` remains the compact path when the distinction is irrelevant.
+- Exact upsert insert/update distinction (`DataCapabilities.MutationOutcomes`) is served by the store path for every
+  store. Ordinary `Save` remains the compact path when the distinction is irrelevant.
 - `IBatchSet.IsAtomic` and `IBatchSet.ReportsItemOutcomes` qualify the created execution seam. `BatchResult.Atomicity` and
   `CommitOutcome` report what occurred. Complete item outcomes are returned in logical builder order even when the
   provider groups native adds, updates, and deletes.

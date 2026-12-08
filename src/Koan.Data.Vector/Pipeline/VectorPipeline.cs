@@ -30,7 +30,7 @@ namespace Koan.Data.Vector.Pipeline;
 /// <summary>
 /// Rebuilt vector pipeline (vector §3–6, V4): executes <see cref="IVectorSearchRepository{TEntity, TKey}"/> over an
 /// <see cref="IVectorStore{TKey}"/> using <see cref="SourceBinding"/>, <see cref="VectorSpace"/>, and shared vector
-/// tools without setting or reading <see cref="CurrentDataOperation"/> (R60).
+/// tools, with no ambient operation frame (R60).
 /// </summary>
 internal sealed class VectorPipeline<TEntity, TKey> :
     IVectorSearchRepository<TEntity, TKey>,

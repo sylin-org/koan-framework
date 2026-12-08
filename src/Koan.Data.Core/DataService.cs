@@ -113,7 +113,7 @@ public sealed class DataService : IDataService
             StorageFacts.RecordConverterNotApplicable(_sp, typeof(TEntity), storagePolicy, rowConverter.ConverterType);
 
         var facade = new EntityInterceptorPipeline<TEntity, TKey>(
-            inner: null,
+            path,
             readContributors,
             lifecycle,
             scope,
@@ -127,8 +127,7 @@ public sealed class DataService : IDataService
             storagePolicy: storagePolicy,
             catalog: _sp.GetRequiredService<Model.EntityCatalog>(),
             sourceBinding: sourceBinding,
-            services: _sp,
-            path: path);
+            services: _sp);
 
         // Repository construction is the activation boundary: inspection and route description remain pure, while
         // any runtime path that actually asks for a repository makes that provider/source visible to readiness.

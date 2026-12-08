@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `Z1`. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
-> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done except the last legacy fakes; `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1` and `S2` done (S1 awaits review), 17 cards left. No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Next task:** card `M3`. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
+> **Latest slices:** `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -95,7 +95,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | Z0 | Clean start | Done | `d437cce49` | no stray test process; tree clean (planning docs already committed); `Koan.sln` build 0 errors |
 | S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, awaiting review | `76cd3e5ed` | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
 | S2 | The last legacy fakes | Done | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (10m37s); `Koan.Cache.Adapter.Redis.Tests` 23 passed, 1 skipped (Docker); no `IDataAdapterFactory`/`IRecordStoreFactory` in tests, samples, tools, templates |
-| Z1 | Delete the bridges | Not started | | |
+| Z1 | Delete the bridges | Done | `7485ef750` (core), `37c7db196` (naming), this commit (data) | build 0 errors; `Koan.Core.Tests` 599/599; `Koan.Tests.Data.Core` 1069/1069 (four bounded runs); `aot-lint` OK; `forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45); exit grep empty |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
 | T1 | Test hosts: measure one boot | Not started | | |
 | T2 | Test hosts: the test host shape, tables at boot per host | Not started | | |
@@ -127,10 +127,10 @@ written.
 
 | Bridge | Users remaining |
 |---|---|
-| Legacy repository path (`LegacyPath`, D5b; with `LegacyStoreAmbient`, the one ambient frame) | one path (`EntityInterceptorPipeline._path`); the frame's setters: `LegacyPath` and `ScopedVectorRepository`; its record readers: `ManagedFieldWriteScope` and `CurrentDataOperation` through `ResolveStorage` in legacy framework/vector callers; Record-plane adapters remaining: **0** (`14/14` record stores converged onto `IDataStore`: InMemory D5c2, Json D5e, Redis KV2, DynamoDB KV3b, SQLite RL6, PostgreSQL RL8, CockroachDB RL9, DuckDB RL10, SQL Server RL11, MySQL RL12, Firebird RL13, CouchDB X1, Couchbase X2, Mongo X4); only `ScopedVectorRepository` remains on vector |
+| Legacy repository path (`LegacyPath`, D5b; with `LegacyStoreAmbient`, the one ambient frame) | **Deleted** (`Z1`): `LegacyPath`, `IDataAdapterFactory` and `IRecordStoreFactory` are gone; the pipeline is built on an `IStorePath` only, and `SourceBinding` opens a `PrimitivePath` only (`LegacyStoreAmbient` went in ARCH-0152 M4) |
 | Legacy vector repository path (`IVectorSearchRepository` + `ScopedVectorRepository`, V4) | **Deleted** (`V16a` removed the wrapper, `V16b` the naming bridge): all `11/11` vector stores are converged onto `IVectorStore<TKey>` / `VectorPipeline<TEntity, TKey>`, and `IVectorSearchRepository` remains only as the pipeline's facade contract |
-| `IDescribesCapabilities` for non-data families | 43 files in `src` and `tests` reference it; no reader added since |
-| Ambient current data operation (`CurrentDataOperation`; D3b1 as `CurrentStorageVariants`, widened to the vector plane in D3b2, carrying the whole `DataOperationContext` since D4a) | one setter (`LegacyPath` since D5b) and `SourceBindings.Find` through `ResolveStorage`; **record** setters/readers: `0` stores (`14/14` converged); **vector** setters/readers: `0` (all 11 stores, `ScopedVectorRepository` in V16a, and `VectorAdapterNaming` in V16b removed) |
+| `IDescribesCapabilities` for non-data families | **Deleted** (`Z1`, `7485ef750`): the interface and `CapabilityResolver`, its only reader, are gone |
+| Ambient current data operation (`CurrentDataOperation`; D3b1 as `CurrentStorageVariants`, widened to the vector plane in D3b2, carrying the whole `DataOperationContext` since D4a) | **Deleted** (ARCH-0152 M4, `74a2c9553`; its last setter, `LegacyPath`, went in `Z1`) |
 
 ## Consolidation register
 
@@ -226,6 +226,11 @@ shape (ground rule 11), never a new check.
 | R83 | read-window sweep (2026-12-08) | A stream, keyset page or numbered page ends early or comes back short when the TTL scope is a residual: `QueryCandidates` filters the non-isolation scope in memory after the store took a full page (`EntityInterceptorPipeline.Reads.cs:177-196`), so the stream sees a short batch and stops (`QueryStreamCoordinator.cs:115,273`), a keyset page returns `Next = null` early (`Data.cs:1474`), and the page's total is copied stale. Only on a store that cannot push the TTL predicate. Verified by reading, not yet by a spec. | `EntityInterceptorPipeline` reads | Card `RW1` (red spec), green in `RW4`; not patched in place (owner, 2026-12-08) |
 | R84 | read-window sweep (2026-12-08) | Counterpart reads fold only the isolation scope (`EntityInterceptorPipeline.Reads.cs:611-620`), so the TTL scope is dropped and they can return expired rows. Reported by the sweep; not yet verified by a spec. | `EntityInterceptorPipeline` counterpart reads | Card `RW1` (red spec), green in `RW4` |
 | R85 | read-window sweep (2026-12-08) | `CascadeByParentIds` re-reads numbered page 1 while deleting and stops when page 1 holds no admitted row (`EntityOperations.KeyErased.cs:108-134`), leaving admitted rows behind. Reported by the sweep; not yet verified by a spec. | `EntityOperations.KeyErased` | Card `RW1` (red spec), green in `RW5` |
+| R86 | Z1 (2026-12-08) | `QueryStreamCoordinator.Execute` keeps its repository branch (the one that is not a pipeline): `Data<TVariant>.Stream` hands it an `EntityVariantRepository` (`Polymorphism/EntityVariantRepository.cs`), the exact-variant view over the root's pipeline. The card deletes that branch only "if nothing else calls them". A variant stream is the root's stream with a variant filter | The read executor (`RW4`) | Card `RW4`: the continuation machine serves a variant read through the root pipeline; the repository branch goes with the coordinator |
+| R87 | Z1 (2026-12-08) | `IDataRepositoryTraits` / `DataRepositoryTraits` have no implementer and no reader: the deleted reflective `DataCapabilities.FromRepository` was the only one. Its doc still calls it transitional for legacy repositories | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
+| R88 | Z1 (2026-12-08) | `IMutationOutcomeRepository<,>` has no implementer in `src`; its readers (`LegacyPath`, the reflective reader) are deleted. The store path serves `UpsertWithOutcome` for every store (`PrimitivePath` sets `MutationOutcomes`). Text that named it as a seam is corrected in `Z1` | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
+| R89 | Z1 (2026-12-08) | `DataCapabilities.Primitive` and `StorePathCapabilities.Primitive` are true on every bound path now that `PrimitivePath` is the only path; the flag distinguishes nothing | `Koan.Data.Abstractions` capability model | Delete in `Z3`, with the `Primitive` capability id if one is published |
+
 ## Owner decisions
 
 Nine are waiting (2026-12-08). None blocks the phase 5 queue before the card named in its last column. The
@@ -4768,3 +4773,109 @@ in this spec.
 does not offer), Docker.
 
 **Bridges.** None added. The legacy factory contracts now have no user outside `src`.
+
+### 2026-12-08 — Phase 5 (Z1): the bridges are deleted
+
+Three commits: Core alone (`7485ef750`), a naming fix the Core proof found (`37c7db196`), then data (this commit).
+
+**Core (`7485ef750`).** `IDescribesCapabilities` and `CapabilityResolver` are deleted: the resolver held nothing but
+the branch that read the interface, and nothing called it outside one test. The comments in `CapabilitySet.CopyInto`
+and `KoanModule` (class remarks and `Report`) no longer name it. `Koan.Core.Tests` 599/599.
+
+**Naming (`37c7db196`).** The first `Koan.Core.Tests` run failed `AsyncSuffixConformanceSpec`. Six members with an
+`Async` suffix came from earlier convergence work, not from Z1: `MongoStore.EnsureAsync`,
+`VectorPipeline.IsMissingExternalReadAsync`, `VectorVariantLifecycle.ValidateAsync`/`ProvisionAsync`/`VerifyAsync`, and
+`IVectorRuntime.RentAsync` with its implementation and the private `Vector.RentAsync`. They are renamed to the plain
+verb; no name collided. Proof: `Koan.Core.Tests` 599/599; `Koan.Data.VectorAdapterSurface.InMemory.Tests` 49/49.
+
+**Data (this commit).**
+
+1. **Deleted.** `LegacyPath.cs`, `IDataAdapterFactory.cs` and `IRecordStoreFactory.cs`. `IRecordStoreFactory` was an
+   empty marker, so `IDataStoreFactory` now derives `IAdapterFactory` directly and nothing moves. Also gone: the
+   reflective `DataCapabilities.FromRepository`/`FromRepositoryType` with `FindInterface` and `ReadProperty`.
+   `DataCapabilities.For` returns the capabilities a pipeline bound (`IHasDataCapabilities`) or an empty set. It never
+   reads an object's interfaces.
+2. **Users removed.**
+   - `SourceBinding.Path` has no legacy arm.
+   - `DataProviderCatalog` is built from `IDataStoreFactory` services alone.
+   - The pipeline's constructor takes `IStorePath<TEntity, TKey> path` as its required first parameter; the `inner`
+     repository and its fallback are gone (`DataService` builds it that way).
+   - `RequireQuery` and `LegacyPath.QueryUnsupported` are gone: `Query` is true on every path (`PrimitivePath` sets
+     it; `CachedPath` and `DelegatingStorePath` pass it through).
+   - Readiness no longer tests `Primitive || UsesLegacyProvisioningReadiness`: it always ran, because every path was
+     primitive.
+   - `UsesPrimitiveStore` is gone. The stream coordinator recognises a pipeline by type, and
+     `Data.SupportsUnorderedStream` is a type check.
+3. **Renamed, not removed.** `DataSourcePlan.UsesLegacyProvisioningReadiness` is a real predicate, *Managed and
+   ReadWrite: Koan may create this source's storage*. It is used by `DataLifecyclePipeline`, the DuckDB and SQLite
+   providers and `RelationalStore.Schema`, so it is renamed `MayProvisionStorage`.
+4. **Kept, with a register row.** `QueryStreamCoordinator.Execute`'s repository branch still has a user:
+   `Data<TVariant>.Stream` hands it an `EntityVariantRepository`, which is not a pipeline. The card deletes the branch
+   only "if nothing else calls them", so it stays, and the RW4 card now says its executor serves variant reads (`R86`).
+5. **Comments and documents** that named the deleted contracts:
+   - `IAdapterFactory`, `IStorePath`, `DataSourceRegistry` (two), `OperationOverrideDescriptor` and
+     `ManagedFieldJsonInjector` (two);
+   - the pipeline's class remarks ("underlying repository", "inner adapter"), `Data.UnorderedStream`,
+     `ServiceCollectionExtensions`, `VectorPipeline` (a `cref` to the deleted `CurrentDataOperation`), the
+     `Koan.Data.Abstractions.csproj` comment on its `InternalsVisibleTo` entries, and `EntityInterceptorPipeline.Facets`;
+   - `Koan.Data.Abstractions` README (the adapter contract is now the store factory and store) and TECHNICAL, the
+     `Koan.Data.Core` TECHNICAL, the SQLite TECHNICAL, `docs/guides/framework-utilities.md` and
+     `docs/reference/glossary.md` (a connector implements `IDataStoreFactory`).
+   - A CouchDB test named for `ManagedFieldWriteScope` is renamed `Cross_tenant_managed_values_refuse_...`.
+   - `docs/engineering/adapter-standards.md` no longer cites `LegacyPath`.
+   - Architecture, assessment and initiative documents that still name the old types are history and are left for `Z3`.
+
+**The card missed three specs.** `ConditionalPublicationSemanticsSpec`, `EntityExecutionSemanticsSpec` and
+`SourcePolicySpec` built the pipeline over legacy repository fakes (42 constructions). They are migrated in this
+commit. Every fake is now a primitive store built on a new test helper,
+`tests/Suites/Data/Core/Koan.Tests.Data.Core/Support/SpecStores.cs`:
+- `SpecStores.Host` starts an `AddKoan()` host;
+- `host.Path(store)` builds a `PrimitivePath` over the Entity's real binding;
+- `SpecStore<TEntity,TKey>` is a dictionary-backed `IDataStore` and `IDataTargetLifecycle` that counts reads, writes
+  and the readiness and provisioning steps. A store declares its optional primitives through `ICapabilitySource`, so
+  "not advertised" really leaves the interface off the path.
+
+A receipt lie a store can no longer tell (a store's `Insert` returns a bool; `WriteMany` returns no count) now comes
+from a `DelegatingStorePath` decorator (`LyingPath`). Path-level observations use another one (`SpyPath`). No test was
+removed and no test is flagged. The kept rows are in the worker's table; the rows that changed:
+
+| Test method | Verdict | Old → new expectation, and why |
+|---|---|---|
+| `Impossible_insert_receipts_never_complete_or_replay` | changed (source of the lie) | The forged insert receipt comes from `LyingPath` over a real insert; expectation unchanged (refused, `Unknown`, no `AfterUpsert`, one insert). |
+| `Get_many_normalizes_cardinality_order_duplicates_and_missing_slots`, renamed `Get_many_normalizes_order_duplicates_and_missing_slots` | changed (fixture) | The old repository returned 2 rows for 4 ids; a bulk read answers one slot per key, so the store returns 4 slots out of order. Same normalised result. The refusal of a short bulk read (`PrimitivePath.GetMany`) had no test: `Get_many_rejects_a_bulk_read_that_returns_fewer_slots_than_keys` is added (review finding). |
+| `Atomic_batch_rejects_before_deferred_load_or_native_save_without_exact_seam` | changed (fixture) | "Advertises atomic but the native batch is not" cannot exist on a store: declaring and executing are one interface. The store has no `IAtomicBatch`; expectation unchanged. |
+| `Batch_facade_exposes_only_the_execution_capabilities_proved_by_both_provider_and_native_batch`, renamed `..._the_store_declares` | changed | Unadvertised half: `IsAtomic` false and `ReportsItemOutcomes` true → both false. Item outcomes come only from `IAtomicBatch`; the composed batch reports counts. |
+| `Inexact_bulk_receipt_is_unknown_and_never_replayed` | changed (source of the lie) | The short count comes from `LyingPath`; expectation unchanged. |
+| `Exact_upsert_outcome_is_capability_and_native_seam_coupled`, renamed `..._is_served_by_the_store_path` | changed | The outcome needed an advertised repository capability; the path serves it for every store (a missing mechanism, served). Same assertions. |
+| `External_read_skips_legacy_provisioning_readiness_and_dispatches_once`, renamed `External_read_validates_its_target_but_never_provisions_it` (theory) | changed | Readiness was skipped on an External source. Now readiness always runs through the binding node and provisioning is gated by `MayProvisionStorage`. Target present: validate 1, provision 0, read 1. Missing: `NodeNotReadyException`, provision 0, read 0. Not provisioning is what the old test protected. |
+| `Ordinary_read_retains_legacy_readiness_until_adapters_earn_the_new_stage_contract`, renamed `Ordinary_read_provisions_a_missing_target_once_through_its_binding_node` | changed | Repository `EnsureReady` once → on a Managed/ReadWrite source a missing target is validated and provisioned once across two reads. |
+| `Managed_delete_all_selects_repository_contract_once_without_instruction_probe`, renamed `..._selects_the_store_path_contract_once_...` | changed | The repository's `DeleteAll` returned a fake 7; the path's `DeleteAll` runs once over 7 seeded rows and returns the real 7. |
+| `PrimitivePathUpsertOutcomeAndCapabilitiesSpec.DataCapabilities_For_resolves_value_keyed_repository_without_IHasDataCapabilities`, renamed `DataCapabilities_For_does_not_read_the_interfaces_of_a_repository_that_bound_nothing` | changed | The reflective reader is deleted: a repository that implements data interfaces but bound nothing yields an empty set. |
+| `CapabilityResolverTests` (three methods) | changed | They proved the reflective reader. They now prove `For` returns bound capabilities, renames the owner, and is empty for an object that bound nothing. |
+
+`ConditionalProbe` became a private nested type: as a public nested Entity, its binding node was readied when the host
+started, so the hand-built store's lifecycle never ran and the readiness-hold test waited forever.
+
+**Review.** A workflow ran the migration (one worker) and then three read-only lenses over the whole diff: src
+correctness, spec fidelity, and completeness against the card. Each finding then went through a refutation pass. 9 of
+18 survived, all fixed here:
+- the stale `PrimitivePathUpsertOutcomeAndCapabilitiesSpec` test;
+- the untested short bulk read;
+- `CapabilityResolverTests` not proving "never reads interfaces" (now proved by the renamed parity spec above);
+- the `Data.UnorderedStream` comment;
+- the ledger's bridges rows;
+- two dead types (`R87`, `R88`).
+Refuted, among others: "`SupportsUnorderedStream` is constant" (variants make it false) and "the README example calls
+`For` on a store" (it is called on the pipeline).
+
+**Register.** `R86` (variant read → `RW4`), `R87` (`IDataRepositoryTraits` dead), `R88` (`IMutationOutcomeRepository`
+dead), `R89` (`Primitive` flag constant).
+
+**Exit.** `git grep -n -E 'IDataAdapterFactory|IRecordStoreFactory|LegacyPath<|IDescribesCapabilities|ManagedFieldWriteScope' -- src tests`
+is empty. The Bridges table reads "Deleted" on every row.
+
+**Proof.** `dotnet build Koan.sln --no-restore -p:NuGetAudit=false` 0 errors; `Koan.Core.Tests` 599/599; the three
+migrated classes 101/101 (worker); `Koan.Tests.Data.Core` **1069/1069** in four bounded runs (other classes 825 in 13 m 36 s; streaming 56 in 7 m 52 s; transfers 47 in 4 m; entities 141 in 8 m 9 s). The whole project no longer fits its 15-minute bound: host boots cost 2 to 6 s each today, and Z1 is not the cause (the transfer class takes 3 m 14 s on HEAD and 3 m 21 s with Z1). Cards `T1` to `T6` take that on; `aot-lint.ps1` OK;
+`forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45).
+
+**Bridges.** None added; three deleted.

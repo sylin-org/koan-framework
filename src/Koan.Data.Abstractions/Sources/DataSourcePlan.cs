@@ -70,7 +70,8 @@ public sealed class DataSourcePlan
     /// <summary>Koan:Data:Sources:{s}:ReadOnly; null honours each Entity's declaration. Never loosens Access.</summary>
     public bool? EntityReadOnly { get; init; }
 
-    public bool UsesLegacyProvisioningReadiness =>
+    /// <summary>A managed, read-write source: Koan may create its storage when it is missing.</summary>
+    public bool MayProvisionStorage =>
         StorageLifecycle == StorageLifecycle.Managed && Access == DataSourceAccess.ReadWrite;
 
     /// <summary>Rejects an operation that would exceed this immutable source ceiling.</summary>

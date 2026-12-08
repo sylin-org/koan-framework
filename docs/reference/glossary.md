@@ -80,10 +80,10 @@ executor"; the framework, not the adapter, owns fallback logic. Defined by
 [`IDataRepository<TEntity, TKey>`](../../src/Koan.Data.Abstractions/IDataRepository.cs).
 
 **Connector** — A referenceable package (e.g. `Koan.Data.Connector.Postgres`) that ships an
-adapter plus its storage-naming and repository-creation factory. Referencing a connector is
+adapter plus its storage-naming and store-creation factory. Referencing a connector is
 what makes its provider available for election (see *Reference = Intent*). The contract a
-connector implements is the adapter factory. Defined by
-[`IDataAdapterFactory`](../../src/Koan.Data.Abstractions/IDataAdapterFactory.cs).
+record connector implements is the store factory. Defined by
+[`IDataStoreFactory`](../../src/Koan.Data.Abstractions/Stores/IDataStoreFactory.cs).
 
 ## Query negotiation
 

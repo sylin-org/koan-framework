@@ -38,7 +38,7 @@ internal static class QueryStreamCoordinator
 
         ct.ThrowIfCancellationRequested();
 
-        if (repository is EntityInterceptorPipeline<TEntity, TKey> { UsesPrimitiveStore: true } primitive)
+        if (repository is EntityInterceptorPipeline<TEntity, TKey> primitive)
         {
             var primitiveSupport = primitive.FilterSupport;
             // A primitive scan is unordered, while Entity streams have a total order even without an explicit sort.

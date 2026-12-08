@@ -134,7 +134,7 @@ public sealed partial class DuckDbProvider :
                     if (File.Exists(local.Path))
                         return ValueTask.FromResult(DataTargetValidation.Present);
 
-                    if (!plan.UsesLegacyProvisioningReadiness || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
+                    if (!plan.MayProvisionStorage || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
                         return ValueTask.FromResult(DataTargetValidation.Present);
 
                     return ValueTask.FromResult(DataTargetValidation.Missing(
@@ -157,7 +157,7 @@ public sealed partial class DuckDbProvider :
                     ct.ThrowIfCancellationRequested();
                     if (route.Local is { IsInMemory: false } local && !File.Exists(local.Path))
                     {
-                        if (!plan.UsesLegacyProvisioningReadiness || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
+                        if (!plan.MayProvisionStorage || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
                             return StepVerdict.Fine;
                         return StepVerdict.CouldNot(
                             AdapterReason.Unreachable,

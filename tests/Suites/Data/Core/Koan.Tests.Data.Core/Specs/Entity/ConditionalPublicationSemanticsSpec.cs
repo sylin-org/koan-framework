@@ -4,7 +4,9 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
@@ -57,27 +59,29 @@ public sealed class ConditionalPublicationSemanticsSpec
     [Fact]
     public async Task Active_read_scope_refuses_before_readiness_or_mutation()
     {
-        var native = new ConditionalProbeRepository();
-        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native,
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var native = new ConditionalProbeStore();
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(host.Path(native),
             readContributors: [new ConditionalScope()]);
         await FluentActions.Invoking(() => facade.ConditionalReplace(
             new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old")))
             .Should().ThrowAsync<NotSupportedException>();
-        native.ReadyCalls.Should().Be(0);
+        native.ReadinessCalls.Should().Be(0);
         native.Calls.Should().Be(0);
     }
 
     [Fact]
     public async Task Lifecycle_cannot_substitute_a_different_runtime_entity_shape()
     {
-        var native = new ConditionalProbeRepository();
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var native = new ConditionalProbeStore();
         var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddBeforeUpsert(context =>
         {
             context.Current = new DerivedConditionalProbe { Id = context.Current.Id, Revision = "substituted" };
             return ValueTask.FromResult(context.Proceed());
         });
-        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(host.Path(native), lifecycle: lifecycle);
         await FluentActions.Invoking(() => facade.ConditionalReplace(
             new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old")))
             .Should().ThrowAsync<NotSupportedException>();
@@ -137,11 +141,13 @@ public sealed class ConditionalPublicationSemanticsSpec
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var native = new ConditionalProbeRepository { Ready = async ct => { entered.SetResult(); await release.Task.WaitAsync(ct); } };
-        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native);
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var native = new ConditionalProbeStore { Ready = async ct => { entered.SetResult(); await release.Task.WaitAsync(ct); } };
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(host.Path(native));
         var values = new object?[] { "old" };
         var pending = facade.ConditionalReplace(new() { Id = "one", Revision = "new" }, Filter.In("Revision", values));
-        await entered.Task;
+        if (await Task.WhenAny(entered.Task, pending) == pending) await pending;
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         values[0] = "changed-capture";
         release.SetResult();
         (await pending).Should().BeTrue();
@@ -164,8 +170,9 @@ public sealed class ConditionalPublicationSemanticsSpec
             return ValueTask.FromResult(context.Proceed());
         });
         lifecycle.AddAfterUpsert(_ => { after++; return ValueTask.CompletedTask; });
-        var native = new ConditionalProbeRepository();
-        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var native = new ConditionalProbeStore();
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(host.Path(native), lifecycle: lifecycle);
         (await facade.ConditionalReplace(new() { Id = "one", Revision = "new" },
             Filter.Eq("Revision", conflict ? "stale" : "old"))).Should().Be(!conflict);
         before.Should().Be(1);
@@ -179,11 +186,12 @@ public sealed class ConditionalPublicationSemanticsSpec
     [InlineData(true)]
     public async Task Exceptions_after_native_commit_do_not_replay_or_imply_rollback(bool duringNativeReturn)
     {
-        var native = new ConditionalProbeRepository { ThrowAfterCommit = duringNativeReturn };
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var native = new ConditionalProbeStore { ThrowAfterCommit = duringNativeReturn };
         var after = 0;
         var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddAfterUpsert(_ => { after++; throw new IOException("after-write observer failed"); });
-        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(host.Path(native), lifecycle: lifecycle);
         await ((Func<Task>)(() => facade.ConditionalReplace(new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old"))))
             .Should().ThrowAsync<IOException>();
         native.Stored!.Revision.Should().Be("new");
@@ -197,7 +205,8 @@ public sealed class ConditionalPublicationSemanticsSpec
     [InlineData("cancel")]
     public async Task Preparation_cannot_retarget_or_dispatch_after_cancellation(string change)
     {
-        var native = new ConditionalProbeRepository();
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var native = new ConditionalProbeStore();
         var selected = new DataRouteBinding(DataSourcePlan.Default, DataRouteOrigin.Default, 1, 1);
         var current = selected;
         using var cancellation = new CancellationTokenSource();
@@ -209,7 +218,7 @@ public sealed class ConditionalPublicationSemanticsSpec
             if (change == "cancel") cancellation.Cancel();
             return ValueTask.FromResult(context.Proceed());
         });
-        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle,
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(host.Path(native), lifecycle: lifecycle,
             routeBinding: selected, routeIsCurrent: binding => binding == current);
         var failure = await Record.ExceptionAsync(() => facade.ConditionalReplace(
             new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old"), cancellation.Token));
@@ -229,10 +238,11 @@ public sealed class ConditionalPublicationSemanticsSpec
     [InlineData("blank-key")]
     public async Task Unsupported_intent_refuses_before_readiness_and_lifecycle(string kind)
     {
-        var native = new ConditionalProbeRepository { Advertise = kind != "capability" };
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var native = new ConditionalProbeStore { Advertise = kind != "capability" };
         var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddBeforeUpsert(_ => throw new Exception("Must not run lifecycle"));
-        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(host.Path(native), lifecycle: lifecycle);
         Filter guard = kind switch
         {
             "counterpart" => Filter.SameIdIn<ConditionalProbe>(row => true, ""),
@@ -243,7 +253,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         await ((Func<Task>)(() => facade.ConditionalReplace(
             new() { Id = kind == "default-key" ? null! : kind == "blank-key" ? "  " : "one", Revision = "new" }, guard)))
             .Should().ThrowAsync<NotSupportedException>();
-        native.ReadyCalls.Should().Be(0);
+        native.ReadinessCalls.Should().Be(0);
         native.Calls.Should().Be(0);
         native.Stored!.Revision.Should().Be("old");
     }
@@ -275,7 +285,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         else stored.Should().BeNull();
     }
 
-    public class ConditionalProbe : Entity<string>
+    private class ConditionalProbe : Entity<string>
     {
         public string Revision { get; set; } = "";
         [Secret] public string Secret { get; set; } = "";
@@ -296,38 +306,32 @@ public sealed class ConditionalPublicationSemanticsSpec
         public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.None;
     }
 
-    private sealed class ConditionalProbeRepository : IDataRepository<ConditionalProbe, string>,
-        IConditionalWriteRepository<ConditionalProbe, string>, IQueryRepository<ConditionalProbe, string>
+    private sealed class ConditionalProbeStore : SpecStore<ConditionalProbe, string>,
+        IConditionalReplace<ConditionalProbe, string>, ICapabilitySource
     {
-        public ConditionalProbe? Stored { get; private set; } = new() { Id = "one", Revision = "old" };
+        public ConditionalProbeStore() => Seed(new ConditionalProbe { Id = "one", Revision = "old" });
+        public ConditionalProbe? Stored => Records.GetValueOrDefault("one")?.Entity;
         public bool Advertise { get; init; } = true;
         public bool ThrowAfterCommit { get; init; }
-        public Func<CancellationToken, Task>? Ready { get; init; }
-        public int ReadyCalls { get; private set; }
         public int Calls { get; private set; }
-        public bool SupportsConditionalReplace => Advertise;
-        public FilterSupport FilterSupport => FilterSupport.Full;
-        public Task<RepositoryQueryResult<ConditionalProbe>> Query(QueryDefinition query, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => throw new NotSupportedException();
-        public async Task EnsureReady(CancellationToken ct = default) { ReadyCalls++; if (Ready is not null) await Ready(ct); }
-        public Task<ConditionalProbe?> Get(string id, CancellationToken ct = default) => Task.FromResult(Stored);
-        public Task<IReadOnlyList<ConditionalProbe?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> ConditionalReplace(ConditionalProbe model, Filter guard, CancellationToken ct = default)
+
+        // The store declares conditional replacement only when advertised; without it the path has no such primitive.
+        public CapabilityBinding Capabilities => CapabilityBinding.Build(new object(), binding =>
+        {
+            if (Advertise) binding.Add<IConditionalReplace<ConditionalProbe, string>>(this);
+        });
+
+        public Task<bool> Replace(
+            RecordKey<string> key, StoredRecord<ConditionalProbe> record, Filter guard, ContainerName container, CancellationToken ct)
         {
             Calls++;
-            if (Stored is null || Stored.Id != model.Id || !InMemoryFilterEvaluator.Compile<ConditionalProbe>(guard)(Stored))
+            if (Records.GetValueOrDefault(key.Text) is not { } stored ||
+                !InMemoryFilterEvaluator.Compile<ConditionalProbe>(guard)(stored.Entity))
                 return Task.FromResult(false);
-            Stored = new() { Id = model.Id, Revision = model.Revision };
+            Records[key.Text] = new(new ConditionalProbe { Id = record.Entity.Id, Revision = record.Entity.Revision }, record.Managed, record.ExpiresAt);
             if (ThrowAfterCommit) throw new IOException("acknowledgement lost after write");
             return Task.FromResult(true);
         }
-        public Task<ConditionalProbe> Upsert(ConditionalProbe model, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<bool> Delete(string id, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> UpsertMany(IEnumerable<ConditionalProbe> models, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<int> DeleteAll(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => throw new NotSupportedException();
-        public IBatchSet<ConditionalProbe, string> CreateBatch() => throw new NotSupportedException();
     }
 }
 

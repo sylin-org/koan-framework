@@ -1,7 +1,7 @@
 namespace Koan.Data.Abstractions.Stores;
 
 /// <summary>Creates a primitive record store on the elected source.</summary>
-public interface IDataStoreFactory : IRecordStoreFactory
+public interface IDataStoreFactory : IAdapterFactory
 {
     StoreProfile Profile { get; }
 

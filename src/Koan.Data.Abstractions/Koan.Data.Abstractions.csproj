@@ -14,7 +14,7 @@
   <ItemGroup>
     <!-- Issued names (ContainerName, IndexName, FieldName) are constructed only by the framework's issuer in Koan.Data.Core. -->
     <InternalsVisibleTo Include="Koan.Data.Core" />
-    <!-- The legacy store ambient's setters are internal (D5b): these test assemblies enter a write scope directly. -->
+    <!-- Test assemblies that build issued names and internal Data abstractions directly. -->
     <InternalsVisibleTo Include="Koan.Data.AdapterSurface.TestKit" />
     <InternalsVisibleTo Include="Koan.Data.Connector.CouchDb.Tests" />
     <InternalsVisibleTo Include="Koan.Tests.Data.Core" />

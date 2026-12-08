@@ -14,7 +14,7 @@ namespace Koan.Data.Core;
 /// <list type="bullet">
 /// <item><b>Document &amp; relational serializers</b> invoke <see cref="Apply"/> from a
 /// <see cref="DefaultJsonTypeInfoResolver"/> modifier, adding serialize-only synthetic
-/// <see cref="JsonPropertyInfo"/> members reading <see cref="ManagedFieldWriteScope.Effective"/>.</item>
+/// <see cref="JsonPropertyInfo"/> members reading the managed values the store call carries.</item>
 /// <item><b>JSON-text stores</b> (Json and Redis) use <see cref="InjectManaged"/> / <see cref="ExtractManaged"/>
 /// to stamp and extract explicit per-record managed dictionaries on <see cref="JsonObject"/> documents.</item>
 /// </list>
@@ -23,7 +23,7 @@ public static class ManagedFieldJsonInjector
 {
     /// <summary>
     /// Appends one synthetic, serialize-only <see cref="JsonPropertyInfo"/> per managed field applicable to
-    /// <paramref name="typeInfo"/>, reading its value from <see cref="ManagedFieldWriteScope.Effective"/>.
+    /// <paramref name="typeInfo"/>, reading its value from <paramref name="managedValues"/>.
     /// No-op when no managed or scope fields apply.
     /// </summary>
     public static void Apply(

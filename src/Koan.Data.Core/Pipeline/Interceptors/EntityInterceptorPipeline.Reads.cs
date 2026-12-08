@@ -219,9 +219,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         using var partition = EntityContext.With(partition: query.Partition);
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = Array.Empty<Koan.Data.Abstractions.Sorting.SortSpec>() };
 
-        // A legacy adapter with provider-bounded paging uses the established ordered stream, which is a stronger
-        // contract than this internal caller needs. The primitive path alone can expose its genuinely lazy Scan.
-        if (!_path.Capabilities.Primitive || Filter.HasCounterpart(query.Filter))
+        // A counterpart filter is answered by the ordered stream; every other read uses the store's lazy Scan.
+        if (Filter.HasCounterpart(query.Filter))
         {
             var facts = _services?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
             var provider = _sourcePlan.Adapter ?? _path.Capabilities.Name;

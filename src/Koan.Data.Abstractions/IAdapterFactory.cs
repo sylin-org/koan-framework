@@ -6,8 +6,8 @@ namespace Koan.Data.Abstractions;
 /// The shared discovery / naming / source-routing surface for every Koan data adapter factory (ARCH-0103 §4.1 — the
 /// Moniker contract). A factory <em>announces</em> its provider key (via <see cref="INamingProvider.Provider"/>) and
 /// declarative aliases; the framework compiles and routes through this one
-/// surface regardless of whether the factory yields a record repository (<see cref="IDataAdapterFactory"/>) or a
-/// vector repository (<c>IVectorAdapterFactory</c>).
+/// surface regardless of whether the factory yields a record store (<see cref="Stores.IDataStoreFactory"/>) or a
+/// vector store (<c>IVectorAdapterFactory</c>).
 /// </summary>
 /// <remarks>
 /// The two <c>Create</c> surfaces stay specialized on their concrete sub-interfaces because their return types

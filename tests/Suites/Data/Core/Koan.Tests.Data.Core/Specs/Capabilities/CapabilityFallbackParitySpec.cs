@@ -83,11 +83,9 @@ public sealed class CapabilityFallbackParitySpec
         hiddenPath.Capabilities.Bound.InsertOnly.Should().BeFalse();
 
         var nativeRepo = new EntityInterceptorPipeline<ParityItem, string>(
-            inner: null,
             path: nativePath,
             services: host.Services);
         var hiddenRepo = new EntityInterceptorPipeline<ParityItem, string>(
-            inner: null,
             path: hiddenPath,
             services: host.Services);
 
@@ -195,8 +193,8 @@ public sealed class CapabilityFallbackParitySpec
         hc.AtomicBatch.Should().BeFalse();
         hc.IndexStore.Should().BeFalse();
 
-        var nativePipeline = new EntityInterceptorPipeline<ParityItem, string>(null, path: nativePath, services: host.Services);
-        var hiddenPipeline = new EntityInterceptorPipeline<ParityItem, string>(null, path: hiddenPath, services: host.Services);
+        var nativePipeline = new EntityInterceptorPipeline<ParityItem, string>(path: nativePath, services: host.Services);
+        var hiddenPipeline = new EntityInterceptorPipeline<ParityItem, string>(path: hiddenPath, services: host.Services);
 
         var items = new[]
         {
@@ -322,12 +320,10 @@ public sealed class CapabilityFallbackParitySpec
             factory.Create<ExpiringItem, string>(hostHidden.Services, hiddenTtlBinding));
 
         var nativeTtlPipeline = new EntityInterceptorPipeline<ExpiringItem, string>(
-            null,
             readContributors: [new TtlReadFilterContributor()],
             path: new PrimitivePath<ExpiringItem, string>(ttlBinding, nativeTtlStore, factory.Profile),
             services: host.Services);
         var hiddenTtlPipeline = new EntityInterceptorPipeline<ExpiringItem, string>(
-            null,
             readContributors: [new TtlReadFilterContributor()],
             path: new PrimitivePath<ExpiringItem, string>(ttlBinding, hiddenTtlStore, factory.Profile),
             services: host.Services);

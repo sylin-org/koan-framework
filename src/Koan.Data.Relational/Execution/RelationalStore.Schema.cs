@@ -74,7 +74,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
 
         var policy = _bindingPlan.EffectiveSchemaPolicy(container);
         var validation = await ValidateSchema(route, ct).ConfigureAwait(false);
-        var mayAutoProvision = SourcePlan.UsesLegacyProvisioningReadiness && policy.Ddl == RelationalDdlPolicy.AutoCreate;
+        var mayAutoProvision = SourcePlan.MayProvisionStorage && policy.Ddl == RelationalDdlPolicy.AutoCreate;
         var graph = _services.GetRequiredService<AdapterGraph>();
         var ddlGateOpen = mayAutoProvision &&
                           RelationalDdlGate.MayCreate(graph, SourcePlan, policy.Ddl, policy.AllowProductionDdl);
@@ -350,7 +350,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
                 }
                 default:
                 {
-                    if (SourcePlan.UsesLegacyProvisioningReadiness)
+                    if (SourcePlan.MayProvisionStorage)
                     {
                         findings.Add(Finding(SchemaInvestigationCodes.TableAbsent, SchemaFindingSeverity.Info, TableSubject,
                             $"Table {containerLabel} does not exist; Koan creates it on first use.", correction: null));

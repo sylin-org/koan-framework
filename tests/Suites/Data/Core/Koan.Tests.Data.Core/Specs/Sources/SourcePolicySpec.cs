@@ -12,6 +12,11 @@ using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Core.Direct;
 using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
+using Koan.Core.Nodes;
+using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Stores;
+using Koan.Tests.Data.Core.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -250,9 +255,10 @@ public sealed class SourcePolicySpec
     [Fact]
     public async Task Read_only_write_rejects_before_readiness_lifecycle_or_provider()
     {
-        var inner = new SpyRepository();
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore();
         var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
-            inner,
+            host.Path(inner),
             sourcePlan: Plan(StorageLifecycle.Managed, DataSourceAccess.ReadOnly));
 
         var act = () => facade.Upsert(new PolicyEntity { Id = "1" });
@@ -261,99 +267,133 @@ public sealed class SourcePolicySpec
         await FluentActions.Awaiting(() => facade.Insert(new PolicyEntity { Id = "1" }))
             .Should().ThrowAsync<DataSourcePolicyException>();
         inner.ReadinessCalls.Should().Be(0);
-        inner.UpsertCalls.Should().Be(0);
+        inner.WriteCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task External_read_validates_its_target_but_never_provisions_it(bool present)
+    {
+        await using var host = await SpecStores.Host(
+            TestContext.Current.CancellationToken,
+            SourceSettings("External", "ReadOnly"),
+            services => services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, CountingAdapterFactory>());
+        // The source's adapter only names an External source (it never creates a store); the spy is the store.
+        var inner = new SpyStore { Present = present };
+        // The binding of the External source, so its node validates and provisions under that source's plan.
+        Koan.Data.Core.Stores.PrimitivePath<PolicyEntity, string> path;
+        DataSourcePlan plan;
+        using (EntityContext.Source("Legacy"))
+        {
+            path = host.Path(inner);
+            plan = host.Binding<PolicyEntity>().Route.Plan;
+        }
+        plan.StorageLifecycle.Should().Be(StorageLifecycle.External);
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(path, sourcePlan: plan);
+
+        var read = () => facade.Get("1");
+
+        if (present) await read.Should().NotThrowAsync();
+        else await read.Should().ThrowAsync<NodeNotReadyException>();
+        inner.ReadinessCalls.Should().Be(1);
+        inner.ProvisionCalls.Should().Be(0, "an External source never creates its storage");
+        inner.ReadCalls.Should().Be(present ? 1 : 0);
     }
 
     [Fact]
-    public async Task External_read_skips_legacy_provisioning_readiness_and_dispatches_once()
+    public async Task Ordinary_read_provisions_a_missing_target_once_through_its_binding_node()
     {
-        var inner = new SpyRepository();
-        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
-            inner,
-            sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadOnly));
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore { Present = false };
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(host.Path(inner), sourcePlan: DataSourcePlan.Default);
 
         await facade.Get("1");
-
-        inner.ReadinessCalls.Should().Be(0);
-        inner.GetCalls.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task Ordinary_read_retains_legacy_readiness_until_adapters_earn_the_new_stage_contract()
-    {
-        var inner = new SpyRepository();
-        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(inner, sourcePlan: DataSourcePlan.Default);
-
         await facade.Get("1");
 
         inner.ReadinessCalls.Should().Be(1);
-        inner.GetCalls.Should().Be(1);
+        inner.ProvisionCalls.Should().Be(1);
+        inner.ReadCalls.Should().Be(2);
     }
 
     [Fact]
     public async Task External_fast_remove_is_shape_mutation_and_rejects_before_provider_work()
     {
-        var inner = new SpyRepository();
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore();
+        var path = new SpyPath(host.Path(inner));
         var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
-            inner,
+            path,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadWrite));
 
         var act = () => facade.RemoveAll(RemoveStrategy.Fast);
 
         await act.Should().ThrowAsync<DataSourcePolicyException>();
         inner.ReadinessCalls.Should().Be(0);
-        inner.RemoveAllCalls.Should().Be(0);
+        path.RemoveAllCalls.Should().Be(0);
+        inner.ClearCalls.Should().Be(0);
     }
 
     [Fact]
     public async Task External_optimized_remove_downgrades_to_safe_semantic_delete()
     {
-        var inner = new SpyRepository();
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore();
+        var path = new SpyPath(host.Path(inner));
         var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
-            inner,
+            path,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadWrite));
 
         await facade.RemoveAll(RemoveStrategy.Optimized);
 
-        inner.LastRemoveStrategy.Should().Be(RemoveStrategy.Safe);
+        path.LastRemoveStrategy.Should().Be(RemoveStrategy.Safe);
     }
 
     [Fact]
     public async Task External_delete_all_avoids_clear_instruction_and_uses_semantic_delete()
     {
-        var inner = new SpyRepository { QueryItems = [new PolicyEntity { Id = "1" }] };
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore();
+        inner.Seed(new PolicyEntity { Id = "1" });
         var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
-            inner,
+            host.Path(inner),
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadWrite));
 
         var removed = await facade.DeleteAll();
 
         removed.Should().Be(1);
         inner.InstructionCalls.Should().Be(0);
+        inner.ClearCalls.Should().Be(0);
         inner.QueryCalls.Should().Be(2, "bounded semantic deletion verifies completion with an empty first page");
-        inner.DeleteManyCalls.Should().Be(1);
+        inner.RemoveManyCalls.Should().Be(1);
     }
 
     [Fact]
-    public async Task Managed_delete_all_selects_repository_contract_once_without_instruction_probe()
+    public async Task Managed_delete_all_selects_the_store_path_contract_once_without_instruction_probe()
     {
-        var inner = new SpyRepository { DeleteAllResult = 7 };
-        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(inner, sourcePlan: DataSourcePlan.Default);
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore();
+        inner.Seed(Enumerable.Range(1, 7).Select(i => new PolicyEntity { Id = i.ToString() }).ToArray());
+        var path = new SpyPath(host.Path(inner));
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(path, sourcePlan: DataSourcePlan.Default);
 
         var removed = await facade.DeleteAll();
 
         removed.Should().Be(7);
-        inner.DeleteAllCalls.Should().Be(1);
+        path.DeleteAllCalls.Should().Be(1);
         inner.InstructionCalls.Should().Be(0);
         inner.QueryCalls.Should().Be(0);
+        inner.ClearCalls.Should().Be(0);
     }
 
     [Fact]
     public async Task Read_only_batch_rejects_when_saved_before_inner_batch_or_readiness()
     {
-        var inner = new SpyRepository();
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore();
+        var path = new SpyPath(host.Path(inner));
         var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
-            inner,
+            path,
             sourcePlan: Plan(StorageLifecycle.Managed, DataSourceAccess.ReadOnly));
         var batch = facade.CreateBatch().Add(new PolicyEntity { Id = "1" });
 
@@ -361,15 +401,17 @@ public sealed class SourcePolicySpec
 
         await act.Should().ThrowAsync<DataSourcePolicyException>();
         inner.ReadinessCalls.Should().Be(0);
-        inner.CreateBatchCalls.Should().Be(0);
+        path.CreateBatchCalls.Should().Be(0);
+        inner.WriteCalls.Should().Be(0);
     }
 
     [Fact]
     public async Task Constrained_instruction_requires_an_exact_effect_before_dispatch()
     {
-        var inner = new SpyRepository();
+        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
+        var inner = new SpyStore();
         var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
-            inner,
+            host.Path(inner),
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadOnly));
 
         await facade.Execute<int>(new Instruction(
@@ -584,52 +626,39 @@ public sealed class SourcePolicySpec
     private static DataSourcePlan Plan(StorageLifecycle lifecycle, DataSourceAccess access) =>
         new("Legacy", "spy", lifecycle, access, "route", "connection");
 
+    private static Dictionary<string, string?> SourceSettings(string lifecycle, string access) => new()
+    {
+        ["Koan:Data:Sources:Legacy:Adapter"] = "effect-gate-spy",
+        ["Koan:Data:Sources:Legacy:StorageLifecycle"] = lifecycle,
+        ["Koan:Data:Sources:Legacy:Access"] = access
+    };
+
     private sealed class PolicyEntity : Koan.Data.Core.Model.Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = string.Empty;
     }
 
-    private sealed class SpyRepository :
-        IDataRepository<PolicyEntity, string>,
-        IQueryRepository<PolicyEntity, string>,
-        IInstructionExecutor<PolicyEntity>
+    private sealed class SpyStore : SpecStore<PolicyEntity, string>,
+        IStoreQuery<PolicyEntity, string>,
+        IBulkRemove<string>,
+        IStoreInstructionExecutor<PolicyEntity>
     {
-        public int ReadinessCalls { get; private set; }
-        public int GetCalls { get; private set; }
-        public int UpsertCalls { get; private set; }
-        public int RemoveAllCalls { get; private set; }
-        public int DeleteManyCalls { get; private set; }
-        public int DeleteAllCalls { get; private set; }
         public int QueryCalls { get; private set; }
+        public int RemoveManyCalls { get; private set; }
         public int InstructionCalls { get; private set; }
-        public int CreateBatchCalls { get; private set; }
-        public RemoveStrategy? LastRemoveStrategy { get; private set; }
-        private List<PolicyEntity> _queryItems = [];
-        public IReadOnlyList<PolicyEntity> QueryItems { get => _queryItems; init => _queryItems = value.ToList(); }
-        public int DeleteAllResult { get; init; }
 
+        // The spy neither filters nor counts natively; it pages and orders by identity, which is all it declares.
+        public FilterSupport FilterSupport => FilterSupport.None;
+        public FilterExecutionProfile FilterExecution { get; } = new(FilterExecutionKind.InMemory);
         public bool SupportsBoundedPaging => true;
+        public int? MaxItems => null;
 
-        public Task EnsureReady(CancellationToken ct = default) { ReadinessCalls++; return Task.CompletedTask; }
-        public Task<PolicyEntity?> Get(string id, CancellationToken ct = default) { GetCalls++; return Task.FromResult<PolicyEntity?>(null); }
-        public Task<IReadOnlyList<PolicyEntity?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<PolicyEntity?>>([]);
-        public Task<PolicyEntity> Upsert(PolicyEntity model, CancellationToken ct = default) { UpsertCalls++; return Task.FromResult(model); }
-        public Task<bool> Delete(string id, CancellationToken ct = default) => Task.FromResult(false);
-        public Task<int> UpsertMany(IEnumerable<PolicyEntity> models, CancellationToken ct = default) => Task.FromResult(0);
-        public Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default)
-        {
-            DeleteManyCalls++;
-            var keys = ids.ToHashSet(StringComparer.Ordinal);
-            return Task.FromResult(_queryItems.RemoveAll(entity => keys.Contains(entity.Id)));
-        }
-        public Task<int> DeleteAll(CancellationToken ct = default) { DeleteAllCalls++; return Task.FromResult(DeleteAllResult); }
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) { RemoveAllCalls++; LastRemoveStrategy = strategy; return Task.FromResult(0L); }
-        public IBatchSet<PolicyEntity, string> CreateBatch() { CreateBatchCalls++; throw new NotSupportedException(); }
-        public Task<RepositoryQueryResult<PolicyEntity>> Query(QueryDefinition query, CancellationToken ct = default)
+        public Task<RepositoryQueryResult<PolicyEntity>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
             QueryCalls++;
-            IEnumerable<PolicyEntity> items = _queryItems;
+            IEnumerable<PolicyEntity> items = Records.Values.Select(static record => record.Entity)
+                .OrderBy(static entity => entity.Id, StringComparer.Ordinal);
             if (query.HasPagination)
                 items = items.Skip(query.EffectiveOffset()).Take(query.EffectivePageSize());
             return Task.FromResult(new RepositoryQueryResult<PolicyEntity>
@@ -639,12 +668,48 @@ public sealed class SourcePolicySpec
                 SortHandled = query.Sort.ToFrozenSet()
             });
         }
-        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) =>
-            Task.FromResult(CountResult.Exact(QueryItems.Count));
-        public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
+
+        public Task<CountResult> Count(QueryDefinition query, ContainerName container, CancellationToken ct = default) =>
+            Task.FromResult(CountResult.Exact(Records.Count));
+
+        public Task<int> RemoveMany(IReadOnlyList<RecordKey<string>> keys, ContainerName container, CancellationToken ct)
+        {
+            RemoveManyCalls++;
+            return Task.FromResult(keys.Count(key => Records.Remove(key.Text)));
+        }
+
+        public Task<TResult> Execute<TResult>(Instruction instruction, ContainerName container, CancellationToken ct = default)
         {
             InstructionCalls++;
             return Task.FromResult(default(TResult)!);
+        }
+    }
+
+    /// <summary>Observes what the pipeline asks of its store path: the strategy it removes with and the plans it builds.</summary>
+    private sealed class SpyPath(IStorePath<PolicyEntity, string> inner) : DelegatingStorePath<PolicyEntity, string>(inner)
+    {
+        public int RemoveAllCalls { get; private set; }
+        public int DeleteAllCalls { get; private set; }
+        public int CreateBatchCalls { get; private set; }
+        public RemoveStrategy? LastRemoveStrategy { get; private set; }
+
+        public override Task<long> RemoveAll(DataOperationContext operation, StoreCall call, RemoveStrategy strategy, CancellationToken ct)
+        {
+            RemoveAllCalls++;
+            LastRemoveStrategy = strategy;
+            return base.RemoveAll(operation, call, strategy, ct);
+        }
+
+        public override Task<int> DeleteAll(DataOperationContext operation, StoreCall call, CancellationToken ct)
+        {
+            DeleteAllCalls++;
+            return base.DeleteAll(operation, call, ct);
+        }
+
+        public override IBatchSet<PolicyEntity, string> CreateBatch()
+        {
+            CreateBatchCalls++;
+            return base.CreateBatch();
         }
     }
 

@@ -465,6 +465,10 @@ RW3 plan: `QueryStreamCoordinator` (the whole file), the keyset and numbered pat
 `Data.cs` and `EntityInterceptorPipeline.Reads.cs`, and `QueryCandidates`' post-window scope filter. Every Koan stage
 runs in the plan's order; load and evidence run only on rows the caller receives.
 
+The executor also serves a variant read (`R86`): `Data<TVariant>` streams, pages and counts through the root's
+pipeline with the variant filter, so `QueryStreamCoordinator`'s repository branch, kept by `Z1` for
+`EntityVariantRepository`, goes with the file.
+
 `Data.Page` keyset serves what it refused (S1-Q1 closes); it refuses only when the caller marks bounded paging
 `Required`. Rewrite DATA-0170's refusal as a dated amendment to that ADR.
 
