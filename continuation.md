@@ -43,7 +43,7 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | 6 | `T1` | Test hosts: measure one boot | Sonnet | Done (TEST-HOSTS.md §1) |
 | 7 | `T2` ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | Done (reduced; `R92`, workers to `T5`) |
 | 8 | `T3` | Test hosts: discovery once per process | Sonnet | Done (`bb90cc612`) |
-| 9 | `T4` ⚑ | Test hosts: the host owns its scope (parallel runs safe) | Opus, owner `O9` | Not started |
+| 9 | `T4` ⚑ | Test hosts: the host owns its scope (parallel runs safe) | Opus, owner `O9` | Done (`aa216f64e`, `54fa60404`, `1dc9aea4d`, `b42a61b8b`, `6b65dfa4b`; 95/96 Docker-free suites in 7 m 24 s) |
 | 10 | `T5` | Test hosts: the remaining process state moves into the host | Sonnet | Not started |
 | 11 | `T6` | Test hosts: one host per shape, parallel runs on | Sonnet | Not started |
 | 12 | `C1` ⚑ | Certification of the converged tree | Haiku runs, Opus triages | Not started |

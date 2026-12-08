@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `T4` (owner, 2026-12-08: the test-host cards come first). Card `M3` is parked in `git stash` (`M3 parked: ...`): implemented, Mongo 181/181, Jobs, Cache green; its Data.Core proof showed one streaming failure, not yet explained, and the rest of the suite overran its bound. It resumes after `T6`, when Data.Core is fast. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **Next task:** card `T5` (the remaining process state moves into the host; the `KoanEnv` flake and the worker switch are in it). Card `M3` is parked in `git stash` (`M3 parked: ...`): implemented, Mongo 181/181, Jobs, Cache green; its Data.Core proof showed one streaming failure, not yet explained. It resumes after `T6`. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
 > **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Latest slices:** `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -100,7 +100,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | T1 | Test hosts: measure one boot | Done | this commit | TEST-HOSTS.md §1: start 9.1-11.4 s on the shared SQLite file (2,858 tables), 2.0 s on a fresh file, 65-105 ms on InMemory; discovery under 0.1 s; per-class TRX moved to `T2` |
 | T2 | Test hosts: the test host shape, tables at boot per host | Done (reduced: per-host Entity set is `R92`; workers moved to `T5`) | `ea7a97053`, `649cee91c`, `128cfebfa`, `e6b006308` | Data.Core 1,073/1,073 in one run (was about 34 min); SQLite connector 3 m 47 s (was 7 m 23 s) |
 | T3 | Test hosts: discovery once per process | Done | `bb90cc612` | `AddKoan()` 47-55 ms per boot (was 65-80); Data.Core 1,073/1,073 in 1 m 13 s |
-| T4 | Test hosts: the host owns its scope | Not started | | |
+| T4 | Test hosts: the host owns its scope | Done | `aa216f64e`, `54fa60404`, `1dc9aea4d`, `b42a61b8b`, `6b65dfa4b` | 96 Docker-free suites in 6 lanes, 5-minute bound each: 95/96 in 7 m 24 s (the Couchbase case-partition failure predates T4); DuckDb 7 m 21 s to 1 m 34 s |
 | T5 | Test hosts: the remaining process state moves into the host | Not started | | |
 | T6 | Test hosts: one host per shape, parallel runs on | Not started | | |
 | C1 | Certification of the converged tree | Not started | | |
@@ -4954,3 +4954,45 @@ and reuses it while the number of loaded assemblies is unchanged; a boot that fi
 that replaces the manifest loader always computes. `AddKoan()` costs **47 to 55 ms instead of 65 to 80 ms** per boot.
 Proof: build 0 errors; `Koan.Core.Tests` 608/608; `Koan.Tests.Integration.Bootstrap` 25/25; `Koan.Tests.Data.Core`
 **1,073/1,073 in 1 m 13 s**.
+
+
+### 2026-12-08 — Phase 5 (T4): a host belongs to the flow that builds it; suites run side by side
+
+**Core (`aa216f64e`, `54fa60404`).** `AppHost` has no process-wide fallback, no setter and no `Attach`. A host binds
+itself to the flow that built it: `HostFlowBinding` hears the generic host's `HostBuilt` event, which fires inside
+`Build()`, and binds `host.Services` into the current flow (opening one when there is none). Hosted services inherit
+that flow; Kestrel requests enter through `KoanWebStartupFilter`; work that starts outside it enters with
+`AppHost.PushScope`. Release is by reference and transparent, so hosts released out of order leave no dead provider,
+and a stopped host leaves its flow before its services are disposed. The binder takes the binding at construction, so a
+host whose provider is already disposed still stops (the Admin overlapping-hosts spec found that).
+
+**Testing (`1dc9aea4d`).** Every Koan test project compiles one assembly-level xUnit hook (`tests/Shared/KoanTestFlow.cs`)
+that opens a flow per test and binds the collection and class fixtures that implement `IKoanHostFixture`. Projects that
+reference no Koan opt out with `KoanTestFlow=false`. About 140 test files moved from the setter to `Bind`, from save and
+restore pairs to nothing, and from async-built hosts to a flow opened in the constructor. `ParallelHostsSpec` proves two
+hosts started at once, each reading only its own rows, one stopping while the other keeps working. Entry points outside
+xUnit open their own flow (O9): the SQLite contender process does; two specs that suppress the flow on purpose push the
+host into the new one.
+
+**DuckDb (`b42a61b8b`).** The suite took 7 m 21 s alone. A file route opened the database fresh on every use, and DuckDB
+reloads the file's catalog each time with nothing holding it (probe: 44 ms per open cold, 3 ms with a connection held). A
+file route now keeps its database open after the first successful open (so a read that declines creation still creates
+nothing) and releases it when the host disposes the route. **109/109 in 1 m 34 s.**
+
+**Specs stale before T4, fixed on the way:** Classification still named the `koan_row` alias that RL2 removed; GardenCoop
+C04 still looked for the `Functional` source state and an empty global source after a reset (phase 4 AI 7b-a); PulseDesk
+read the understand step's kind where its name now carries `Understand<T>`. SnapVault's restyle spec expected no image AI
+but elected the machine's signed-in `openai-cli` and called it; the owner keeps subscription CLIs electable on every host
+(2026-12-08), so the fixture now pins `Koan:Providers:Ai.Imagine` to a source that renders no images.
+
+**The blackout.** A power loss at 15:09 left 115 zeroed copies of `Koan.Core` and `Koan.Web.OpenApi` outputs whose
+timestamps looked current, so MSBuild never recopied them. They read as `FileNotFoundException` for `Koan.Core` and hung
+two vector suites. They were found by scanning outputs for zero-filled PE files, deleted and rebuilt.
+
+**Proof.** Build 0 errors; `aot-lint` OK. The 96 suites that need no Docker run in 6 parallel processes, each bounded to 5 minutes
+(test processes run side by side; only builds run one at a time): **95/96 green in 7 m 24 s**, the longest suite
+`Koan.Testing.Containers.Tests` at 97 s. `Koan.Core.Tests` 610/610, `Koan.Tests.Data.Core` 1,074/1,074 in 84 s,
+`Koan.Data.Connector.Sqlite.Tests` 367/367 in 3 m 50 s, SnapVault 32/32. Open: `CouchbaseTransferSpecs`
+`Move_between_partitions_that_differ_only_by_case_is_refused` reads 0 rows after seeding. It predates T4: the same spec
+fails the same way on `c0575de7c` (a worktree at the commit before T4, 14/15). It is Couchbase's own, and goes to `C1`
+triage with the rest of the adapter findings.
