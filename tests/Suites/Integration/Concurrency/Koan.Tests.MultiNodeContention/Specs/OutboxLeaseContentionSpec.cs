@@ -228,7 +228,7 @@ public sealed class OutboxLeaseContentionSpec
                 options.SweepInterval = SweepInterval;
                 options.BatchSize = SweepBatchSize;
             });
-        }).Start(Ct);
+        }).WithWorkers().Start(Ct); // the sweeper is a periodic worker a test host holds unless asked
 
     /// <summary>A survivor: no sweep timer, the shared fake clock as its time seam, and a recording handler.</summary>
     private static Task<IntegrationHost> StartRecoveringReplica(

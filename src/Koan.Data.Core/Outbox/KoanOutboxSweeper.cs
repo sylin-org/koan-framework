@@ -1,5 +1,4 @@
 using Koan.Core.Hosting.App;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -7,7 +6,8 @@ using Microsoft.Extensions.Options;
 namespace Koan.Data.Core.Outbox;
 
 /// <summary>
-/// Background sweeper that recovers and retries pending <see cref="KoanOutboxEntry"/> rows.
+/// Background sweeper that recovers and retries pending <see cref="KoanOutboxEntry"/> rows. A periodic worker: it
+/// runs only while the host's workers are on (<c>Koan:BackgroundServices:Enabled</c>, via <c>AddKoanWorker</c>).
 /// </summary>
 internal sealed class KoanOutboxSweeper(
     IKoanOutboxProcessor processor,
@@ -15,7 +15,6 @@ internal sealed class KoanOutboxSweeper(
     TimeProvider? clock = null,
     IHostApplicationLifetime? lifetime = null,
     ILogger<KoanOutboxSweeper>? logger = null,
-    IConfiguration? configuration = null,
     IServiceProvider? services = null) : BackgroundService
 {
     private static readonly TimeSpan LongestWait = TimeSpan.FromDays(45);
@@ -23,15 +22,8 @@ internal sealed class KoanOutboxSweeper(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var backgroundServicesEnabled = configuration?.GetValue("Koan:BackgroundServices:Enabled", true) ?? true;
-        if (!options.Value.EnableSweeper || options.Value.Mode == OutboxMode.Disabled || !backgroundServicesEnabled)
-        {
-            if (!backgroundServicesEnabled)
-            {
-                logger?.LogInformation("[Koan.Data.Outbox] background sweeper disabled via configuration");
-            }
+        if (!options.Value.EnableSweeper || options.Value.Mode == OutboxMode.Disabled)
             return;
-        }
 
         if (lifetime is not null && !lifetime.ApplicationStarted.IsCancellationRequested)
         {

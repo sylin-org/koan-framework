@@ -189,7 +189,7 @@ Full set: `OnClaimed`, `OnCompleted`, `OnFailed`, `OnDeadLettered`, `OnReschedul
 `JobsOptions` binds from the `Koan:Jobs` section; code configuration registered after `AddKoan()` wins
 ([JOBS-0012](../../decisions/JOBS-0012-jobs-configuration-background-toggle-and-read-only-web-boot.md)). A web
 tier that should accept work but not run it sets `Koan:Jobs:Enabled=false` (Jobs only) or
-`Koan:BackgroundServices:Enabled=false` (also the outbox sweeper). Its `.Job.Submit()` calls still write
+`Koan:BackgroundServices:Enabled=false` (every periodic worker, the outbox sweeper included). Its `.Job.Submit()` calls still write
 `Queued` rows to the shared ledger for the worker tier. Such a host skips the `jobs-read-only` startup check, so it
 can boot against an `Access=ReadOnly` source; it must then not submit, and on a held-transaction store it also needs
 `Koan:Data:Outbox:Mode=Disabled`.

@@ -72,8 +72,9 @@ public sealed class DataAiModule : KoanModule
         services.TryAddSingleton<Koan.Data.Abstractions.IEntityHybridSearchProvider, EntityHybridSearchProvider>();
         services.TryAddSingleton<IDurablePlaybookRunStore, EntityDurablePlaybookRunStore>();
 
-        // Register EmbeddingWorker as a hosted service (background worker)
-        services.AddHostedService<Workers.EmbeddingWorker>();
+        // EmbeddingWorker is a periodic worker behind the host's worker switch; EmbeddingWorker:Enabled is narrower
+        // (it also decides the embed pipeline's path) and stays its own option.
+        services.AddKoanWorker<Workers.EmbeddingWorker>();
 
         // Register EmbeddingWorkerOptions configuration
         services.AddOptions<EmbeddingWorkerOptions>()

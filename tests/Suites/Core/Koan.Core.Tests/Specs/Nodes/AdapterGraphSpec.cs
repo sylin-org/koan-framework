@@ -597,7 +597,7 @@ public sealed class AdapterGraphSpec
     {
         var builder = Host.CreateApplicationBuilder();
         if (time is not null) builder.Services.AddSingleton(time);
-        builder.Configuration["Koan:BackgroundServices:Enabled"] = "false";
+        builder.Configuration[Koan.Core.Hosting.Workers.KoanWorkersOptions.EnabledKey] = "false";
         foreach (var declaration in declarations) builder.Services.AddSingleton(declaration);
         builder.Services.AddKoan();
         var host = builder.Build();

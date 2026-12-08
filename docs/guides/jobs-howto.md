@@ -776,7 +776,7 @@ ctx.Reschedule(5.Minutes());  ctx.Backoff(retryAfter);  // (TimeSpan helpers are
 
 // Tune — services.Configure<JobsOptions>(o => …) after AddKoan(), or the "Koan:Jobs" configuration section (JOBS-0012)
 o.Enabled = false;                                      // web tier: no Jobs worker here; .Job.Submit() still queues
-                                                        // ("Koan:BackgroundServices:Enabled": false also stops the outbox sweeper)
+                                                        // ("Koan:BackgroundServices:Enabled": false holds every periodic worker)
 o.ArchiveAfter;  o.FailedAfter;  o.RetainPerWorkType;   // retention: completed/failed windows + per-type cap (§10)
 o.ClaimScanBatch;                                       // bounded per-lane claim seek window (§10)
 o.LaneWeights["translation"] = 3;                       // lane-fair dispatch: relative per-lane weight (default 1 = equal share, §4)

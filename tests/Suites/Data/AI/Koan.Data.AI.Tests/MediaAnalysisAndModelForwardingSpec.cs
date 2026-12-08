@@ -37,6 +37,7 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
 
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
+            .WithWorkers()
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .ConfigureServices(s =>
             {

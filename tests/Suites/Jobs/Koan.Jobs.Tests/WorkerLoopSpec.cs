@@ -23,6 +23,7 @@ public sealed class WorkerLoopSpec
         var clock = new FakeTimeProvider(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero));
         await using var host = await KoanIntegrationHost.Configure()
             .WithEnvironment("Test")
+            .WithWorkers()
             .ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(clock);
@@ -87,6 +88,7 @@ public sealed class WorkerLoopSpec
         var clock = new FakeTimeProvider(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero));
         var host = await KoanIntegrationHost.Configure()
             .WithEnvironment("Test")
+            .WithWorkers()
             .ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(clock);
@@ -104,7 +106,7 @@ public sealed class WorkerLoopSpec
         AppHost.Bind(host.Services);
         try
         {
-            var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<JobWorkerService>().Single();
+            var worker = host.Services.GetRequiredService<JobWorkerService>();
             var ledger = host.Services.GetRequiredService<IJobLedger>();
             var item = new GreetJob { Name = "reaped on day sixty" };
             await GreetJob.Upsert(item);

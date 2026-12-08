@@ -17,7 +17,8 @@ internal static class ConfigurationConstants
 
     public static class BackgroundServices
     {
-        public const string Section = "Koan:BackgroundServices";
+        public const string Section = Koan.Core.Hosting.Workers.KoanWorkersOptions.Section;
+        public const string Enabled = Koan.Core.Hosting.Workers.KoanWorkersOptions.EnabledKey;
     }
 
     public static class Boot

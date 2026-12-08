@@ -60,5 +60,5 @@ connector makes wake instant (JOBS-0009, JOBS-0010). Long-running handlers renew
 its lease abandons without settling rather than racing the new claimant.
 
 A web tier can accept work and leave execution to a worker tier: set `Koan:Jobs:Enabled=false` (or the
-host-wide `Koan:BackgroundServices:Enabled=false`) on the web host and `.Job.Submit()` still queues to the shared
+host-wide `Koan:BackgroundServices:Enabled=false`, which holds every periodic worker) on the web host and `.Job.Submit()` still queues to the shared
 ledger (JOBS-0012). `JobsOptions` binds from the `Koan:Jobs` section.

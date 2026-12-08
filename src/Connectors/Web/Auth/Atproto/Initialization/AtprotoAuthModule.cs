@@ -42,7 +42,7 @@ public sealed class AtprotoAuthModule : KoanModule
         services.AddSingleton<AtprotoHttp>();
         services.AddSingleton(sp => new AtprotoSessionStore(sp.GetRequiredService<IDataProtectionProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoSessionStore>>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddHostedService(sp => new AtprotoSessionSweep(sp.GetRequiredService<AtprotoSessionStore>(),
+        services.AddKoanWorker(sp => new AtprotoSessionSweep(sp.GetRequiredService<AtprotoSessionStore>(),
             sp.GetRequiredService<IAuthProviderCatalog>().Find(Constants.Provider)!.Node, sp.GetRequiredService<TimeProvider>(), sp,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoSessionSweep>>()));
         services.AddSingleton(sp => new AtprotoSessions(sp.GetRequiredService<AtprotoSessionStore>(), sp.GetRequiredService<AtprotoHttp>(),

@@ -73,9 +73,8 @@ public static class ServiceCollectionExtensions
         // the facade AND-folds them. The data core is tenancy-agnostic: a grep for "tenant" here returns nothing.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Pipeline.IReadFilterContributor, Pipeline.TtlReadFilterContributor>());
         services.AddKoanOptions<Pipeline.TtlPurgeOptions>("Koan:Data:TtlPurge");
-        services.TryAddSingleton<Pipeline.TtlPurgeService>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Pipeline.TtlPurgeService>(sp =>
-            sp.GetRequiredService<Pipeline.TtlPurgeService>()));
+        // A periodic worker behind the host's worker switch; the singleton stays drivable (PurgeOnce).
+        services.AddKoanWorker<Pipeline.TtlPurgeService>();
         services.TryAddSingleton<IEntitySearchProvider, Search.DefaultEntitySearchProvider>();
         services.TryAddSingleton<Pipeline.StorageFieldTransformPlan>();
         services.TryAddSingleton<Pipeline.StorageWritePlanCache>();

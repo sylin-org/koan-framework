@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Linq;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -12,8 +11,9 @@ namespace Koan.Jobs;
 /// roster heartbeat, the reaper, the scheduler, the archival sweep and the metrics flush — beside a dispatcher that
 /// claims ready work up to this node's capacity and starts each execution as a background task this service owns.
 /// No duty waits on another, so a node running a long job keeps heartbeating and a node working a backlog keeps
-/// scheduling, reaping and archiving. Disabled in <see cref="JobMode.Inline"/> and when <c>EnableWorker</c> is false
-/// (deterministic tests drive the orchestrator and scheduler directly).
+/// scheduling, reaping and archiving. A periodic worker: it starts only while the host's workers are on
+/// (<c>Koan:BackgroundServices:Enabled</c>, via <c>AddKoanWorker</c>), and does nothing in <see cref="JobMode.Inline"/>
+/// or when <c>EnableWorker</c> is false (deterministic tests drive the orchestrator and scheduler directly).
 /// </summary>
 internal sealed class JobWorkerService : BackgroundService
 {
@@ -25,12 +25,11 @@ internal sealed class JobWorkerService : BackgroundService
     private readonly JobsOptions _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<JobWorkerService> _logger;
-    private readonly IConfiguration? _configuration;
     private readonly ConcurrentDictionary<Task, byte> _executions = new();
 
     public JobWorkerService(JobOrchestrator orchestrator, JobScheduler scheduler, IJobLedger ledger,
         JobTypeRegistry registry, JobWakeCoordinator wake, IOptions<JobsOptions> options, TimeProvider clock,
-        ILogger<JobWorkerService> logger, IConfiguration? configuration = null)
+        ILogger<JobWorkerService> logger)
     {
         _orchestrator = orchestrator;
         _scheduler = scheduler;
@@ -40,15 +39,13 @@ internal sealed class JobWorkerService : BackgroundService
         _options = options.Value;
         _clock = clock;
         _logger = logger;
-        _configuration = configuration;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var backgroundServicesEnabled = _configuration?.GetValue("Koan:BackgroundServices:Enabled", true) ?? true;
-        if (_options.Mode == JobMode.Inline || !_options.EnableWorker || !_options.Enabled || !backgroundServicesEnabled)
+        if (_options.Mode == JobMode.Inline || !_options.EnableWorker || !_options.Enabled)
         {
-            if (!_options.Enabled || !backgroundServicesEnabled)
+            if (!_options.Enabled)
             {
                 _logger.LogInformation("[Koan.Jobs] background worker disabled via configuration");
             }

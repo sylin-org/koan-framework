@@ -24,12 +24,15 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> Boot(string tag)
+    private async Task<IServiceProvider> Boot(string tag, bool workers = false)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
 
-        var host = KoanIntegrationHost.Configure()
+        var builder = KoanIntegrationHost.Configure();
+        // The refresh loop is a periodic worker: a test host holds it unless the spec waits on it.
+        if (workers) builder.WithWorkers();
+        var host = builder
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
@@ -119,7 +122,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
             r.Every(TimeSpan.FromHours(6))
              .ServeWithin(TimeSpan.FromHours(6));
         });
-        var services = await Boot(tag);
+        var services = await Boot(tag, workers: true);
 
         // Observe the startup refresh instead of assuming a scheduler timing window.
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();

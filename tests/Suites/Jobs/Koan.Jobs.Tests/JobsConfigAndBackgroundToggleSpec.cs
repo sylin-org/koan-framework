@@ -131,6 +131,7 @@ public sealed class JobsConfigAndBackgroundToggleSpec
                 ["Koan:Environment"] = "Test",
                 ["Koan:Data:Sources:Default:Access"] = "ReadOnly"
             })
+            .WithWorkers()
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IJobLedger, DataJobLedger>();

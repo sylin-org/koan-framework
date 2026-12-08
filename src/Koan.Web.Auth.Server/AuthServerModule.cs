@@ -47,7 +47,7 @@ public sealed class AuthServerModule : KoanModule
         // SEC-0023 — the issuer the metadata states is the one Trust stamps on every token and Koan.bearer accepts.
         services.TryAddSingleton<AuthServerIssuer>();
         services.TryAddSingleton<IIssuerIdentifier>(sp => sp.GetRequiredService<AuthServerIssuer>());
-        services.AddHostedService<Protocol.OAuthArtifactCleanupService>();
+        services.AddKoanWorker<Protocol.OAuthArtifactCleanupService>();
         // SEC-0005 — removing a live grant this server issued, by any path, first forgets the person's remembered consent.
         AgentGrant.Lifecycle.BeforeRemove(OAuthGrants.ForgetConsent);
 
@@ -61,7 +61,9 @@ public sealed class AuthServerModule : KoanModule
             PersistsSigningKeys(sp.GetRequiredService<IHostEnvironment>(), sp.GetService<KoanWebKeyRing>()?.IsConfigured == true)
                 ? sp.GetRequiredService<PersistedIssuerKeyStore>()
                 : new EphemeralIssuerKeyStore()));
-        services.AddHostedService<IssuerKeyRotationService>();
+        // A periodic worker: a host whose workers are off rotates no persisted key, and the koan.hosting.workers fact
+        // names it as held.
+        services.AddKoanWorker<IssuerKeyRotationService>();
     }
 
     /// <summary>

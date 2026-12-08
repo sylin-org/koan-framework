@@ -29,6 +29,7 @@ public sealed class AgenticGraphSessionJobSpec : IAsyncLifetime
     {
         _host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
+            .WithWorkers()
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .WithSetting("Koan:Data:AI:EmbeddingWorker:Enabled", "false")
             .ConfigureServices(services =>

@@ -44,11 +44,13 @@ public static class KoanIntegrationHost
     public sealed class Builder
     {
         // A test host is hermetic: it does not discover services on the machine it runs on unless a spec opts in
-        // (WithSettings([KoanTestDiscovery.Enabled])), and it elects a memory-resident store when the suite references
-        // one, unless the spec names a store (KoanTestStores).
+        // (WithSettings([KoanTestDiscovery.Enabled])), it holds its periodic workers unless a spec opts in
+        // (WithWorkers()), and it elects a memory-resident store when the suite references one, unless the spec names a
+        // store (KoanTestStores).
         private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal)
         {
             [KoanTestDiscovery.Key] = KoanTestDiscovery.Off,
+            [KoanTestWorkers.Key] = KoanTestWorkers.Off,
             [KoanTestStores.ResidencyKey] = KoanTestStores.Memory,
         };
         private string? _contentRoot;
@@ -67,6 +69,12 @@ public static class KoanIntegrationHost
             _settings[key] = value;
             return this;
         }
+
+        /// <summary>
+        /// Run the host's periodic workers (the job worker, outbox sweeper, TTL purge, embedding worker, ...), which a test
+        /// host holds by default: for a spec that waits on a worker rather than driving the work itself.
+        /// </summary>
+        public Builder WithWorkers() => WithSetting(KoanTestWorkers.Key, KoanTestWorkers.Enabled.Value);
 
         /// <summary>Override the host environment name (default "Test"). A non-production environment is
         /// required for relational adapters to auto-create schema in integration tests.</summary>

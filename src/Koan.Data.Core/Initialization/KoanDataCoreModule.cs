@@ -40,7 +40,7 @@ public sealed class KoanDataCoreModule : KoanModule
         services.TryAddSingleton<KoanOutboxProcessor>();
         services.TryAddSingleton<IKoanOutboxProcessor>(sp => sp.GetRequiredService<KoanOutboxProcessor>());
         services.TryAddSingleton<KoanOutboxWriter>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KoanOutboxSweeper>());
+        services.AddKoanWorker<KoanOutboxSweeper>();
     }
 
     public override async System.Threading.Tasks.Task Start(IServiceProvider services, System.Threading.CancellationToken ct)

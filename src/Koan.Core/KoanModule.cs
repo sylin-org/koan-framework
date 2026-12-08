@@ -55,7 +55,8 @@ public abstract class KoanModule
     /// <summary>
     /// Run one-time startup work, with DI available, ordered against other modules by <c>[Before]</c>/<c>[After]</c>.
     /// Folds the "register a bootstrap <c>IHostedService</c> inside <c>Initialize</c>" idiom into one verb.
-    /// (Recurring periodic/pokable work stays on the <c>IKoanBackgroundService</c> family.) Default: no-op.
+    /// (A recurring periodic worker is registered in <see cref="Register"/> with <c>services.AddKoanWorker&lt;TWorker&gt;()</c>,
+    /// which starts it only while the host's <c>Koan:BackgroundServices:Enabled</c> is on.) Default: no-op.
     /// </summary>
     public virtual Task Start(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
 

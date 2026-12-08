@@ -19,8 +19,9 @@ Built-in ledger, registry, scheduler, selector, and orchestrator implementations
 
 `AddKoanJobs` binds `JobsOptions` from `Koan:Jobs` (`JobsOptions.SectionPath`) once through `AddKoanOptions`; a
 `configure` delegate or a later `services.Configure<JobsOptions>` runs after the binding (JOBS-0012).
-`JobWorkerService` returns without starting when `Mode = Inline`, `EnableWorker = false`, `Enabled = false`, or the
-host-wide `Koan:BackgroundServices:Enabled` is `false`; the coordinator, ledger, and scheduler registrations are
+`JobWorkerService` is registered with `AddKoanWorker`, so it is never started when the host-wide
+`Koan:BackgroundServices:Enabled` (`KoanWorkersOptions`) is `false`, and returns without working when `Mode = Inline`,
+`EnableWorker = false` or `Enabled = false`; the coordinator, ledger, and scheduler registrations are
 unchanged, so submission still queues. The package's `build/` and `buildTransitive/Sylin.Koan.Jobs.targets` add
 `<Using Include="Koan.Data.Core.Model" />` when `ImplicitUsings` is `enable` or `true`, the namespace that holds
 `JobAccessorExtensions`.

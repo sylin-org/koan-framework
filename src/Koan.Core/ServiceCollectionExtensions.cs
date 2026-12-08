@@ -218,10 +218,16 @@ public static class ServiceCollectionExtensions
         // bridge fan those contributors into the push-first aggregator on probe.
         services.AddSingleton<IHealthRegistry, HealthRegistry>();
         services.AddHostedService<HealthContributorsBridge>();
-        services.TryAddSingleton<HealthProbeScheduler>();
-        services.AddHostedService(sp => sp.GetRequiredService<HealthProbeScheduler>());
-        // Kick a startup probe so readiness is populated early
-        services.AddHostedService<StartupProbeService>();
+
+        // The host's one worker switch (Koan:BackgroundServices:Enabled): every periodic worker registers through
+        // AddKoanWorker, whose gate honours it; the facts name the switch and the workers it holds.
+        services.AddKoanOptions<Koan.Core.Hosting.Workers.KoanWorkersOptions>(Infrastructure.ConfigurationConstants.BackgroundServices.Section);
+        services.TryAddSingleton<Koan.Core.Hosting.Workers.HostWorkers>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Koan.Core.Diagnostics.IKoanFactSource, Koan.Core.Hosting.Workers.HostWorkers>(
+            sp => sp.GetRequiredService<Koan.Core.Hosting.Workers.HostWorkers>()));
+        services.AddKoanWorker<HealthProbeScheduler>();
+        // Kick a startup probe so readiness is populated early (on demand /health/ready probes regardless)
+        services.AddKoanWorker<StartupProbeService>();
         Orchestration.ServiceDiscoveryBootstrap.Register(services);
         return services;
     }

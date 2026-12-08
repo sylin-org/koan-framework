@@ -59,7 +59,7 @@ public static class JobsServiceCollectionExtensions
         services.TryAddSingleton<JobScheduler>();
         services.TryAddSingleton<IJobCoordinator, JobCoordinator>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IKoanOutboxHandler, JobsOutboxHandler>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, JobWorkerService>());
+        services.AddKoanWorker<JobWorkerService>();
         // Self-reporting (JOBS-0008): per-lane queue depth / oldest-queued-age / reclaim backlog → /health, so a stalled
         // or starved lane is a first-class signal instead of an inference. Mirrors how the data connectors register theirs.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, JobsHealthContributor>());

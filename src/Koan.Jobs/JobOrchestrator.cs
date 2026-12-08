@@ -49,9 +49,17 @@ internal sealed class JobOrchestrator
         _events = events ?? JobEventRegistry.Current();
         _metrics = new JobMetricsRecorder(_options.MetricsEnabled, _owner, _clock);
 
-        // PMC-056 corrective boundary: an inline host executes jobs on the caller — there is no fleet roster to
-        // reserve against, so reservation dispatch cannot be honored and must refuse rather than silently degrade.
-        if (_options.DispatchMode == JobDispatchMode.Reservation && _options.Mode == JobMode.Inline)
+        RefuseUnhonorable(_options);
+    }
+
+    /// <summary>
+    /// PMC-056 corrective boundary: an inline host executes jobs on the caller — there is no fleet roster to reserve
+    /// against, so reservation dispatch cannot be honored and must refuse rather than silently degrade. The module's
+    /// start asks it too, so the refusal holds at boot whether or not the host runs its workers.
+    /// </summary>
+    internal static void RefuseUnhonorable(JobsOptions options)
+    {
+        if (options.DispatchMode == JobDispatchMode.Reservation && options.Mode == JobMode.Inline)
             throw new InvalidOperationException(
                 "Koan Jobs cannot honor DispatchMode.Reservation because the host runs Mode.Inline — submission " +
                 "executes synchronously on the caller and there is no fleet roster to reserve against. Remove the " +

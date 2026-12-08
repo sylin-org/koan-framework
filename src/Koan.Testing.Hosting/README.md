@@ -39,6 +39,12 @@ await using var host = await KoanIntegrationHost.Configure()
 var service = host.Services.GetRequiredService<MyApplicationService>();
 ```
 
+A test host is hermetic: discovery is off (`KoanTestDiscovery`) and its periodic workers are held
+(`KoanTestWorkers`: `Koan:BackgroundServices:Enabled=false`), so no job worker, outbox sweeper, TTL purge,
+embedding worker or refresh loop races a spec. A spec that waits on a worker opts in with `.WithWorkers()` (or
+`WithSettings([KoanTestWorkers.Enabled])`, which `KoanWebTestHost` and `KoanDataSpec` settings accept too);
+a spec that drives the work itself (`TtlPurgeService.PurgeOnce`, `JobsHarness.Drain`) needs nothing.
+
 The default environment is `Test`. In-memory settings are applied first; configuration sources added
 through `ConfigureAppConfiguration` can override them. `ConfigureServices` is additive and may be
 called more than once.

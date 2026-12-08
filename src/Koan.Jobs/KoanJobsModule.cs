@@ -1,5 +1,6 @@
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Core.Hosting.Workers;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Sources;
@@ -31,9 +32,9 @@ public sealed class KoanJobsModule : KoanModule
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {
         var options = services.GetService<IOptions<JobsOptions>>()?.Value;
-        var configuration = services.GetService<IConfiguration>();
-        var backgroundServicesEnabled = configuration?.GetValue("Koan:BackgroundServices:Enabled", true) ?? true;
-        if (options is { Enabled: false } || options is { EnableWorker: false } || !backgroundServicesEnabled)
+        if (options is not null) JobOrchestrator.RefuseUnhonorable(options);
+        var workers = services.GetService<IOptions<KoanWorkersOptions>>()?.Value;
+        if (options is { Enabled: false } || options is { EnableWorker: false } || workers is { Enabled: false })
             return Task.CompletedTask;
 
         IJobLedger? ledger;

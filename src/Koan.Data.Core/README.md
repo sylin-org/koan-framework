@@ -455,8 +455,9 @@ A source can override both for every Entity it stores:
 - Koan's own infrastructure Entities carry `[FrameworkEntity]`, so a source's `Layout` or `ReadOnly` never reshapes
   the outbox, the job ledger or an audit trail. With the outbox active on a held-transaction adapter, an
   `Access=ReadOnly` default source refuses startup (`koan.data.storage.outbox-read-only`); set
-  `Koan:Data:Outbox:Mode=Disabled` or give the source `Access=ReadWrite`. The outbox sweeper does not run when
-  `Koan:BackgroundServices:Enabled=false`, and skips a route whose outbox storage is read-only (JOBS-0012).
+  `Koan:Data:Outbox:Mode=Disabled` or give the source `Access=ReadWrite`. The outbox sweeper and the TTL purge are
+  periodic workers (`AddKoanWorker`): they do not run when `Koan:BackgroundServices:Enabled=false` (test hosts' default),
+  and the sweeper skips a route whose outbox storage is read-only (JOBS-0012).
 - `Entity.Schema.Investigate()` reports how the Entity binds its store's schema. An adapter that cannot investigate
   answers with the Entity's policy and one `koan.data.schema.investigation-unsupported` finding, without any I/O.
 

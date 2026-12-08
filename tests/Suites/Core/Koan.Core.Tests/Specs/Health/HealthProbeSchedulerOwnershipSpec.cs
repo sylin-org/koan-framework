@@ -20,10 +20,10 @@ public sealed class HealthProbeSchedulerOwnershipSpec
         var services = CreateServices(out _);
 
         using var provider = services.BuildServiceProvider();
-        var scheduler = provider.GetRequiredService<HealthProbeScheduler>();
-        provider.GetServices<IHostedService>().OfType<HealthProbeScheduler>()
-            .Should().ContainSingle().Which.Should()
-            .BeSameAs(scheduler);
+        provider.GetRequiredService<HealthProbeScheduler>().Should().BeSameAs(provider.GetRequiredService<HealthProbeScheduler>());
+        var hosted = provider.GetServices<IHostedService>().ToList();
+        hosted.OfType<HealthProbeScheduler>().Should().BeEmpty("the scheduler is a periodic worker its gate starts");
+        hosted.OfType<Koan.Core.Hosting.Workers.KoanWorkerGate<HealthProbeScheduler>>().Should().ContainSingle();
     }
 
     [Fact]

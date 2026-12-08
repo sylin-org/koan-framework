@@ -85,7 +85,9 @@ public sealed class JobsReadOnlyStartupSpec
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={dbPath};Pooling=False",
                 ["Koan:Data:Sources:Default:Access"] = access,
                 // Isolates the ledger check: the outbox has its own read-only startup refusal (F0c).
-                ["Koan:Data:Outbox:Mode"] = "Disabled"
+                ["Koan:Data:Outbox:Mode"] = "Disabled",
+                // The refusal holds only on a host that runs its workers; a test host holds them by default.
+                [KoanTestWorkers.Key] = enableWorker ? "true" : KoanTestWorkers.Off
             })
             .ConfigureServices(services =>
             {

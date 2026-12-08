@@ -16,7 +16,9 @@ public sealed class AnalyticsModule : KoanModule
         AnalyticsCatalog.EnsureAttached(services);
         services.AddKoanOptions<AnalyticsOptions>(Constants.Section);
         services.AddSingleton<Runtime.AnalyticsProjectionRefresher>();
-        services.AddHostedService<Runtime.AnalyticsProjectionRefreshLoop>();
+        // A periodic worker: a host whose workers are off (Koan:BackgroundServices:Enabled=false) refreshes no
+        // ServeWithin projection, and the koan.hosting.workers fact names it as held.
+        services.AddKoanWorker<Runtime.AnalyticsProjectionRefreshLoop>();
     }
 
     public override Task Start(IServiceProvider services, CancellationToken ct)

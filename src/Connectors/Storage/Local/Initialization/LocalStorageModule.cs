@@ -19,7 +19,7 @@ public sealed class LocalStorageModule : KoanModule
         services.AddKoanOptions<LocalStorageOptions>(LocalStorageConstants.Configuration.Section);
         services.AddSingleton<LocalStorageProvider>();
         services.AddSingleton<IBlobStore>(static sp => sp.GetRequiredService<LocalStorageProvider>());
-        services.AddHostedService<LocalSweeper>();
+        services.AddKoanWorker<LocalSweeper>();
     }
 
     public override void Report(Koan.Core.Provenance.ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

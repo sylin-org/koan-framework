@@ -5,8 +5,10 @@ using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Abstractions.Stores;
 using Koan.Cache.Records;
 using Koan.Core.Failures;
+using Koan.Core.Hosting.Workers;
 using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Cache.Topology;
 
@@ -32,11 +34,16 @@ internal sealed class LayeredCache
     private readonly StoreTier? _local;
     private readonly StoreTier? _remote;
     private readonly Lock _tiers = new();
+    private readonly bool _sweeps;
     private AdapterNode? _cache;
     private bool _stopped;
 
-    public LayeredCache(CacheTopology topology, CacheNames names, TimeProvider time, ILogger<LayeredCache> logger)
+    /// <param name="workers">The host's worker switch: a store's expiry sweep is a periodic worker, so a host whose
+    /// workers are off (<c>Koan:BackgroundServices:Enabled=false</c>) starts none; expired records still read as misses.</param>
+    public LayeredCache(CacheTopology topology, CacheNames names, TimeProvider time, ILogger<LayeredCache> logger,
+        IOptions<KoanWorkersOptions>? workers = null)
     {
+        _sweeps = workers?.Value.Enabled ?? true;
         _topology = topology ?? throw new ArgumentNullException(nameof(topology));
         _names = names ?? throw new ArgumentNullException(nameof(names));
         _time = time ?? throw new ArgumentNullException(nameof(time));
@@ -78,7 +85,7 @@ internal sealed class LayeredCache
             foreach (var tier in Tiers())
             {
                 // Started, not awaited: a store node's run waits for the cache node's, which this step is part of.
-                if (tier.Attach(cache, attached => new Recovery(this, attached), sweep: !_stopped) is { } node)
+                if (tier.Attach(cache, attached => new Recovery(this, attached), sweep: _sweeps && !_stopped) is { } node)
                     _ = Start(node);
             }
         }

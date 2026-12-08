@@ -58,6 +58,7 @@ public sealed class ExpirySweepSpec
     private static Task<IntegrationHost> Start(SweptStore store, FakeTimeProvider clock)
         => KoanIntegrationHost.Configure()
             .WithSetting("Koan:Application:Code", "sweep")
+            .WithWorkers() // the expiry sweep is a periodic worker a test host holds unless asked
             .WithSetting(CacheConstants.Configuration.RemoteProvider, store.Name)
             .ConfigureServices(services =>
             {

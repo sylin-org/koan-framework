@@ -201,6 +201,15 @@ source: src/Koan.Core/
   reverse order, and its node shows inactive with reason `Stopping` from the stop on (unavailable if
   `Work` fails). `RetrySchedule` is a plain value: a first delay growing by a factor to a ceiling, and an
   optional attempt limit (`Delay(attempt)` is null past it).
+- A periodic worker (a sweep, a purge, a refresh or rotation loop, the job worker) registers with
+  `services.AddKoanWorker<TWorker>()` (or its factory overload), never `AddHostedService`. The worker is a
+  singleton, so a caller can still drive it directly, and a `KoanWorkerGate<TWorker>` is the hosted service:
+  it starts the worker only while the host's `KoanWorkersOptions.Enabled` (`Koan:BackgroundServices:Enabled`,
+  default true) is on, and when it is off never constructs it. Each host binds its own switch; test hosts turn
+  it off. The `koan.hosting.workers` fact names the switch and every declared worker (`held: ...` when off).
+  A loop that delivers or serves work stays an ordinary hosted service and is never gated: the adapter graph's
+  retries, the communication binding hosts, the storage catalogue rebuild, storage replica sync (it carries
+  journalled writes to the durable tier) and the MCP stdio transport.
 - The initialization pipeline runs the tiers in order: compose (route, credential, capability binding and
   profile check, no I/O), dependencies, reach (the probe, or discovery for an `auto` route), then the declared
   `IInitializationStep`s by tier (`Validate`, `Provision`, `Verify`). A step answers with a

@@ -142,8 +142,9 @@ still queues work for another host to run:
 }
 ```
 
-`Koan:Jobs:Enabled` stops only the Jobs worker. `Koan:BackgroundServices:Enabled=false` also stops the
-transactional-outbox sweeper. With `ImplicitUsings` enabled, the package adds
+`Koan:Jobs:Enabled` stops only the Jobs worker. `Koan:BackgroundServices:Enabled=false` stops every periodic
+worker the host registered with `AddKoanWorker` (the Jobs worker, the transactional-outbox sweeper, the TTL purge,
+the embedding worker and the others the `koan.hosting.workers` fact lists). Test hosts turn it off by default. With `ImplicitUsings` enabled, the package adds
 `global using Koan.Data.Core.Model;` so `.Job` and `.Jobs` resolve without an extra `using`.
 
 ## Boundaries

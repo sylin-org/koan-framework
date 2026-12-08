@@ -290,7 +290,7 @@ public sealed class OutboxJobEnqueueContentionSpec
                 options.BatchSize = SweepBatchSize;
             });
             OutboxHandlerDecoration.Decorate(services, inner => new ObservedOutboxHandler(inner, name, dispatches));
-        }).Start(Ct);
+        }).WithWorkers().Start(Ct); // the sweeper is a periodic worker a test host holds unless asked
 
     /// <summary>A survivor: no sweep timer, the shared fake clock as its time seam, and its real handlers.</summary>
     private static Task<IntegrationHost> StartRecoveringReplica(SharedSqliteStore store, string name, TimeProvider clock)
