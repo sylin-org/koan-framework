@@ -116,7 +116,7 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         {
             Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
             DiscoveryService = Provider,
-            Owner = new ChromaSourceProbe(time, _httpProfile, apiKey),
+            Owner = new ChromaSourceProbe(_configuration, time, _httpProfile, apiKey),
             Profile = new AdapterProfile
             {
                 Names = Names,
@@ -229,7 +229,7 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         {
             CredentialResolver.Optional
                 .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, apiKey)
-                .TryResolve(configuration: null, out secret, out _);
+                .TryResolve(_configuration, out secret, out _);
         }
 
         return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
@@ -261,6 +261,7 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
 }
 
 internal sealed class ChromaSourceProbe(
+    IConfiguration configuration,
     TimeProvider time,
     HttpProfile httpProfile,
     string? fallbackApiKey) : IAdapterProbe
@@ -290,7 +291,7 @@ internal sealed class ChromaSourceProbe(
 
         CredentialResolver.Optional
             .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, fallbackApiKey)
-            .TryResolve(configuration: null, out var secret, out _);
+            .TryResolve(configuration, out var secret, out _);
 
         using var http = AdapterHttp.Create(
             httpProfile with { Retry = RetrySchedule.None },

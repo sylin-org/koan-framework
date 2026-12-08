@@ -23,6 +23,7 @@ internal sealed class QdrantDiscoveryAdapter(
     {
         var opts = options?.Value ?? new QdrantOptions();
         var probe = new QdrantSourceProbe(
+            _configuration,
             time ?? TimeProvider.System,
             QdrantHttp.CreateProfile(opts),
             opts.ApiKey);
@@ -36,9 +37,9 @@ internal sealed class QdrantDiscoveryAdapter(
 
     protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates()
     {
-        var value = Environment.GetEnvironmentVariable("QDRANT_URLS") ??
-                    Environment.GetEnvironmentVariable("QDRANT_URL") ??
-                    Environment.GetEnvironmentVariable("QDRANT_ENDPOINT");
+        var value = _configuration["QDRANT_URLS"] ??
+                    _configuration["QDRANT_URL"] ??
+                    _configuration["QDRANT_ENDPOINT"];
         return string.IsNullOrWhiteSpace(value)
             ? []
             : value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

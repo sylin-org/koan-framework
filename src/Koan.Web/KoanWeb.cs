@@ -19,7 +19,8 @@ public static class KoanWeb
         /// The application's base URL. When <c>Koan:Web:ApplicationUrl</c> is set this is that value, normalised the
         /// way <see cref="Hosting.KoanWebBaseUrl"/> holds it (scheme, host, port when not the default, decoded path,
         /// no trailing slash) and authoritative for the pipeline and every absolute URL Koan writes (WEB-0078).
-        /// Otherwise it is a display value for logs and boot reports: the first <c>ASPNETCORE_URLS</c> entry with
+        /// Otherwise it is a display value for logs and boot reports: the first entry of the host's <c>urls</c> setting
+        /// (what Kestrel binds; <c>ASPNETCORE_URLS</c> arrives there through the standard hosts) with
         /// container-internal wildcards (0.0.0.0, +, *) replaced by localhost, or Koan's conventional default.
         /// Inside a request, prefer <see cref="Hosting.KoanWebBaseUrl.Resolve(Microsoft.AspNetCore.Http.HttpContext)"/>,
         /// which also knows the URL the application accepted (WEB-0081) and derives from the live request when there is
@@ -37,8 +38,9 @@ public static class KoanWeb
                 return Hosting.KoanWebBaseUrl.TryNormalize(configUrl, out var normalized) ? normalized! : NormalizeUrl(configUrl);
             }
 
-            // 2. ASPNETCORE_URLS environment variable (most reliable during startup)
-            var aspNetCoreUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS")
+            // 2. The URLs the host binds, read from its configuration as Kestrel reads them: "urls" (UseUrls, and the
+            //    ASPNETCORE_URLS variable in the standard hosts), then a flat ASPNETCORE_URLS key.
+            var aspNetCoreUrls = Configuration.Read<string?>(cfg, "urls", null)
                                ?? Configuration.Read<string?>(cfg, "ASPNETCORE_URLS", null);
             if (!string.IsNullOrEmpty(aspNetCoreUrls))
             {

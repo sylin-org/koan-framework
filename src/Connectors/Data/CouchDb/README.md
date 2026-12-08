@@ -28,7 +28,8 @@ dotnet add package Sylin.Koan.Data.Connector.CouchDb
 Endpoints default to `auto` (resolved through discovery when available, or explicit `http(s)` /
 `couchdb://user:password@host:port`). Credentials resolve most-specific-first: source/provider
 configuration (`Koan:Data:CouchDb:UserId` / `Password`, or user-info in the URI), then the official
-image's own environment convention (`COUCHDB_USER` / `COUCHDB_PASSWORD`), or remain empty when
+image's own environment convention (`COUCHDB_USER` / `COUCHDB_PASSWORD`, read from the host's
+configuration, where the standard hosts' environment provider places them), or remain empty when
 unconfigured — there are no hardcoded default credentials.
 
 ```powershell

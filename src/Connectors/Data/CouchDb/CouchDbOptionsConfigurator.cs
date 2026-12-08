@@ -30,11 +30,11 @@ internal sealed class CouchDbOptionsConfigurator(
 
         options.UserId = !string.IsNullOrWhiteSpace(configuredUser)
             ? configuredUser
-            : FirstNonEmpty(options.UserId, Environment.GetEnvironmentVariable("COUCHDB_USER"));
+            : FirstNonEmpty(options.UserId, Configuration["COUCHDB_USER"]);
 
         options.Password = !string.IsNullOrEmpty(configuredPassword)
             ? configuredPassword
-            : FirstNonEmpty(options.Password, Environment.GetEnvironmentVariable("COUCHDB_PASSWORD"));
+            : FirstNonEmpty(options.Password, Configuration["COUCHDB_PASSWORD"]);
     }
 
     private static string? FirstConcrete(params string?[] candidates)

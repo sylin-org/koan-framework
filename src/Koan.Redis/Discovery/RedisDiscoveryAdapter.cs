@@ -27,8 +27,8 @@ public sealed class RedisDiscoveryAdapter(
 
     protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates()
     {
-        var values = Environment.GetEnvironmentVariable("REDIS_URLS") ??
-                     Environment.GetEnvironmentVariable("REDIS_CONNECTION_STRINGS");
+        var values = _configuration["REDIS_URLS"] ??
+                     _configuration["REDIS_CONNECTION_STRINGS"];
         return string.IsNullOrWhiteSpace(values)
             ? []
             : values.Split([';', ','], StringSplitOptions.RemoveEmptyEntries)

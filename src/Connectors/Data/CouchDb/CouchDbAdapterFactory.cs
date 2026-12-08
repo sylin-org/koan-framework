@@ -76,7 +76,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
         var user = candidate.Get(nameof(CouchDbOptions.UserId)) ?? parsed.UserId;
         var password = candidate.Get(nameof(CouchDbOptions.Password)) ?? parsed.Password;
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        var probe = new CouchDbSourceProbe(time, user, password);
+        var probe = new CouchDbSourceProbe(services.GetRequiredService<IConfiguration>(), time, user, password);
         var result = await probe.Probe(raw, ct).ConfigureAwait(false);
         return result.Reachable
             ? DataProviderProbeResult.Reachable("The CouchDB endpoint answered _up.")
@@ -122,6 +122,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
             Route = route.IsAuto ? "auto" : route.HttpEndpoint!.ToString(),
             DiscoveryService = Constants.Provider,
             Owner = new CouchDbSourceProbe(
+                services.GetRequiredService<IConfiguration>(),
                 services.GetService<TimeProvider>() ?? TimeProvider.System,
                 route.UserId,
                 route.Password),
@@ -146,11 +147,12 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
         ArgumentNullException.ThrowIfNull(binding);
 
         var route = ResolveRoute(services, binding.Source);
+        var configuration = services.GetRequiredService<IConfiguration>();
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var client = binding.Slot(() => new CouchDbClient(
-            () => ResolveHttp(binding, route, time),
+            () => ResolveHttp(configuration, binding, route, time),
             route.UserId,
-            () => ResolvePassword(binding, route)));
+            () => ResolvePassword(configuration, binding, route)));
 
         return new CouchDbStore<TEntity, TKey>(
             route,
@@ -229,6 +231,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
     }
 
     private static AdapterHttp ResolveHttp(
+        IConfiguration configuration,
         IDataStoreBinding binding,
         CouchDbRoute route,
         TimeProvider time)
@@ -242,17 +245,17 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
                 : throw new InvalidOperationException(
                     $"CouchDB source '{route.Source}' has not resolved an endpoint route yet."));
 
-        return AdapterHttp.Create(CouchDbClient.HttpProfile, uri, ResolvePassword(binding, route), time);
+        return AdapterHttp.Create(CouchDbClient.HttpProfile, uri, ResolvePassword(configuration, binding, route), time);
     }
 
-    private static Secret? ResolvePassword(IDataStoreBinding binding, CouchDbRoute route)
+    private static Secret? ResolvePassword(IConfiguration configuration, IDataStoreBinding binding, CouchDbRoute route)
     {
         if (binding.SourceNode.Credential is { } bound)
             return bound;
 
         CredentialResolver.Optional
             .FromOptions($"{Constants.Configuration.Section}:Password", route.Password)
-            .TryResolve(configuration: null, out var secret, out _);
+            .TryResolve(configuration, out var secret, out _);
         return secret;
     }
 
@@ -260,7 +263,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
         => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 }
 
-internal sealed class CouchDbSourceProbe(TimeProvider time, string? fallbackUser, string? fallbackPassword) : IAdapterProbe
+internal sealed class CouchDbSourceProbe(IConfiguration configuration, TimeProvider time, string? fallbackUser, string? fallbackPassword) : IAdapterProbe
 {
     private const string Correction =
         "Verify the CouchDB endpoint is running and reachable, and check UserId/Password or endpoint credentials.";
@@ -293,7 +296,7 @@ internal sealed class CouchDbSourceProbe(TimeProvider time, string? fallbackUser
         var user = embeddedUser ?? fallbackUser;
         CredentialResolver.Optional
             .FromOptions($"{Constants.Configuration.Section}:Password", embeddedPass ?? fallbackPassword)
-            .TryResolve(configuration: null, out var secret, out _);
+            .TryResolve(configuration, out var secret, out _);
 
         using var http = AdapterHttp.Create(
             CouchDbClient.HttpProfile with { Retry = RetrySchedule.None },

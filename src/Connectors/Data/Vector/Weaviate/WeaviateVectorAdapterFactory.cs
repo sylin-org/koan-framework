@@ -126,7 +126,7 @@ public sealed class WeaviateVectorAdapterFactory : IVectorStoreFactory, IDataSou
         {
             Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
             DiscoveryService = Provider,
-            Owner = new WeaviateSourceProbe(time, _httpProfile, apiKey),
+            Owner = new WeaviateSourceProbe(_configuration, time, _httpProfile, apiKey),
             Profile = new AdapterProfile
             {
                 Names = Names,
@@ -227,7 +227,7 @@ public sealed class WeaviateVectorAdapterFactory : IVectorStoreFactory, IDataSou
         {
             CredentialResolver.Optional
                 .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, apiKey)
-                .TryResolve(configuration: null, out secret, out _);
+                .TryResolve(_configuration, out secret, out _);
         }
 
         return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
@@ -256,6 +256,7 @@ public sealed class WeaviateVectorAdapterFactory : IVectorStoreFactory, IDataSou
 }
 
 internal sealed class WeaviateSourceProbe(
+    IConfiguration configuration,
     TimeProvider time,
     HttpProfile httpProfile,
     string? fallbackApiKey) : IAdapterProbe
@@ -285,7 +286,7 @@ internal sealed class WeaviateSourceProbe(
 
         CredentialResolver.Optional
             .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, fallbackApiKey)
-            .TryResolve(configuration: null, out var secret, out _);
+            .TryResolve(configuration, out var secret, out _);
 
         using var http = AdapterHttp.Create(
             httpProfile with { Retry = RetrySchedule.None },

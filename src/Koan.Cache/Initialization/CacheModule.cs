@@ -77,8 +77,10 @@ public sealed class CacheModule : KoanModule
         module.AddSetting("BuiltInProvider", "memory ([ProviderPriority] floor)");
         module.AddSetting("MemoryTagIndexCapacity", memoryTagIndexCapacity.ToString());
 
-        if (CacheTraceFilter.IsEnabled)
-            module.AddSetting("TraceKey", CacheTraceFilter.TraceKey!, source: BootSettingSource.Environment);
+        var traceKey = CacheTraceFilter.Read(cfg);
+        var trace = new CacheTraceFilter(traceKey.Value);
+        if (trace.IsEnabled)
+            module.AddSetting("TraceKey", trace.TraceKey!, source: traceKey.Source, consumers: ["Koan.Cache.Diagnostics"], sourceKey: traceKey.ResolvedKey);
 
         module.AddNote("Runtime topology, policy, and coherence elections are reported through Koan composition facts.");
     }

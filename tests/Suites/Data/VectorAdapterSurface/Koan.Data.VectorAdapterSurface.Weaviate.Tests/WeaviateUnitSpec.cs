@@ -97,6 +97,7 @@ public sealed class WeaviateUnitSpec
         Assert.Equal(AdapterFailureKind.Unauthenticated, WeaviateHttp.Failures.Classify("401").Kind);
 
         var probe = new WeaviateSourceProbe(
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
             TimeProvider.System,
             new HttpProfile { Timeout = TimeSpan.FromSeconds(1) },
             fallbackApiKey: null);

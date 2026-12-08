@@ -8,6 +8,7 @@ using Koan.Web.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Web.Auth.Hosting;
@@ -30,17 +31,26 @@ internal sealed class SelfHostedBackchannelHandler(HttpProfile profile, IService
 
     /// <summary>
     /// The address this host bound (scheme, host and port), at which the application reaches its own endpoints: the
-    /// server's addresses, else <c>ASPNETCORE_URLS</c>, <c>ASPNETCORE_HTTPS_PORTS</c> or <c>ASPNETCORE_HTTP_PORTS</c>
-    /// (<see cref="ServerAddressResolver"/>); null while none is bound.
+    /// server's addresses, else this host's configured <c>urls</c>, <c>https_ports</c> or <c>http_ports</c> (the
+    /// <c>ASPNETCORE_</c>-prefixed variables arrive there through the standard hosts, and flat <c>ASPNETCORE_URLS</c>,
+    /// <c>ASPNETCORE_HTTPS_PORTS</c> and <c>ASPNETCORE_HTTP_PORTS</c> keys are honored too; see
+    /// <see cref="ServerAddressResolver"/>); null while none is bound. Only the configuration of the provider passed in
+    /// is read, never an ambient host's: a provider without configuration has bound nothing.
     /// </summary>
     internal static string? BoundBase(IServiceProvider services)
     {
         var addresses = services.GetService<IServer>()?.Features.Get<IServerAddressesFeature>()?.Addresses;
+        var configuration = services.GetService<IConfiguration>();
         return ServerAddressResolver.ResolveBase(
-            addresses is { Count: > 0 } ? string.Join(';', addresses) : Environment.GetEnvironmentVariable("ASPNETCORE_URLS"),
-            Environment.GetEnvironmentVariable("ASPNETCORE_HTTPS_PORTS"),
-            Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS"));
+            addresses is { Count: > 0 } ? string.Join(';', addresses) : Setting(configuration, "urls", "ASPNETCORE_URLS"),
+            Setting(configuration, "https_ports", "ASPNETCORE_HTTPS_PORTS"),
+            Setting(configuration, "http_ports", "ASPNETCORE_HTTP_PORTS"));
     }
+
+    private static string? Setting(IConfiguration? configuration, string hostKey, string flatKey)
+        => configuration is null ? null : NonEmpty(configuration[hostKey]) ?? NonEmpty(configuration[flatKey]);
+
+    private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

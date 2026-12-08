@@ -27,8 +27,8 @@ internal sealed class MongoBackendDiscoveryAdapter(
 
     protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates()
     {
-        var values = Environment.GetEnvironmentVariable(Infrastructure.Constants.Discovery.MongoUrls) ??
-                     Environment.GetEnvironmentVariable(Infrastructure.Constants.Discovery.MongoDbUrls);
+        var values = _configuration[Infrastructure.Constants.Discovery.MongoUrls] ??
+                     _configuration[Infrastructure.Constants.Discovery.MongoDbUrls];
         return string.IsNullOrWhiteSpace(values)
             ? []
             : values.Split([';', ','], StringSplitOptions.RemoveEmptyEntries)

@@ -107,6 +107,7 @@ public sealed class MilvusUnitSpec
         Assert.Equal(AdapterFailureKind.Transient, MilvusHttp.Failures.Classify(2002).Kind);
 
         var probe = new MilvusSourceProbe(
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
             TimeProvider.System,
             new HttpProfile { Timeout = TimeSpan.FromSeconds(1) },
             database: "default",

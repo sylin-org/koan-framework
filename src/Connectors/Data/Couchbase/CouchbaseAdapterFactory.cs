@@ -214,11 +214,11 @@ public sealed class CouchbaseAdapterFactory
         var bucket = Setting(configuration, registry, resolvedSource, "Bucket", defaults.Bucket);
         var scope = Setting(configuration, registry, resolvedSource, "Scope", defaults.Scope);
 
-        // R20: resolve from config, options, or environment without hardcoded credential defaults.
+        // R20: resolve from config, options, or the image convention keys in host configuration, without hardcoded credential defaults.
         var username = EmptyAsNull(Setting(configuration, registry, resolvedSource, "Username",
-            FirstNonEmpty(defaults.Username, Environment.GetEnvironmentVariable("COUCHBASE_USERNAME")) ?? string.Empty));
+            FirstNonEmpty(defaults.Username, configuration["COUCHBASE_USERNAME"]) ?? string.Empty));
         var password = EmptyAsNull(Setting(configuration, registry, resolvedSource, "Password",
-            FirstNonEmpty(defaults.Password, Environment.GetEnvironmentVariable("COUCHBASE_PASSWORD")) ?? string.Empty));
+            FirstNonEmpty(defaults.Password, configuration["COUCHBASE_PASSWORD"]) ?? string.Empty));
 
         var definition = registry.GetSource(resolvedSource);
         var lanes = definition?.ReadLanes?

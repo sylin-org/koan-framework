@@ -114,7 +114,7 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
         {
             Route = isAuto ? SearchEngineConstants.Automatic : endpoint!.ToString(),
             DiscoveryService = Provider,
-            Owner = new SearchEngineSourceProbe(time, profile, credentialResolver, _dialect.DisplayName, Section),
+            Owner = new SearchEngineSourceProbe(_configuration, time, profile, credentialResolver, _dialect.DisplayName, Section),
             Profile = new AdapterProfile
             {
                 Names = Names,
@@ -189,7 +189,7 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
 
         var secret = binding?.SourceNode.Credential;
         if (secret is null)
-            resolver.TryResolve(configuration: null, out secret, out _);
+            resolver.TryResolve(_configuration, out secret, out _);
 
         var profile = string.Equals(scheme, "ApiKey", StringComparison.Ordinal)
             ? _defaultHttpProfile

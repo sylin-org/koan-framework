@@ -80,6 +80,7 @@ public sealed class ChromaUnitSpec
         Assert.Equal(AdapterFailureKind.InvalidRequest, ChromaHttp.Failures.Classify("InvalidArgumentError").Kind);
 
         var probe = new ChromaSourceProbe(
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
             TimeProvider.System,
             new HttpProfile { Timeout = TimeSpan.FromSeconds(1) },
             fallbackApiKey: null);

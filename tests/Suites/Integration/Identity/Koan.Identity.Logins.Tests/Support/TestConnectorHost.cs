@@ -22,7 +22,6 @@ namespace Koan.Identity.Logins.Tests;
 public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
-    private string? _priorUrls;
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "koan-logins-" + Guid.NewGuid().ToString("N"));
     private readonly HttpClientHandler _handler = new() { AllowAutoRedirect = false, UseCookies = false };
 
@@ -36,14 +35,14 @@ public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
     {
         Port = FreePort();
         Directory.CreateDirectory(_folder);
-        // The Test provider's relative endpoints resolve from the live request host, as in a container.
-        _priorUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
-        Environment.SetEnvironmentVariable("ASPNETCORE_URLS", null);
         _host = Host.CreateDefaultBuilder()
             .ConfigureLogging(logging => logging.ClearProviders())
             .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Redis"] = "localhost:0",
+                // The Test provider's relative endpoints resolve from the live request host, as in a container: the
+                // null shadows any ASPNETCORE_URLS the environment provider would supply.
+                ["ASPNETCORE_URLS"] = null,
                 ["Koan:BackgroundServices:Enabled"] = "false",
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={Path.Combine(_folder, "store.sqlite")};Pooling=False",
@@ -77,7 +76,6 @@ public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask DisposeAsync()
     {
-        Environment.SetEnvironmentVariable("ASPNETCORE_URLS", _priorUrls);
         if (_host is not null)
         {
             await _host.StopAsync(CancellationToken.None);

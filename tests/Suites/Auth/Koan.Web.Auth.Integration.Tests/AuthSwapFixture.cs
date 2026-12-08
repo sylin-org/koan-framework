@@ -30,7 +30,6 @@ namespace Koan.Web.Auth.Integration.Tests;
 public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
 {
     private IHost? _host;
-    private string? _priorUrls;
     private readonly ConcurrentQueue<string> _errors = new();
 
     public int Port { get; private set; }
@@ -43,12 +42,6 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
     public async ValueTask InitializeAsync()
     {
         Port = GrabFreePort();
-        _priorUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
-        // Reproduce the real deployment: the server binds (via UseUrls below) but ASPNETCORE_URLS is NOT readable by
-        // the process (a container / Kestrel-config / chiseled image). The self-hosted Test provider endpoints must
-        // therefore resolve from the LIVE request host, not the env var. This is the Bug-2 regression guard.
-        Environment.SetEnvironmentVariable("ASPNETCORE_URLS", null);
-
         _host = Host.CreateDefaultBuilder()
             .ConfigureLogging(logging =>
             {
@@ -59,6 +52,11 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
             {
                 // offline-only, mirrors the bootstrap specs
                 ["ConnectionStrings:Redis"] = "localhost:0",
+                // Reproduce the real deployment: the server binds (via UseUrls below) but no ASPNETCORE_URLS reaches
+                // this host's configuration (a container / Kestrel-config / chiseled image). The self-hosted Test
+                // provider endpoints must therefore resolve from the LIVE request host. This is the Bug-2 regression
+                // guard; the null shadows any variable the environment provider would supply.
+                ["ASPNETCORE_URLS"] = null,
                 // Deliberately NO TestProvider:Enabled opt-in — this fixture runs in plain Development, exactly like
                 // the real deployment that filed the regression. Automatic definitions and attribute-routed
                 // endpoints share IsActive; if they drift, every round-trip below 404s.
@@ -135,7 +133,6 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask DisposeAsync()
     {
-        Environment.SetEnvironmentVariable("ASPNETCORE_URLS", _priorUrls);
         if (_host is not null)
         {
             await _host.StopAsync();

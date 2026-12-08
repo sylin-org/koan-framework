@@ -14,7 +14,7 @@ public sealed class CouchDbDiscoveryHealthSpec(CouchDbFixture fixture, ITestOutp
     [Fact]
     public async Task Unreachable_route_answers_unreachable_via_AdapterConformance()
     {
-        var probe = new CouchDbSourceProbe(TimeProvider.System, fallbackUser: null, fallbackPassword: null);
+        var probe = new CouchDbSourceProbe(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), TimeProvider.System, fallbackUser: null, fallbackPassword: null);
         await AdapterConformance.ProbeHolds(probe, $"http://127.0.0.1:{AdapterConformance.ClosedPort()}");
     }
 
@@ -25,7 +25,7 @@ public sealed class CouchDbDiscoveryHealthSpec(CouchDbFixture fixture, ITestOutp
         var http = new Uri(Fixture.ConnectionString);
         var uri = $"couchdb://koan:koan@{http.Host}:{http.Port}";
 
-        var probe = new CouchDbSourceProbe(TimeProvider.System, fallbackUser: null, fallbackPassword: null);
+        var probe = new CouchDbSourceProbe(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), TimeProvider.System, fallbackUser: null, fallbackPassword: null);
         var result = await probe.Probe(uri, CancellationToken.None);
 
         result.Reachable.Should().BeTrue();
@@ -38,7 +38,7 @@ public sealed class CouchDbDiscoveryHealthSpec(CouchDbFixture fixture, ITestOutp
         var http = new Uri(Fixture.ConnectionString);
         var uri = $"couchdb://{http.Host}:{http.Port}";
 
-        var probe = new CouchDbSourceProbe(TimeProvider.System, fallbackUser: null, fallbackPassword: null);
+        var probe = new CouchDbSourceProbe(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), TimeProvider.System, fallbackUser: null, fallbackPassword: null);
         var result = await probe.Probe(uri, CancellationToken.None);
 
         result.Reachable.Should().BeTrue();

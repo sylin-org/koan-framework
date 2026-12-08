@@ -25,11 +25,11 @@ internal sealed class CouchbaseOptionsConfigurator(
 
         options.Username = !string.IsNullOrWhiteSpace(configuredUser)
             ? configuredUser
-            : FirstNonEmpty(options.Username, Environment.GetEnvironmentVariable("COUCHBASE_USERNAME"));
+            : FirstNonEmpty(options.Username, Configuration["COUCHBASE_USERNAME"]);
 
         options.Password = !string.IsNullOrEmpty(configuredPass)
             ? configuredPass
-            : FirstNonEmpty(options.Password, Environment.GetEnvironmentVariable("COUCHBASE_PASSWORD"));
+            : FirstNonEmpty(options.Password, Configuration["COUCHBASE_PASSWORD"]);
     }
 
     private static string? FirstConcrete(params string?[] values)

@@ -110,7 +110,7 @@ public sealed class QdrantVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         {
             Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
             DiscoveryService = Provider,
-            Owner = new QdrantSourceProbe(time, _httpProfile, apiKey),
+            Owner = new QdrantSourceProbe(_configuration, time, _httpProfile, apiKey),
             Profile = new AdapterProfile
             {
                 Names = Names,
@@ -209,7 +209,7 @@ public sealed class QdrantVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         {
             CredentialResolver.Optional
                 .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, apiKey)
-                .TryResolve(configuration: null, out secret, out _);
+                .TryResolve(_configuration, out secret, out _);
         }
 
         return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
@@ -236,6 +236,7 @@ public sealed class QdrantVectorAdapterFactory : IVectorStoreFactory, IDataSourc
 }
 
 internal sealed class QdrantSourceProbe(
+    IConfiguration configuration,
     TimeProvider time,
     HttpProfile httpProfile,
     string? fallbackApiKey) : IAdapterProbe
@@ -265,7 +266,7 @@ internal sealed class QdrantSourceProbe(
 
         CredentialResolver.Optional
             .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, fallbackApiKey)
-            .TryResolve(configuration: null, out var secret, out _);
+            .TryResolve(configuration, out var secret, out _);
 
         using var http = AdapterHttp.Create(
             httpProfile with { Retry = RetrySchedule.None },

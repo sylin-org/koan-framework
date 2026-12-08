@@ -1,69 +1,69 @@
 using System;
-using System.Threading;
+using Koan.Core;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Cache.Diagnostics;
 
 /// <summary>
-/// Production debug hook for cache operations on a specific key. Set the environment
-/// variable <c>KOAN_CACHE_TRACE_KEY</c> to the cache key you want to follow; all touches
-/// of that key emit verbose Information-level log lines from the cache pillar — no
+/// Production debug hook for cache operations on a specific key. Set <c>KOAN_CACHE_TRACE_KEY</c> in the host's
+/// configuration (the environment variable of that name reaches it through the standard hosts) to the cache key you
+/// want to follow; all touches of that key emit verbose Information-level log lines from the cache pillar, with no
 /// redeployment required.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The trace key is read once at process startup (capturing the env var value into a
-/// static field) — changes to the env var mid-process do not take effect. This keeps the
-/// hot-path check to a single reference compare.
+/// A filter is immutable and belongs to the host that composed it: <see cref="CacheInstrumentation"/> reads the key
+/// once from its host's configuration, so two hosts in one process follow their own keys. The hot-path check stays a
+/// single string compare.
 /// </para>
 /// <para>
-/// Match semantics: exact-string ordinal compare. Wildcards are intentionally absent —
+/// Match semantics: exact-string ordinal compare. Wildcards are intentionally absent:
 /// debugging is most useful when targeted to one suspect entry. For broader observability,
 /// use the OpenTelemetry metrics + spans emitted by <see cref="CacheInstrumentation"/>.
 /// </para>
 /// </remarks>
-public static class CacheTraceFilter
+public sealed class CacheTraceFilter
 {
-    /// <summary>Environment variable name read at startup.</summary>
-    public const string EnvironmentVariableName = "KOAN_CACHE_TRACE_KEY";
+    /// <summary>The configuration key that names the traced cache key.</summary>
+    public const string ConfigurationKey = "KOAN_CACHE_TRACE_KEY";
 
-    private static readonly string? Configured = ReadOnce();
+    /// <summary>A filter that traces nothing.</summary>
+    public static CacheTraceFilter None { get; } = new(null);
 
-    /// <summary>True when a trace key is configured for this process.</summary>
-    public static bool IsEnabled => Configured is not null;
-
-    /// <summary>The configured trace key, or null if the env var is unset.</summary>
-    public static string? TraceKey => Configured;
-
-    /// <summary>Test/diagnostic hook to override the configured trace key. Returns previous value.</summary>
-    internal static string? OverrideForTesting(string? value)
+    /// <summary>A filter that follows <paramref name="traceKey"/>; null or white space traces nothing.</summary>
+    public CacheTraceFilter(string? traceKey)
     {
-        var prev = Interlocked.Exchange(ref _override, value);
-        return prev;
+        TraceKey = string.IsNullOrWhiteSpace(traceKey) ? null : traceKey.Trim();
     }
 
-    private static string? _override;
+    /// <summary>True when a trace key is configured.</summary>
+    public bool IsEnabled => TraceKey is not null;
 
-    private static string? ReadOnce()
+    /// <summary>The configured trace key, or null when none is.</summary>
+    public string? TraceKey { get; }
+
+    /// <summary>Reads the trace key from a host's configuration, with the source that supplied it.</summary>
+    public static ConfigurationValue<string?> Read(IConfiguration configuration)
     {
-        var raw = Environment.GetEnvironmentVariable(EnvironmentVariableName);
-        return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+        ArgumentNullException.ThrowIfNull(configuration);
+        return Configuration.ReadWithSource<string?>(configuration, ConfigurationKey, null);
     }
 
-    /// <summary>True iff <paramref name="key"/> matches the configured trace key (or the test override).</summary>
-    public static bool ShouldTrace(string key)
-    {
-        if (string.IsNullOrEmpty(key)) return false;
-        var target = _override ?? Configured;
-        return target is not null && string.Equals(target, key, StringComparison.Ordinal);
-    }
+    /// <summary>The filter a host's configuration declares; without a configuration nothing is traced.</summary>
+    public static CacheTraceFilter From(IConfiguration? configuration)
+        => configuration is null ? None : new CacheTraceFilter(Read(configuration).Value);
+
+    /// <summary>True iff <paramref name="key"/> matches the configured trace key.</summary>
+    public bool ShouldTrace(string key)
+        => !string.IsNullOrEmpty(key) && TraceKey is not null && string.Equals(TraceKey, key, StringComparison.Ordinal);
 
     /// <summary>
     /// Emit a verbose Information-level line if <paramref name="key"/> matches the configured
     /// trace key. No-op otherwise. Use this from cache hot paths to gain key-specific visibility
     /// without flipping global log levels.
     /// </summary>
-    public static void LogIfTraced(ILogger logger, string key, string action, string? outcome = null)
+    public void LogIfTraced(ILogger logger, string key, string action, string? outcome = null)
     {
         if (!ShouldTrace(key)) return;
         logger.LogInformation("Koan.Cache TRACE key={Key} action={Action} outcome={Outcome}", key, action, outcome ?? "-");

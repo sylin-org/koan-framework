@@ -118,7 +118,6 @@ public sealed class AuthSchemeSeederTests
     [Fact]
     public async Task A_self_hosted_provider_has_no_route_and_is_ready_once_the_host_has_bound_an_address()
     {
-        SkipWhenTheEnvironmentBinds();
         var server = new BoundServer();
         var lifetime = new StartingLifetime();
         using var services = PlanHost.Build(new AuthOptions(), [SelfHostedOAuth()], configure: s =>
@@ -144,7 +143,6 @@ public sealed class AuthSchemeSeederTests
     [Fact]
     public async Task A_self_hosted_provider_whose_host_started_without_an_address_is_unreachable()
     {
-        SkipWhenTheEnvironmentBinds();
         using var services = PlanHost.Build(new AuthOptions(), [SelfHostedOAuth()],
             configure: s => s.AddSingleton<IServer>(new BoundServer()));
 
@@ -236,7 +234,6 @@ public sealed class AuthSchemeSeederTests
     [Fact]
     public async Task SelfHostedBackchannelHandler_without_a_bound_address_fails_correctively()
     {
-        SkipWhenTheEnvironmentBinds();
         using var sp = SelfHostedServices(new DefaultHttpContext());
         using var handler = new SelfHostedBackchannelHandler(ProviderHttp.Default, sp, TimeProvider.System) { InnerHandler = new RecordingHandler() };
         using var client = new HttpClient(handler) { BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri };
@@ -247,10 +244,24 @@ public sealed class AuthSchemeSeederTests
             .WithMessage("*'/.testoauth/.well-known/openid-configuration'*has not bound an address yet*UseUrls*");
     }
 
-    // The bound address falls back to the ASPNETCORE_* variables; a machine that sets one has bound an address.
-    private static void SkipWhenTheEnvironmentBinds()
-        => Assert.SkipWhen(new[] { "ASPNETCORE_URLS", "ASPNETCORE_HTTPS_PORTS", "ASPNETCORE_HTTP_PORTS" }
-            .Any(name => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))), "this machine binds an address through the environment");
+    [Fact]
+    public async Task SelfHostedBackchannelHandler_reads_the_urls_its_own_host_configures_and_never_a_neighbour_s()
+    {
+        var recorder = new RecordingHandler();
+        using var configured = SelfHostedServices(new DefaultHttpContext(), new Dictionary<string, string?> { ["urls"] = "http://+:5181" });
+        using var unconfigured = SelfHostedServices(new DefaultHttpContext(), new Dictionary<string, string?>());
+        using var configuredHandler = new SelfHostedBackchannelHandler(ProviderHttp.Default, configured, TimeProvider.System) { InnerHandler = recorder };
+        using var unconfiguredHandler = new SelfHostedBackchannelHandler(ProviderHttp.Default, unconfigured, TimeProvider.System) { InnerHandler = new RecordingHandler() };
+        using var configuredClient = new HttpClient(configuredHandler) { BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri };
+        using var unconfiguredClient = new HttpClient(unconfiguredHandler) { BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri };
+
+        await configuredClient.GetAsync("/.testoauth/token", TestContext.Current.CancellationToken);
+        var send = () => unconfiguredClient.GetAsync("/.testoauth/token", TestContext.Current.CancellationToken);
+
+        recorder.SeenUris.Select(u => u.ToString()).Should().Equal("http://localhost:5181/.testoauth/token");
+        await send.Should().ThrowAsync<InvalidOperationException>("the urls were configured in the other host only")
+            .WithMessage("*has not bound an address yet*");
+    }
 
     private static AuthProviderDefinition SelfHostedOAuth() => new("self", new ProviderOptions
     {
@@ -277,6 +288,16 @@ public sealed class AuthSchemeSeederTests
         var services = new ServiceCollection();
         services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = context });
         services.AddSingleton<IServer>(new BoundServer(addresses));
+        return services.BuildServiceProvider();
+    }
+
+    // A host whose server has bound nothing yet, with its own configuration.
+    private static ServiceProvider SelfHostedServices(HttpContext context, IDictionary<string, string?> settings)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = context });
+        services.AddSingleton<IServer>(new BoundServer());
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
         return services.BuildServiceProvider();
     }
 

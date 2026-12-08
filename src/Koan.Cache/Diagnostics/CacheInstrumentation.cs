@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Cache.Diagnostics;
@@ -9,7 +10,8 @@ namespace Koan.Cache.Diagnostics;
 /// <summary>
 /// OpenTelemetry-friendly instrumentation for the cache pillar — counters via
 /// <see cref="Meter"/> ("Koan.Cache") and distributed-trace spans via <see cref="ActivitySource"/>
-/// ("Koan.Cache"). Per-key verbose logging is gated by <see cref="CacheTraceFilter"/>.
+/// ("Koan.Cache"). Per-key verbose logging is gated by this host's <see cref="CacheTraceFilter"/>, read once from
+/// the host's configuration.
 /// </summary>
 internal sealed class CacheInstrumentation : IDisposable
 {
@@ -20,6 +22,7 @@ internal sealed class CacheInstrumentation : IDisposable
     public const string ActivitySourceName = "Koan.Cache";
 
     private readonly ILogger<CacheInstrumentation> _logger;
+    private readonly CacheTraceFilter _trace;
     private readonly Meter _meter = new(MeterName, "0.7.0");
 
     // Aggregate counters
@@ -46,9 +49,18 @@ internal sealed class CacheInstrumentation : IDisposable
     /// <summary>ActivitySource for distributed-trace spans.</summary>
     public static readonly ActivitySource ActivitySource = new(ActivitySourceName, "0.7.0");
 
-    public CacheInstrumentation(ILogger<CacheInstrumentation> logger)
+    /// <summary>The per-key trace filter this host follows.</summary>
+    public CacheTraceFilter Trace => _trace;
+
+    public CacheInstrumentation(ILogger<CacheInstrumentation> logger, IConfiguration? configuration = null)
+        : this(logger, CacheTraceFilter.From(configuration))
+    {
+    }
+
+    internal CacheInstrumentation(ILogger<CacheInstrumentation> logger, CacheTraceFilter trace)
     {
         _logger = logger;
+        _trace = trace ?? throw new ArgumentNullException(nameof(trace));
         _hitCounter = _meter.CreateCounter<long>("koan.cache.hits");
         _missCounter = _meter.CreateCounter<long>("koan.cache.misses");
         _setCounter = _meter.CreateCounter<long>("koan.cache.sets");
@@ -71,21 +83,21 @@ internal sealed class CacheInstrumentation : IDisposable
     {
         _hitCounter.Add(1, new KeyValuePair<string, object?>("provider", provider));
         _logger.LogDebug("Cache hit for key {Key} on provider {Provider}.", key, provider);
-        CacheTraceFilter.LogIfTraced(_logger, key, action: "hit", outcome: provider);
+        _trace.LogIfTraced(_logger, key, action: "hit", outcome: provider);
     }
 
     public void RecordMiss(string key, string provider)
     {
         _missCounter.Add(1, new KeyValuePair<string, object?>("provider", provider));
         _logger.LogDebug("Cache miss for key {Key} on provider {Provider}.", key, provider);
-        CacheTraceFilter.LogIfTraced(_logger, key, action: "miss", outcome: provider);
+        _trace.LogIfTraced(_logger, key, action: "miss", outcome: provider);
     }
 
     public void RecordSet(string key, string provider)
     {
         _setCounter.Add(1, new KeyValuePair<string, object?>("provider", provider));
         _logger.LogTrace("Cache set for key {Key} on provider {Provider}.", key, provider);
-        CacheTraceFilter.LogIfTraced(_logger, key, action: "set", outcome: provider);
+        _trace.LogIfTraced(_logger, key, action: "set", outcome: provider);
     }
 
     public void RecordRemove(string key, string provider, bool success)
@@ -95,14 +107,14 @@ internal sealed class CacheInstrumentation : IDisposable
             _logger.LogTrace("Cache remove for key {Key} on provider {Provider} succeeded.", key, provider);
         else
             _logger.LogDebug("Cache remove for key {Key} on provider {Provider} found no entry.", key, provider);
-        CacheTraceFilter.LogIfTraced(_logger, key, action: "remove", outcome: success ? "removed" : "missing");
+        _trace.LogIfTraced(_logger, key, action: "remove", outcome: success ? "removed" : "missing");
     }
 
     public void RecordInvalidation(string key, string provider, string reason)
     {
         _invalidationCounter.Add(1, new KeyValuePair<string, object?>("provider", provider));
         _logger.LogDebug("Cache invalidation for key {Key} on provider {Provider} ({Reason}).", key, provider, reason);
-        CacheTraceFilter.LogIfTraced(_logger, key, action: "invalidate", outcome: reason);
+        _trace.LogIfTraced(_logger, key, action: "invalidate", outcome: reason);
     }
 
     public void RecordCoherencePublished(string transport, string kind)

@@ -119,7 +119,7 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         {
             Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
             DiscoveryService = Provider,
-            Owner = new MilvusSourceProbe(time, _httpProfile, database, token),
+            Owner = new MilvusSourceProbe(_configuration, time, _httpProfile, database, token),
             Profile = new AdapterProfile
             {
                 Names = Names,
@@ -228,7 +228,7 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         {
             CredentialResolver.Optional
                 .FromOptions(Infrastructure.Constants.Configuration.Keys.Token, token)
-                .TryResolve(configuration: null, out secret, out _);
+                .TryResolve(_configuration, out secret, out _);
         }
 
         return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
@@ -262,6 +262,7 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
 }
 
 internal sealed class MilvusSourceProbe(
+    IConfiguration configuration,
     TimeProvider time,
     HttpProfile httpProfile,
     string database,
@@ -293,7 +294,7 @@ internal sealed class MilvusSourceProbe(
 
         CredentialResolver.Optional
             .FromOptions(Infrastructure.Constants.Configuration.Keys.Token, fallbackToken)
-            .TryResolve(configuration: null, out var secret, out _);
+            .TryResolve(configuration, out var secret, out _);
 
         using var http = AdapterHttp.Create(
             httpProfile with { Retry = RetrySchedule.None },

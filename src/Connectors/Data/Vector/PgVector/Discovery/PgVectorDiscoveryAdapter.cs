@@ -60,17 +60,17 @@ internal sealed class PgVectorDiscoveryAdapter(
 
     protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates()
     {
-        var values = Environment.GetEnvironmentVariable("PGVECTOR_URLS");
+        var values = _configuration["PGVECTOR_URLS"];
         if (!string.IsNullOrWhiteSpace(values))
             return values.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(static endpoint => Candidate(endpoint, "environment-pgvector-urls"));
 
-        var value = Environment.GetEnvironmentVariable("PGVECTOR_URL");
+        var value = _configuration["PGVECTOR_URL"];
         if (!string.IsNullOrWhiteSpace(value))
             return [Candidate(value, "environment-pgvector-url")];
 
         // Npgsql key/value connection strings use semicolons as syntax, not endpoint separators.
-        value = Environment.GetEnvironmentVariable("PGVECTOR_CONNECTION_STRING");
+        value = _configuration["PGVECTOR_CONNECTION_STRING"];
         return string.IsNullOrWhiteSpace(value)
             ? []
             : [Candidate(value, "environment-pgvector-connection")];

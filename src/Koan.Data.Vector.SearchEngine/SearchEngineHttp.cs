@@ -8,6 +8,7 @@ using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Routes;
 using Koan.Core.Security;
+using Microsoft.Extensions.Configuration;
 
 namespace Koan.Data.Vector.SearchEngine;
 
@@ -190,6 +191,7 @@ public static class SearchEngineHttp
 }
 
 internal sealed class SearchEngineSourceProbe(
+    IConfiguration configuration,
     TimeProvider time,
     HttpProfile httpProfile,
     CredentialResolver credentialResolver,
@@ -219,7 +221,7 @@ internal sealed class SearchEngineSourceProbe(
             return ProbeResult.Failed(AdapterReason.Misconfigured, ex.Message, _correction);
         }
 
-        credentialResolver.TryResolve(configuration: null, out var secret, out _);
+        credentialResolver.TryResolve(configuration, out var secret, out _);
 
         using var http = AdapterHttp.Create(
             httpProfile with { Retry = RetrySchedule.None },
