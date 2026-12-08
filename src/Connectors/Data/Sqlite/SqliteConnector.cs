@@ -379,10 +379,11 @@ public sealed class SqliteConnector : IRelationalConnector, IDisposable, IAsyncD
         var dedicatedBuilder = new SqliteConnectionStringBuilder(shared) { Pooling = false };
         var dedicated = dedicatedBuilder.ToString();
 
-        var readOnlyBuilder = new SqliteConnectionStringBuilder(shared) { Pooling = false };
+        var readOnlyBuilder = new SqliteConnectionStringBuilder(shared);
         if (!string.IsNullOrWhiteSpace(readOnlyBuilder.DataSource))
             readOnlyBuilder.Mode = SqliteOpenMode.ReadOnly;
         var readOnly = readOnlyBuilder.ToString();
+        _poolStrings.TryAdd(readOnly, 0);
 
         return ValueTask.FromResult(new RouteState(shared, dedicated, readOnly, memoryKeeper: null));
     }
