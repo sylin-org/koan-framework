@@ -333,7 +333,6 @@ public sealed partial class EntityDescriptor
             Declaration<SourceAdapterAttribute>(Declarations)?.Provider,
             Declaration<DataAdapterAttribute>(Declarations)?.Provider);
         Storage = FoldStorage();
-        Policy = FoldPolicy();
         Traits = traits | FoldTraits();
         Number = -1;
 
@@ -490,7 +489,8 @@ public sealed partial class EntityDescriptor
     public T? Declaration<T>() where T : class => Declarations.OfType<T>().FirstOrDefault();
 
     /// <summary>The storage policy the type declares on itself.</summary>
-    public EntityPolicy Policy { get; }
+    /// <summary>The storage and classification policy, owned by <see cref="PolicyFacet"/>.</summary>
+    public EntityPolicy Policy => Facet<PolicyFacet>().Policy;
 
     /// <summary>How the identity is stored: a GUID-shaped string for <see cref="Model.Entity"/> and <c>[OptimizeStorage]</c>, else as it is.</summary>
     public StorageOptimizationInfo StorageOptimization { get; }

@@ -187,6 +187,10 @@ moves.
   concern-shaped (identity, members, policy, search, storage, routing), not pillar-shaped; approve facets by
   concern, with pillars as consumers, and amend ARCH-0152 §2 accordingly. Under that model the remaining moves are
   Policy/Classification, Storage/Mapping and the member table.
+- **M2b / Policy facet - done (2026-12-07).** `EntityDescriptor.Policy` now delegates to `PolicyFacet`
+  (`Koan.Data.Core.Model`); the `[Storage]` / `[FrameworkEntity]` / `[OptimizeStorage]` / `[RowConverter]` fold moved
+  with it. Proof: `Koan.Tests.Data.Core` **1,066/1,066**, Relational **398/398**, Web SQLite adapter surface
+  **118/118**. Next is Storage/Mapping and the member table.
 
 ## Definition of done
 
