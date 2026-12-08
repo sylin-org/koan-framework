@@ -186,6 +186,8 @@ public static class ServiceCollectionExtensions
         // built, so it is registered ahead of the runtime's hosted service.
         services.TryAddSingleton(sp => new Koan.Core.Providers.ProviderElections(
             sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()));
+        services.TryAddSingleton(sp => Koan.Core.Providers.ElectionResidency.From(
+            sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()));
         services.TryAddSingleton(sp => new Koan.Core.Nodes.AdapterGraph(
             sp.GetRequiredService<TimeProvider>(),
             sp.GetServices<Koan.Core.Nodes.NodeDeclaration>(),

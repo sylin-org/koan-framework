@@ -78,6 +78,12 @@ public static class Constants
             public const string DisableAutomatic = "Koan:Discovery:DisableAutomatic";
         }
 
+        public static class Election
+        {
+            /// <summary>The host's residency posture for automatic provider election (<c>Memory</c> or <c>Durable</c>).</summary>
+            public const string Residency = "Koan:Election:Residency";
+        }
+
         public static class Observability
         {
             public const string Section = "Koan:Observability";
