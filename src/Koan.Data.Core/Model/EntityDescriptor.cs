@@ -521,6 +521,23 @@ public sealed partial class EntityDescriptor
 
     internal EntityValidationPlan ValidationPlan { get; }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object> _facets = new();
+
+    /// <summary>
+    /// The pillar-owned facet for this Entity, compiled on first request and cached for the descriptor's lifetime.
+    /// One Entity type has one facet instance per facet type, shared by every consumer of that pillar.
+    /// </summary>
+    public T Facet<T>() where T : class, IEntityFacet, new() =>
+        (T)_facets.GetOrAdd(
+            typeof(T),
+            static (_, descriptor) =>
+            {
+                var facet = new T();
+                facet.Compile(descriptor);
+                return facet;
+            },
+            this);
+
     /// <summary>
     /// The member a reflected property names when the type it was reflected from is an Entity; null for any other member.
     /// For a reader that holds a <see cref="MemberInfo"/> (an expression's member, a resolved path) rather than a name.

@@ -169,6 +169,10 @@ moves.
 - **M1b finding, absorbed.** `DataSourceNodes.VectorSource` was vector-specific machinery inside Core. The family
   now declares its own node through the generic `FamilySource`, so Core carries no vector vocabulary in its
   readiness surface.
+- **M2a - done (2026-12-07).** `IEntityFacet` (pillar-owned `Compile(EntityDescriptor)`) and
+  `EntityDescriptor.Facet<T>()` with one cached instance per descriptor. Proof: `EntityDescriptorFacetSpec` +
+  `EntityDescriptorEqualitySpec` **23/23**; `aot-lint` 0 hazards; solution builds. Next is `M2b`, moving one pillar
+  facet at a time.
 
 ## Definition of done
 
