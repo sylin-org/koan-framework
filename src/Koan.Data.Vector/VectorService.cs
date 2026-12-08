@@ -8,6 +8,7 @@ using Koan.Data.Core.Naming;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Stores;
+using Koan.Data.Vector.Model;
 using Koan.Data.Vector.Pipeline;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -187,8 +188,9 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
 
         var providerPreference = _elections.Get(VectorPillar);
         var sourceAdapter = _sources.GetSource(source)?.Adapter;
-        var required = !string.IsNullOrWhiteSpace(descriptor.VectorAdapter)
-            ? descriptor.VectorAdapter
+        var vectorAdapter = descriptor.Facet<VectorFacet>().Adapter;
+        var required = !string.IsNullOrWhiteSpace(vectorAdapter)
+            ? vectorAdapter
             : !string.IsNullOrWhiteSpace(_defaultProvider)
                 ? _defaultProvider
                 : !string.IsNullOrWhiteSpace(providerPreference)

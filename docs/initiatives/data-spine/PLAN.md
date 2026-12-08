@@ -171,8 +171,12 @@ moves.
   readiness surface.
 - **M2a - done (2026-12-07).** `IEntityFacet` (pillar-owned `Compile(EntityDescriptor)`) and
   `EntityDescriptor.Facet<T>()` with one cached instance per descriptor. Proof: `EntityDescriptorFacetSpec` +
-  `EntityDescriptorEqualitySpec` **23/23**; `aot-lint` 0 hazards; solution builds. Next is `M2b`, moving one pillar
-  facet at a time.
+  `EntityDescriptorEqualitySpec` **23/23**; `aot-lint` 0 hazards; solution builds.
+- **M2b / Vector facet - done (2026-12-07).** `EntityDescriptor.VectorAdapter` is deleted; the vector pillar owns
+  `VectorFacet` (`Koan.Data.Vector.Model`) compiled from `EntityDescriptor.Declaration<IVectorAdapterAttribute>()`.
+  `VectorService` reads `descriptor.Facet<VectorFacet>().Adapter`. Proof: Docker-free vector `InMemory` 45/45 and
+  `SqliteVec` 45/45, `RedisVector` 45/45, and `Koan.Tests.Data.Core` **1,066/1,066**. Next is the next pillar
+  facet.
 
 ## Definition of done
 

@@ -12,6 +12,7 @@ using Koan.Data.Core.Model;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Model;
 using Koan.Data.Vector.Abstractions.Stores;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -106,12 +107,12 @@ public sealed class VectorBindingSpec
         var generated = EntityDescriptor.For<AlphaVector>();
         var reflected = EntityDescriptor.Reflect(typeof(AlphaVector));
 
-        generated.VectorAdapter.Should().Be("probe");
+        generated.Facet<VectorFacet>().Adapter.Should().Be("probe");
         generated.Adapter.Should().Be("json");
-        reflected.VectorAdapter.Should().Be(generated.VectorAdapter);
+        reflected.Facet<VectorFacet>().Adapter.Should().Be(generated.Facet<VectorFacet>().Adapter);
         reflected.Adapter.Should().Be(generated.Adapter);
 
-        EntityDescriptor.For<UnattributedVector>().VectorAdapter.Should().BeNull();
+        EntityDescriptor.For<UnattributedVector>().Facet<VectorFacet>().Adapter.Should().BeNull();
     }
 
     [Fact]

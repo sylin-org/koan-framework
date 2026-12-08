@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Optimization;
+using Koan.Data.Vector.Model;
 using Koan.Tests.Data.Core.EntityFamilyFixtures;
 using Xunit;
 
@@ -53,7 +54,7 @@ public sealed class EntityDescriptorEqualitySpec
         reflected.VariantType.Should().Be(generated.VariantType);
         reflected.DataSource.Should().Be(generated.DataSource);
         reflected.Adapter.Should().Be(generated.Adapter);
-        reflected.VectorAdapter.Should().Be(generated.VectorAdapter);
+        reflected.Facet<VectorFacet>().Adapter.Should().Be(generated.Facet<VectorFacet>().Adapter);
         reflected.Storage.Should().Be(generated.Storage);
         reflected.Policy.Should().Be(generated.Policy);
         reflected.StorageOptimization.Should().BeEquivalentTo(generated.StorageOptimization);

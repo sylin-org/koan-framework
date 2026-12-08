@@ -33,8 +33,8 @@ public interface IEmbeddingIgnoreAttribute : IEntityDeclaration
 }
 
 /// <summary>
-/// Marks a type attribute that names a vector adapter provider. Folded into
-/// <c>EntityDescriptor.VectorAdapter</c> by the Entity descriptor without naming the vector abstractions assembly.
+/// Marks a type attribute that names a vector adapter provider. Exposed through the descriptor's compiled
+/// declarations and folded by the vector pillar's facet, so Core never names the vector abstractions assembly.
 /// </summary>
 public interface IVectorAdapterAttribute : IEntityDeclaration
 {
