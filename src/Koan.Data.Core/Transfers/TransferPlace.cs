@@ -17,7 +17,7 @@ internal sealed record TransferPlace(
     string? Store,
     string Container,
     DataRouteBinding? Binding,
-    IRecordStoreFactory Factory,
+    IAdapterFactory Factory,
     string Partition = "")
 {
     /// <summary>The place as a transfer result reports it.</summary>

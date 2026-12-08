@@ -182,12 +182,12 @@ internal sealed record DataEntityRootPlan(
 internal interface IDataEntityRootAccessor
 {
     Type RootType { get; }
-    string ExpectedContainer(IRecordStoreFactory factory);
-    bool SupportsBoundedTraversal(IRecordStoreFactory factory, string source);
-    IDataEntityRootSession Open(IRecordStoreFactory factory, string source);
+    string ExpectedContainer(IAdapterFactory factory);
+    bool SupportsBoundedTraversal(IAdapterFactory factory, string source);
+    IDataEntityRootSession Open(IAdapterFactory factory, string source);
     /// <summary>The root's catalog-only schema investigation on <paramref name="source"/> through
     /// <paramref name="factory"/>'s raw repository (DATA-0183), or null when that repository does not answer it.</summary>
-    Task<SchemaInvestigationReport?> Investigate(IRecordStoreFactory factory, string source, CancellationToken ct);
+    Task<SchemaInvestigationReport?> Investigate(IAdapterFactory factory, string source, CancellationToken ct);
 }
 
 internal interface IDataEntityRootSession
@@ -206,10 +206,10 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
 {
     public Type RootType => typeof(TEntity);
 
-    public string ExpectedContainer(IRecordStoreFactory factory)
+    public string ExpectedContainer(IAdapterFactory factory)
         => factory.ResolveStorage(typeof(TEntity), null, services);
 
-    public bool SupportsBoundedTraversal(IRecordStoreFactory factory, string source)
+    public bool SupportsBoundedTraversal(IAdapterFactory factory, string source)
     {
         var path = Bind(factory, source).Path<TEntity, string>();
         var capabilities = path.Capabilities.Bound;
@@ -218,10 +218,10 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
                Session.Seek(capabilities) is not null;
     }
 
-    public IDataEntityRootSession Open(IRecordStoreFactory factory, string source)
+    public IDataEntityRootSession Open(IAdapterFactory factory, string source)
         => new Session(Bind(factory, source));
 
-    public async Task<SchemaInvestigationReport?> Investigate(IRecordStoreFactory factory, string source, CancellationToken ct)
+    public async Task<SchemaInvestigationReport?> Investigate(IAdapterFactory factory, string source, CancellationToken ct)
     {
         var binding = Bind(factory, source);
         var path = binding.Path<TEntity, string>();
@@ -232,7 +232,7 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
             : null;
     }
 
-    private SourceBinding Bind(IRecordStoreFactory factory, string source)
+    private SourceBinding Bind(IAdapterFactory factory, string source)
     {
         var stamp = AdapterResolver.ResolveExplicitStamp(services, services.GetRequiredService<DataSourceRegistry>(), factory, source);
         return services.GetRequiredService<SourceBindings>().For(EntityDescriptor.For<TEntity>(), stamp);

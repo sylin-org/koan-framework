@@ -90,7 +90,7 @@ internal sealed class SourceBinding : IDataStoreBinding, IBindingContext
 
     public EntityDescriptor Entity { get; }
 
-    public IRecordStoreFactory Factory { get; }
+    public IAdapterFactory Factory { get; }
 
     public string Source { get; }
 

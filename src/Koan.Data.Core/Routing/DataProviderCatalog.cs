@@ -9,27 +9,27 @@ namespace Koan.Data.Core.Routing;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class DataProviderCatalog
 {
-    private readonly ProviderCatalog<IRecordStoreFactory> _catalog;
+    private readonly ProviderCatalog<IAdapterFactory> _catalog;
     private readonly KoanApplicationReferenceManifest? _references;
     private readonly Lazy<DataProviderSelection> _automatic;
 
     public DataProviderCatalog(
-        IEnumerable<IRecordStoreFactory> factories,
+        IEnumerable<IAdapterFactory> factories,
         KoanApplicationReferenceManifest? references)
     {
         ArgumentNullException.ThrowIfNull(factories);
         _references = references;
-        _catalog = ProviderCatalog<IRecordStoreFactory>.Compile(factories, DescribeFactory);
+        _catalog = ProviderCatalog<IAdapterFactory>.Compile(factories, DescribeFactory);
         _automatic = new Lazy<DataProviderSelection>(
             SelectAutomaticCore,
             LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
-    public IReadOnlyList<ProviderCandidate<IRecordStoreFactory>> Candidates => _catalog.Candidates;
+    public IReadOnlyList<ProviderCandidate<IAdapterFactory>> Candidates => _catalog.Candidates;
 
-    public IRecordStoreFactory? Find(string? identity) => _catalog.Find(identity);
+    public IAdapterFactory? Find(string? identity) => _catalog.Find(identity);
 
-    public ProviderCandidate<IRecordStoreFactory> Describe(IRecordStoreFactory factory) =>
+    public ProviderCandidate<IAdapterFactory> Describe(IAdapterFactory factory) =>
         _catalog.Describe(factory);
 
     public DataProviderSelection SelectAutomatic() => _automatic.Value;
@@ -105,12 +105,12 @@ public sealed class DataProviderCatalog
             directIntent: false);
     }
 
-    private IRecordStoreFactory Best(IEnumerable<ProviderCandidate<IRecordStoreFactory>> candidates) =>
+    private IAdapterFactory Best(IEnumerable<ProviderCandidate<IAdapterFactory>> candidates) =>
         _catalog.Best(candidates, ComparePriority)
         ?? throw new InvalidOperationException("Koan Data has no eligible provider candidate.");
 
     private DataProviderSelection Decision(
-        IRecordStoreFactory factory,
+        IAdapterFactory factory,
         string via,
         bool directIntent)
     {
@@ -126,7 +126,7 @@ public sealed class DataProviderCatalog
                 directIntent));
     }
 
-    private static ProviderCandidateDescriptor DescribeFactory(IRecordStoreFactory factory)
+    private static ProviderCandidateDescriptor DescribeFactory(IAdapterFactory factory)
     {
         var references = factory.ReferenceIdentities
             .Concat(ProviderMetadata.References(factory.GetType()))
@@ -140,14 +140,14 @@ public sealed class DataProviderCatalog
     }
 
     private static int ComparePriority(
-        ProviderCandidate<IRecordStoreFactory> left,
-        ProviderCandidate<IRecordStoreFactory> right) =>
+        ProviderCandidate<IAdapterFactory> left,
+        ProviderCandidate<IAdapterFactory> right) =>
         right.Priority.CompareTo(left.Priority);
 }
 
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record DataProviderSelection(
-    IRecordStoreFactory Factory,
+    IAdapterFactory Factory,
     ProviderSelectionReceipt Receipt)
 {
     public string ProviderId => Receipt.ProviderId;

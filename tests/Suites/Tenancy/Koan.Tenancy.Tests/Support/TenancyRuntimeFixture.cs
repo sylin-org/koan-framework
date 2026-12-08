@@ -102,7 +102,7 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
                 });
                 // The deliberately non-isolating fake (inert unless a source names "fake-noniso") — the fail-closed
                 // safety-net counter-example now that every real KV adapter announces isolation (ARCH-0103).
-                s.AddSingleton<IDataAdapterFactory, NonIsolatingFakeAdapterFactory>();
+                s.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
             });
         if (configureServices is not null)
             builder.ConfigureServices(configureServices);

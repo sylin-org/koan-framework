@@ -20,9 +20,9 @@ internal enum StoreKinship
 internal static class StoreMarkers
 {
     public static async ValueTask<StoreKinship> Compare(
-        IRecordStoreFactory first,
+        IAdapterFactory first,
         string firstSource,
-        IRecordStoreFactory second,
+        IAdapterFactory second,
         string secondSource,
         IServiceProvider services,
         CancellationToken ct)
@@ -37,7 +37,7 @@ internal static class StoreMarkers
     }
 
     private static async ValueTask<string?> Read(
-        IRecordStoreFactory factory,
+        IAdapterFactory factory,
         string source,
         bool create,
         IServiceProvider services,

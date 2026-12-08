@@ -36,4 +36,32 @@ public interface IAdapterFactory : INamingProvider
     /// infers an adapter claim merely because an optional interface or implementation type exists.
     /// </summary>
     void DescribeClaims(IDataClaims claims) { }
+
+    /// <summary>
+    /// One-way identity of the physical store that <paramref name="source"/> opens for this provider: a database
+    /// file, a server database and schema, a directory. Two sources that reach one store return the same value,
+    /// whatever their names or connection-string spellings; the value never carries raw connection material.
+    /// <see langword="null"/> means the adapter cannot tell.
+    /// </summary>
+    string? ResolveStoreIdentity(IServiceProvider services, string source) => null;
+
+    /// <summary>
+    /// Whether two differing <see cref="ResolveStoreIdentity"/> values are proven to open different physical
+    /// stores. The answer comes from the stores themselves, may perform I/O, and must never write to them.
+    /// </summary>
+    ValueTask<bool> ProveDistinctStores(
+        IServiceProvider services,
+        string source,
+        string other,
+        CancellationToken ct = default) => ValueTask.FromResult(false);
+
+    /// <summary>
+    /// Reads the id of the store marker that <paramref name="source"/> addresses; two endpoints are one store
+    /// exactly when they read the same id. <see langword="null"/> means no marker is readable.
+    /// </summary>
+    ValueTask<string?> ReadStoreMarker(
+        IServiceProvider services,
+        string source,
+        bool create,
+        CancellationToken ct = default) => ValueTask.FromResult<string?>(null);
 }

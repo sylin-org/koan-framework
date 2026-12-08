@@ -4,7 +4,7 @@ using Koan.Core.Providers;
 namespace Koan.Data.Core.Routing;
 
 internal sealed record AdapterResolutionDecision(
-    IRecordStoreFactory Factory,
+    IAdapterFactory Factory,
     string Source,
     ProviderSelectionReceipt Receipt,
     DataRouteBinding? Binding = null)

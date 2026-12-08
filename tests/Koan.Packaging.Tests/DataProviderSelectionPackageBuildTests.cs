@@ -66,15 +66,15 @@ public sealed class DataProviderSelectionPackageBuildTests
 
                 var services = new ServiceCollection();
                 services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-                services.AddSingleton<IDataAdapterFactory, FloorFactory>();
-                services.AddSingleton<IDataAdapterFactory, TransitiveFactory>();
-                services.AddSingleton<IDataAdapterFactory, DirectFactory>();
+                services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, FloorFactory>();
+                services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, TransitiveFactory>();
+                services.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, DirectFactory>();
                 services.AddKoan();
                 using var provider = services.BuildServiceProvider();
                 var selected = provider.GetRequiredService<DataDefaultProviderPlan>();
                 Console.WriteLine($"RESULT|{selected.ProviderId}|{selected.Receipt.Reason}|{selected.Receipt.DirectIntent}");
 
-                abstract class ProbeFactory(string provider, bool floor, string reference) : IDataAdapterFactory
+                abstract class ProbeFactory(string provider, bool floor, string reference) : Koan.Data.Abstractions.Stores.IDataStoreFactory
                 {
                     public string Provider { get; } = provider;
                     public bool IsAutomaticFloor { get; } = floor;

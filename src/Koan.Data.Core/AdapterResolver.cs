@@ -214,7 +214,7 @@ internal static class AdapterResolver
         => services.GetRequiredService<DefaultDataRouteAuthority>().ResolveDefault();
 
     internal static RouteStamp ResolveExplicitStamp(
-        IServiceProvider services, DataSourceRegistry sources, IRecordStoreFactory factory, string source)
+        IServiceProvider services, DataSourceRegistry sources, IAdapterFactory factory, string source)
         => Required(
             services, sources, services.GetRequiredService<DataProviderCatalog>(),
             factory.Provider, source, DataRouteOrigin.ExplicitSource, Constants.Diagnostics.Reasons.ContextSource,

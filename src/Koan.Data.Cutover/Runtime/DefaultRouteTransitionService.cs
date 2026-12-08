@@ -680,8 +680,8 @@ internal sealed class DefaultRouteTransitionService(
 
     private sealed record PreparedPlan(
         DefaultRouteTransitionPlan Plan,
-        IRecordStoreFactory SourceFactory,
-        IRecordStoreFactory TargetFactory,
+        IAdapterFactory SourceFactory,
+        IAdapterFactory TargetFactory,
         DataSourcePlan TargetPlan,
         IReadOnlyDictionary<string, DefaultRouteEntityPlan> Entities);
 
