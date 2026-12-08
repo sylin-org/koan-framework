@@ -5,6 +5,9 @@ namespace Koan.Data.Vector.Abstractions;
 
 public interface IVectorSearchRepository<TEntity, TKey> where TEntity : IEntity<TKey> where TKey : notnull
 {
+    /// <summary>The filter operators the underlying store can push; residuals are evaluated by the layer.</summary>
+    FilterSupport FilterSupport => FilterSupport.None;
+
     Task Upsert(TKey id, float[] embedding, object? metadata = null, CancellationToken ct = default) =>
         throw new NotSupportedException($"Legacy vector upsert is not supported by '{GetType().Name}'.");
     Task<int> UpsertMany(IEnumerable<(TKey Id, float[] Embedding, object? Metadata)> items, CancellationToken ct = default) =>

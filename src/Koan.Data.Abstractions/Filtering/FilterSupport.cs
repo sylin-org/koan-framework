@@ -2,7 +2,8 @@ namespace Koan.Data.Abstractions.Filtering;
 
 /// <summary>
 /// The one structured capability detail in the framework (ARCH-0084): the operator set a provider
-/// can push down for filtering, reported by <see cref="IQueryRepository{TEntity,TKey}.FilterSupport"/> / <c>VectorCaps.Filters</c>. Covers both the entity path (scalar-vs-collection split) and the vector path (schemaless
+/// can push down for filtering, reported by <see cref="IQueryRepository{TEntity,TKey}.FilterSupport"/> / an adapter's
+/// <c>IFilteredNearest.FilterSupport</c>. Covers both the entity path (scalar-vs-collection split) and the vector path (schemaless
 /// single set via <see cref="Uniform"/>, where Scalar==Collection).
 /// An operator the provider cannot honour faithfully must be left out so negotiation fails loud.
 /// </summary>

@@ -3,7 +3,6 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -105,19 +104,6 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
         var point = await Vector<SqliteVecDurableDoc>.Get("durable");
         Assert.NotNull(point);
         Assert.Equal(Point(1, 0), point.Embedding.ToArray());
-    }
-
-    [Fact]
-    public void Capabilities_describe_only_native_guarantees()
-    {
-        var capabilities = Vector<SqliteVecEuclideanDoc>.GetCapabilities();
-        Assert.True(capabilities.Has(VectorCaps.Knn));
-        Assert.True(capabilities.Has(VectorCaps.AtomicBatch));
-        Assert.True(capabilities.Has(VectorCaps.ScopeIsolation));
-        // Metadata filters run in the vector layer over exact candidates (vector §3.3); the store spells none itself.
-        Assert.True(capabilities.Has(VectorCaps.Filters));
-        Assert.False(capabilities.Has(VectorCaps.Hybrid));
-        Assert.False(capabilities.Has(VectorCaps.NativeContinuation));
     }
 
     [Fact]

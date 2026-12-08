@@ -9,7 +9,9 @@ using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Relationships;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Tests.Data.Core.Support;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -304,14 +306,13 @@ public sealed class EntityScopeAndSearchSpec
             && f.ReasonCode == "hybrid");
     }
 
-    private sealed class InMemoryTestVectorFactory : IVectorAdapterFactory
+    private sealed class InMemoryTestVectorFactory : IVectorStoreFactory
     {
-        public string Provider => "inmemory";
+        private readonly InMemoryTestVectorSpaces _spaces = new();
 
-        public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, VectorSpacePlan plan)
-            where TEntity : class, IEntity<TKey>
-            where TKey : notnull
-            => new InMemoryTestVectorRepo<TEntity, TKey>();
+        public string Provider => "inmemory";
+        public StoreProfile StoreProfile { get; } = new();
+        public VectorProfile VectorProfile { get; } = new();
 
         public Koan.Data.Abstractions.Naming.StorageNamingCapability GetNamingCapability(IServiceProvider services)
             => new()
@@ -319,32 +320,108 @@ public sealed class EntityScopeAndSearchSpec
                 Style = Koan.Data.Abstractions.Naming.StorageNamingStyle.EntityType,
                 PartitionSeparator = '#'
             };
+
+        public IVectorStore<TKey> CreateStore<TEntity, TKey>(
+            IServiceProvider services,
+            IDataStoreBinding binding,
+            VectorSpacePlan plan)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => new InMemoryTestVectorStore<TKey>(_spaces);
     }
 
-    private sealed class InMemoryTestVectorRepo<TEntity, TKey> : IVectorSearchRepository<TEntity, TKey>
-        where TEntity : class, IEntity<TKey>
+    private sealed class InMemoryTestVectorSpaces
+    {
+        public System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentDictionary<string, InMemoryTestVectorEntry>> Spaces { get; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed record InMemoryTestVectorEntry(StorageId Id, float[] Embedding, DataObject? Metadata);
+
+    private sealed class InMemoryTestVectorStore<TKey>(InMemoryTestVectorSpaces shared) : IVectorStore<TKey>
         where TKey : notnull
     {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<TKey, float[]> _vectors = new();
+        private System.Collections.Concurrent.ConcurrentDictionary<string, InMemoryTestVectorEntry> Space(VectorSpace space) =>
+            shared.Spaces.GetOrAdd(space.Container.Value, static _ => new(StringComparer.Ordinal));
 
-        public Task Save(VectorPoint<TKey> point, VectorScope scope, CancellationToken ct = default)
+        public double ToCanonical(VectorMetric metric, double nativeScore) => nativeScore;
+
+        public Task<IReadOnlyList<WriteOutcome>?> Write(VectorWriteBatch batch, VectorSpace space, CancellationToken ct)
         {
-            _vectors[point.Id] = point.Embedding.ToArray();
-            return Task.CompletedTask;
+            var target = Space(space);
+            var outcomes = new WriteOutcome[batch.Items.Count];
+            for (var i = 0; i < batch.Items.Count; i++)
+            {
+                var item = batch.Items[i];
+                outcomes[i] = target.ContainsKey(item.Id.Value) ? WriteOutcome.Updated : WriteOutcome.Inserted;
+                target[item.Id.Value] = new InMemoryTestVectorEntry(item.Id, item.Embedding.ToArray(), item.Metadata);
+            }
+            return Task.FromResult<IReadOnlyList<WriteOutcome>?>(outcomes);
         }
 
-        public Task<VectorSearchResult<TKey>> Search(VectorSearchRequest request, VectorScope scope, CancellationToken ct = default)
+        public Task<IReadOnlyList<StoredVector?>> Read(
+            IReadOnlyList<StorageId> ids,
+            VectorSpace space,
+            bool withEmbedding,
+            CancellationToken ct)
         {
-            var query = request.Embedding.Span;
-            var matches = new List<VectorMatch<TKey>>();
-            foreach (var (id, vector) in _vectors)
+            var target = Space(space);
+            var output = new StoredVector?[ids.Count];
+            for (var i = 0; i < ids.Count; i++)
+                if (target.TryGetValue(ids[i].Value, out var found))
+                    output[i] = new StoredVector(found.Id, withEmbedding ? found.Embedding : ReadOnlyMemory<float>.Empty, found.Metadata);
+            return Task.FromResult<IReadOnlyList<StoredVector?>>(output);
+        }
+
+        public Task<IReadOnlyList<bool>> Remove(IReadOnlyList<StorageId> ids, VectorSpace space, CancellationToken ct)
+        {
+            var target = Space(space);
+            var removed = new bool[ids.Count];
+            for (var i = 0; i < ids.Count; i++) removed[i] = target.TryRemove(ids[i].Value, out _);
+            return Task.FromResult<IReadOnlyList<bool>>(removed);
+        }
+
+        public Task<IReadOnlyList<NativeHit>> Nearest(NearestRequest request, VectorSpace space, CancellationToken ct)
+        {
+            var query = request.Embedding.ToArray();
+            var hits = Space(space).Values
+                .Select(item => new NativeHit(
+                    item.Id,
+                    Native(item.Embedding, query, space.Plan.Metric),
+                    item.Metadata))
+                // The double keeps the old fake's contract: a cosine hit needs a positive dot product.
+                .Where(hit => space.Plan.Metric != VectorMetric.Cosine || hit.NativeScore > 0d)
+                .OrderByDescending(static hit => hit.NativeScore)
+                .Take(request.Candidates)
+                .ToArray();
+            return Task.FromResult<IReadOnlyList<NativeHit>>(hits);
+        }
+
+        public Task<long?> Clear(VectorSpace space, CancellationToken ct)
+        {
+            var target = Space(space);
+            var count = target.Count;
+            target.Clear();
+            return Task.FromResult<long?>(count);
+        }
+
+        private static double Native(float[] vector, float[] query, VectorMetric metric)
+        {
+            double dot = 0, vectorSquared = 0, querySquared = 0;
+            var length = Math.Min(query.Length, vector.Length);
+            for (var i = 0; i < length; i++)
             {
-                double dot = 0;
-                var len = Math.Min(query.Length, vector.Length);
-                for (var i = 0; i < len; i++) dot += query[i] * vector[i];
-                if (dot > 0) matches.Add(new VectorMatch<TKey>(id, dot));
+                dot += query[i] * vector[i];
+                vectorSquared += vector[i] * vector[i];
+                querySquared += query[i] * query[i];
             }
-            return Task.FromResult(new VectorSearchResult<TKey>(matches, null, new VectorSearchExecution(default, default, matches.Count)));
+            return metric switch
+            {
+                VectorMetric.Cosine => vectorSquared == 0 || querySquared == 0
+                    ? 0d
+                    : dot / (Math.Sqrt(vectorSquared) * Math.Sqrt(querySquared)),
+                VectorMetric.Euclidean => Math.Sqrt(Math.Max(0d, vectorSquared + querySquared - (2d * dot))),
+                _ => dot
+            };
         }
     }
 }

@@ -6,7 +6,6 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -190,14 +189,21 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         DataOperationEffect.Read,
         ct);
 
-    public static CapabilitySet GetCapabilities()
+    /// <summary>The filter operators the elected store can push; the layer evaluates the rest as residuals.</summary>
+    public static FilterSupport FilterSupport
     {
-        try
+        get
         {
-            using var execution = Runtime.Resolve<TEntity, string>(DataOperationEffect.Read, "vector capabilities");
-            return VectorCaps.Describe(execution.Repository, execution.Repository.GetType().Name);
+            try
+            {
+                using var execution = Runtime.Resolve<TEntity, string>(DataOperationEffect.Read, "vector filter support");
+                return execution.Repository.FilterSupport;
+            }
+            catch (InvalidOperationException)
+            {
+                return FilterSupport.None;
+            }
         }
-        catch (InvalidOperationException) { return new CapabilitySet(); }
     }
 
     public static async Task<float[]?> GetEmbedding(string id, CancellationToken ct = default) =>
@@ -235,7 +241,6 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
             new ReadOnlyMemory<float>(embedding.ToArray()),
             execution.Plan,
             maxTop);
-        ValidateQuery(request, execution.Repository);
         return await execution.Repository.Search(request, VectorScope.Unscoped, ct).ConfigureAwait(false);
     }
 
@@ -352,24 +357,6 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
                 throw new ArgumentException(
                     $"Vector embedding contains a non-finite value at index {index}.",
                     parameter);
-    }
-
-    private static void ValidateQuery(
-        VectorSearchRequest request,
-        IVectorSearchRepository<TEntity, string> repository)
-    {
-        if (repository is Pipeline.IVectorPipelineRepository) return;
-        var capabilities = VectorCaps.Describe(repository, repository.GetType().Name);
-        if (request.Filter is not null && !capabilities.Has(VectorCaps.Filters))
-            throw VectorFilterUnsupportedException.ForResidual(
-                repository.GetType().Name,
-                request.Filter);
-        if (request.Text is not null && !capabilities.Has(VectorCaps.Hybrid))
-            throw new NotSupportedException(
-                $"Vector provider '{repository.GetType().Name}' does not support Text/SemanticWeight. Use pure vector search or select a provider that announces Vector Hybrid.");
-        if (request.Continuation is not null && !capabilities.Has(VectorCaps.NativeContinuation))
-            throw new NotSupportedException(
-                $"Vector provider '{repository.GetType().Name}' cannot resume this query snapshot. Remove After(...) or select a provider that announces Vector Continuation.");
     }
 
     private static async Task<TResult> ExecuteInstruction<TResult>(

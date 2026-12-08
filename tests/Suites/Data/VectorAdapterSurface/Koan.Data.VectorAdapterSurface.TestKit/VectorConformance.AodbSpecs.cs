@@ -1,13 +1,10 @@
 using System.Diagnostics;
 using AwesomeAssertions;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Conformance;
 using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,31 +14,14 @@ namespace Koan.Data.VectorAdapterSurface.TestKit;
 
 public abstract partial class VectorConformance<TFactory>
 {
-    private static readonly (Capability Token, UnclaimedDisposition Disposition)[] IsolationModules =
-    [
-        (VectorCaps.Isolation.RowScoped, UnclaimedDisposition.FailClosed),
-        (VectorCaps.Isolation.ContainerScoped, UnclaimedDisposition.Required),
-        (VectorCaps.Isolation.DatabaseScoped, UnclaimedDisposition.Required),
-    ];
-
     protected virtual bool RejectsZeroVectorForCosine => true;
     protected virtual VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Approximate;
     protected virtual int? ExpectedCandidatesConsidered => null;
-    protected virtual bool? ExpectedBulkCapabilities => null;
     protected virtual bool ExpectsAtomicBatch => false;
     protected virtual bool SupportsBackendRestart => false;
     protected virtual Task RestartBackend() => Task.CompletedTask;
     protected virtual int WarmPathIterations => 16;
     protected virtual TimeSpan WarmPathBudget => TimeSpan.FromSeconds(15);
-
-    private IVectorSearchRepository<VectorConformanceTenantDoc, string> ResolveScopedRepo()
-    {
-        var vectors = Host!.Services.GetRequiredService<IVectorService>();
-        return vectors.TryGetRepository<VectorConformanceTenantDoc, string>()
-            ?? throw new InvalidOperationException("No vector adapter resolved for the conformance entity.");
-    }
-
-    private CapabilitySet ResolveCaps() => VectorCaps.Describe(ResolveScopedRepo(), "scoped-vector");
 
     private static async Task<bool> SupportsGetEmbedding<TEntity>(string probeId) where TEntity : class, IEntity<string>
     {
@@ -239,13 +219,6 @@ public abstract partial class VectorConformance<TFactory>
 
     protected virtual async Task ProveV13Filter()
     {
-        if (!Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters))
-        {
-            await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-                Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Where(Filter.Eq("Group", "wanted"))));
-            return;
-        }
-
         await Vector<VectorConformancePartitionDoc>.Save("near-excluded", Point(1), new { Group = "other" });
         await Vector<VectorConformancePartitionDoc>.Save("far-included", Point(0, 1), new { Group = "wanted" });
         await Settle<VectorConformancePartitionDoc>("near-excluded", Point(1));
@@ -258,42 +231,30 @@ public abstract partial class VectorConformance<TFactory>
 
     protected virtual async Task ProveV14HybridDecline()
     {
-        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Hybrid));
         await Assert.ThrowsAsync<NotSupportedException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Text("words").SemanticWeight(.5)));
     }
 
     protected virtual async Task ProveV15NamedSpaceDecline()
     {
-        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.MultiVectorPerEntity));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Space("undeclared")));
     }
 
     protected virtual async Task ProveV16ContinuationDecline()
     {
-        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.NativeContinuation));
         await Assert.ThrowsAsync<NotSupportedException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.After("not-a-snapshot")));
     }
 
     protected virtual async Task ProveV17Bulk()
     {
-        if (ExpectedBulkCapabilities is { } expectedBulk)
-        {
-            var caps = Vector<VectorConformancePartitionDoc>.GetCapabilities();
-            Assert.Equal(expectedBulk, caps.Has(VectorCaps.BulkUpsert));
-            Assert.Equal(expectedBulk, caps.Has(VectorCaps.BulkDelete));
-        }
-
         await Vector<VectorConformancePartitionDoc>.Save("a", Point(1));
         var saved = await Repository().Save([
             new VectorPoint<string>("a", Point(0, 1), null),
             new VectorPoint<string>("b", Point(1), null)
         ], VectorScope.Unscoped);
         Assert.Equal([MutationOutcome.Updated, MutationOutcome.Inserted], saved.Items.Select(item => item.Outcome));
-        if (!Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.AtomicBatch))
-            Assert.Equal(BatchAtomicity.NotGuaranteed, saved.Atomicity);
 
         var deleted = await Repository().Delete(["b", "missing", "a"], VectorScope.Unscoped);
         Assert.Equal([MutationOutcome.Deleted, MutationOutcome.Missing, MutationOutcome.Deleted],
@@ -302,7 +263,6 @@ public abstract partial class VectorConformance<TFactory>
 
     protected virtual async Task ProveV18Atomicity()
     {
-        Assert.Equal(ExpectsAtomicBatch, Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.AtomicBatch));
         var repository = Repository();
         await Assert.ThrowsAsync<ArgumentException>(() => repository.Save([
             new VectorPoint<string>("valid", Point(1), null),
@@ -315,7 +275,6 @@ public abstract partial class VectorConformance<TFactory>
 
     protected virtual Task ProveV19ExportDecline()
     {
-        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.StreamingResults));
         Assert.Throws<NotSupportedException>(() => Repository().ExportAll());
         return Task.CompletedTask;
     }
@@ -476,45 +435,21 @@ public abstract partial class VectorConformance<TFactory>
 
     // ==================== Isolation co-definition (G-09) ====================
 
-    [Fact(DisplayName = "G-09/declarations/Adapter: vector isolation claims are mandatory and executable")]
-    [Trait("Category", "Integration")]
-    public void Declares_realized_isolation_modes()
-    {
-        RequireBackingStore();
-        Host!.Services.GetServices<IVectorAdapterFactory>().Should().HaveCount(1,
-            "the conformance host must register exactly one vector adapter (the one under test)");
-        CapabilityConformanceGate.AssertRequiredDeclared(ResolveCaps(), IsolationModules);
-    }
-
-    [Fact(DisplayName = "G-09/row/Adapter: vector row scope isolates or fails closed")]
+    [Fact(DisplayName = "G-09/row/Adapter: vector row scope isolates")]
     [Trait("Category", "Integration")]
     public async Task Shared_tenant_overlay_isolates()
     {
         RequireBackingStore();
-        var caps = ResolveCaps();
 
         using (Tenant.Use("acme")) { await Vector<VectorConformanceTenantDoc>.Save("a1", PointA); await Settle<VectorConformanceTenantDoc>("a1", PointA); }
         using (Tenant.Use("globex")) { await Vector<VectorConformanceTenantDoc>.Save("g1", PointB); await Settle<VectorConformanceTenantDoc>("g1", PointB); }
 
-        await CapabilityConformanceGate.RunCell(caps, IsolationModules, VectorCaps.Isolation.RowScoped,
-            realize: async () =>
-            {
-                using (Tenant.Use("acme"))
-                    (await Vector<VectorConformanceTenantDoc>.Search(new VectorQueryOptions(Query: PointB, TopK: 10)))
-                        .Matches.Select(m => m.Id).Should().Equal("a1");
-                using (Tenant.Use("globex"))
-                    (await Vector<VectorConformanceTenantDoc>.Search(new VectorQueryOptions(Query: PointA, TopK: 10)))
-                        .Matches.Select(m => m.Id).Should().Equal("g1");
-            },
-            failClosed: async () =>
-            {
-                Func<Task> scopedRead = async () =>
-                {
-                    using (Tenant.Use("acme"))
-                        await Vector<VectorConformanceTenantDoc>.Search(new VectorQueryOptions(Query: PointB, TopK: 10));
-                };
-                await scopedRead.Should().ThrowAsync<NotSupportedException>();
-            });
+        using (Tenant.Use("acme"))
+            (await Vector<VectorConformanceTenantDoc>.Search(new VectorQueryOptions(Query: PointB, TopK: 10)))
+                .Matches.Select(m => m.Id).Should().Equal("a1");
+        using (Tenant.Use("globex"))
+            (await Vector<VectorConformanceTenantDoc>.Search(new VectorQueryOptions(Query: PointA, TopK: 10)))
+                .Matches.Select(m => m.Id).Should().Equal("g1");
     }
 
     [Fact(DisplayName = "G-09/container/Adapter: each vector partition resolves to an isolated container")]
@@ -522,34 +457,29 @@ public abstract partial class VectorConformance<TFactory>
     public async Task Container_partition_isolates()
     {
         RequireBackingStore();
-        await CapabilityConformanceGate.RunCell(ResolveCaps(), IsolationModules,
-            VectorCaps.Isolation.ContainerScoped,
-            realize: async () =>
-            {
-                var pA = "vcc-" + Guid.CreateVersion7().ToString("n");
-                var pB = "vcc-" + Guid.CreateVersion7().ToString("n");
-                using (EntityContext.Partition(pA)) { await Vector<VectorConformancePartitionDoc>.Save("p1", PointA); await Settle<VectorConformancePartitionDoc>("p1", PointA); }
-                using (EntityContext.Partition(pB)) { await Vector<VectorConformancePartitionDoc>.Save("p2", PointB); await Settle<VectorConformancePartitionDoc>("p2", PointB); }
+        var pA = "vcc-" + Guid.CreateVersion7().ToString("n");
+        var pB = "vcc-" + Guid.CreateVersion7().ToString("n");
+        using (EntityContext.Partition(pA)) { await Vector<VectorConformancePartitionDoc>.Save("p1", PointA); await Settle<VectorConformancePartitionDoc>("p1", PointA); }
+        using (EntityContext.Partition(pB)) { await Vector<VectorConformancePartitionDoc>.Save("p2", PointB); await Settle<VectorConformancePartitionDoc>("p2", PointB); }
 
-                bool byId;
-                using (EntityContext.Partition(pA))
-                {
-                    byId = await SupportsGetEmbedding<VectorConformancePartitionDoc>("p1");
-                    if (byId)
-                    {
-                        (await Vector<VectorConformancePartitionDoc>.GetEmbedding("p1")).Should().NotBeNull();
-                        (await Vector<VectorConformancePartitionDoc>.GetEmbedding("p2")).Should().BeNull();
-                    }
-                    (await Vector<VectorConformancePartitionDoc>.Search(new VectorQueryOptions(Query: PointB, TopK: 10)))
-                        .Matches.Select(m => m.Id).Should().Equal("p1");
-                }
-                using (EntityContext.Partition(pB))
-                {
-                    if (byId) (await Vector<VectorConformancePartitionDoc>.GetEmbedding("p1")).Should().BeNull();
-                    (await Vector<VectorConformancePartitionDoc>.Search(new VectorQueryOptions(Query: PointA, TopK: 10)))
-                        .Matches.Select(m => m.Id).Should().Equal("p2");
-                }
-            });
+        bool byId;
+        using (EntityContext.Partition(pA))
+        {
+            byId = await SupportsGetEmbedding<VectorConformancePartitionDoc>("p1");
+            if (byId)
+            {
+                (await Vector<VectorConformancePartitionDoc>.GetEmbedding("p1")).Should().NotBeNull();
+                (await Vector<VectorConformancePartitionDoc>.GetEmbedding("p2")).Should().BeNull();
+            }
+            (await Vector<VectorConformancePartitionDoc>.Search(new VectorQueryOptions(Query: PointB, TopK: 10)))
+                .Matches.Select(m => m.Id).Should().Equal("p1");
+        }
+        using (EntityContext.Partition(pB))
+        {
+            if (byId) (await Vector<VectorConformancePartitionDoc>.GetEmbedding("p1")).Should().BeNull();
+            (await Vector<VectorConformancePartitionDoc>.Search(new VectorQueryOptions(Query: PointA, TopK: 10)))
+                .Matches.Select(m => m.Id).Should().Equal("p2");
+        }
     }
 
     [Fact(DisplayName = "G-09/database/Adapter: each vector shard resolves to an isolated source")]
@@ -557,32 +487,27 @@ public abstract partial class VectorConformance<TFactory>
     public async Task Database_shard_isolates()
     {
         RequireBackingStore();
-        await CapabilityConformanceGate.RunCell(ResolveCaps(), IsolationModules,
-            VectorCaps.Isolation.DatabaseScoped,
-            realize: async () =>
-            {
-                using (VectorConformanceShardAmbient.Use(SourceA)) { await Vector<VectorConformanceShardedDoc>.Save("s1", PointA); await Settle<VectorConformanceShardedDoc>("s1", PointA); }
-                using (VectorConformanceShardAmbient.Use(SourceB)) { await Vector<VectorConformanceShardedDoc>.Save("s2", PointB); await Settle<VectorConformanceShardedDoc>("s2", PointB); }
+        using (VectorConformanceShardAmbient.Use(SourceA)) { await Vector<VectorConformanceShardedDoc>.Save("s1", PointA); await Settle<VectorConformanceShardedDoc>("s1", PointA); }
+        using (VectorConformanceShardAmbient.Use(SourceB)) { await Vector<VectorConformanceShardedDoc>.Save("s2", PointB); await Settle<VectorConformanceShardedDoc>("s2", PointB); }
 
-                bool byId;
-                using (VectorConformanceShardAmbient.Use(SourceA))
-                {
-                    byId = await SupportsGetEmbedding<VectorConformanceShardedDoc>("s1");
-                    if (byId)
-                    {
-                        (await Vector<VectorConformanceShardedDoc>.GetEmbedding("s1")).Should().NotBeNull();
-                        (await Vector<VectorConformanceShardedDoc>.GetEmbedding("s2")).Should().BeNull();
-                    }
-                    (await Vector<VectorConformanceShardedDoc>.Search(new VectorQueryOptions(Query: PointB, TopK: 10)))
-                        .Matches.Select(m => m.Id).Should().Equal("s1");
-                }
-                using (VectorConformanceShardAmbient.Use(SourceB))
-                {
-                    if (byId) (await Vector<VectorConformanceShardedDoc>.GetEmbedding("s1")).Should().BeNull();
-                    (await Vector<VectorConformanceShardedDoc>.Search(new VectorQueryOptions(Query: PointA, TopK: 10)))
-                        .Matches.Select(m => m.Id).Should().Equal("s2");
-                }
-            });
+        bool byId;
+        using (VectorConformanceShardAmbient.Use(SourceA))
+        {
+            byId = await SupportsGetEmbedding<VectorConformanceShardedDoc>("s1");
+            if (byId)
+            {
+                (await Vector<VectorConformanceShardedDoc>.GetEmbedding("s1")).Should().NotBeNull();
+                (await Vector<VectorConformanceShardedDoc>.GetEmbedding("s2")).Should().BeNull();
+            }
+            (await Vector<VectorConformanceShardedDoc>.Search(new VectorQueryOptions(Query: PointB, TopK: 10)))
+                .Matches.Select(m => m.Id).Should().Equal("s1");
+        }
+        using (VectorConformanceShardAmbient.Use(SourceB))
+        {
+            if (byId) (await Vector<VectorConformanceShardedDoc>.GetEmbedding("s1")).Should().BeNull();
+            (await Vector<VectorConformanceShardedDoc>.Search(new VectorQueryOptions(Query: PointA, TopK: 10)))
+                .Matches.Select(m => m.Id).Should().Equal("s2");
+        }
     }
 
     // ==================== Folded surface, semantic & partition specs (TodoVector) ====================

@@ -6,14 +6,6 @@ using Koan.Data.Vector.Tools;
 
 namespace Koan.Data.Vector.Pipeline;
 
-/// <summary>
-/// Internal marker identifying rebuilt <see cref="VectorPipeline{TEntity, TKey}"/> instances so facades avoid
-/// legacy <c>VectorCaps.Describe</c> checks on the rebuilt execution path.
-/// </summary>
-internal interface IVectorPipelineRepository
-{
-}
-
 internal readonly record struct FilteredWalkPlan(
     object? NativeFilter,
     bool HasNativeFilter,

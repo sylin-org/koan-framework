@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Xunit;
 
 namespace Koan.Data.Filtering.Tests;
@@ -40,9 +39,10 @@ public class CapabilityBridgeTests
     public void FilterSupport_rides_on_the_filter_token_as_detail()
     {
         var fs = FilterSupport.Uniform(nestedPaths: true, ignoreCase: false, FilterOperator.Eq);
-        var caps = CapabilitySet.Build("vector.test", c => c.Add(VectorCaps.Filters, fs));
+        var filters = new Capability("vector.filters");
+        var caps = CapabilitySet.Build("vector.test", c => c.Add(filters, fs));
 
-        caps.Detail<FilterSupport>(VectorCaps.Filters).Should().BeSameAs(fs);
-        caps.Detail<FilterSupport>(VectorCaps.Knn).Should().BeNull();        // not declared here
+        caps.Detail<FilterSupport>(filters).Should().BeSameAs(fs);
+        caps.Detail<FilterSupport>(new Capability("vector.knn")).Should().BeNull(); // not declared here
     }
 }

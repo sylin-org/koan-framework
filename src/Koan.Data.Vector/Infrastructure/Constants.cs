@@ -14,7 +14,6 @@ internal static class Constants
 
     internal static class Defaults
     {
-        public const int RepositoryEntries = 256;
         public const int MetadataShapeEntries = 256;
         public const int MaxMetadataDepth = 16;
         public const int MaxTop = 10_000;

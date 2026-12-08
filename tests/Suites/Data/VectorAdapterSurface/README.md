@@ -6,11 +6,11 @@ Cross-adapter conformance suite for Koan vector adapters (`ARCH-0151`, vector §
 
 One shared TestKit (`Koan.Data.VectorAdapterSurface.TestKit`) providing `VectorConformance<TFactory>` (deriving core's `AdapterConformance`), plus one test project per vector adapter. Each adapter project implements `IVectorAdapterTestFactory` (lifecycle and reset only — no capability flags) and derives `VectorConformance<TFactory>` once, supplying only its boot settings and `Point` / `PointUnreachable` hooks.
 
-- **Zero capability skips:** Every mandate, isolation, and surface spec runs unconditionally against every adapter so missing capabilities fail loudly until addressed by the adapter's convergence card.
+- **Zero capability skips:** Every mandate, isolation, and surface spec runs unconditionally against every adapter, so an unsupported operator is proven by its corrective behavior or by the layer's residual evaluation rather than skipped.
 - **Core probe & redaction contracts:** Because `VectorConformance<TFactory>` derives `AdapterConformance`, `ProbeContract`, `SecretRedaction`, and `HostClock` run against every vector adapter automatically.
-- **Migration status (V1 complete):**
-  - All 11 vector test suites (`Chroma`, `ElasticSearch`, `InMemory`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `SqliteVec`, `Weaviate`) derive `VectorConformance<TFactory>` (`46` conformance methods each).
-  - `VectorAodbConformanceSpecsBase` and the old matrix/capability shims have been deleted.
+- **Migration status (V16 complete):**
+  - All 11 vector test suites (`Chroma`, `ElasticSearch`, `InMemory`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `SqliteVec`, `Weaviate`) derive `VectorConformance<TFactory>` with the same method count.
+  - The old matrix bases, capability shims, `VectorCaps`, `VectorAdapterNaming`, and the legacy vector adapter bridge are deleted. Every adapter is `IVectorStore<TKey>` (+ `IVectorSpaceShape`, `VectorProfile`, and `IFilteredNearest<TNode>` where it pushes filters).
 
 ## Running
 

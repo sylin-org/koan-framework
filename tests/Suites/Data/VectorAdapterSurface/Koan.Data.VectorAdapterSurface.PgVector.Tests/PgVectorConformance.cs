@@ -22,7 +22,6 @@ namespace Koan.Data.VectorAdapterSurface.PgVector.Tests;
 public sealed class PgVectorConformance(PgVectorTestFactory fixture, ITestOutputHelper output)
     : VectorConformance<PgVectorTestFactory>(fixture, output)
 {
-    protected override bool? ExpectedBulkCapabilities => true;
     protected override VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Exact;
     protected override int? ExpectedCandidatesConsidered => 2;
     protected override bool SupportsBackendRestart => true;

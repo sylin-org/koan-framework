@@ -125,7 +125,11 @@ public sealed class RedisVectorVectorAdapterFactory : IVectorStoreFactory, IData
             }
         }
 
-        var probe = new RedisVectorSourceProbe(_connections, usesSharedAuto ? null : configured, route);
+        var probe = new RedisVectorSourceProbe(
+            _connections,
+            services.GetRequiredService<RedisAdapter>(),
+            usesSharedAuto ? null : configured,
+            route);
         return new DataSourceNodeDescriptor
         {
             Route = route,
@@ -238,6 +242,7 @@ public sealed class RedisVectorVectorAdapterFactory : IVectorStoreFactory, IData
 
 internal sealed class RedisVectorSourceProbe(
     IRedisConnectionProvider connections,
+    RedisAdapter redis,
     string? configuredConnectionString,
     string displayRoute) : IAdapterProbe
 {
@@ -247,6 +252,13 @@ internal sealed class RedisVectorSourceProbe(
                         string.Equals(route, displayRoute, StringComparison.Ordinal)
             ? configuredConnectionString
             : route;
+        // The raw RESP probe owns the reachability bound; only a reachable endpoint gets a multiplexer.
+        if (!RedisVectorVectorAdapterFactory.IsAuto(effective))
+        {
+            var reach = await redis.Probe(effective, ct).ConfigureAwait(false);
+            if (!reach.Reachable) return reach;
+        }
+
         try
         {
             var database = connections.GetConnection(effective).GetDatabase();

@@ -9,7 +9,6 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Core;
 using Koan.Data.Vector;
-using Koan.Data.Vector.Abstractions.Capabilities;
 
 namespace Koan.Data.AI;
 
@@ -91,7 +90,7 @@ internal sealed class EntityHybridSearchProvider : IEntityHybridSearchProvider
         var metadata = EmbeddingMetadata.Resolve<TEntity>();
         var queryEmbedding = await EmbedQuery(query, metadata, ct).ConfigureAwait(false);
 
-        var filterSupport = Vector<TEntity>.GetCapabilities().Detail<FilterSupport>(VectorCaps.Filters) ?? FilterSupport.None;
+        var filterSupport = Vector<TEntity>.FilterSupport;
         var split = scope is null
             ? new FilterSplit(null, null)
             : VectorFilterableMetadata.SplitForVector(scope, filterSupport, typeof(TEntity));

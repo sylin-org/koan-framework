@@ -6,7 +6,6 @@ using Koan.Data.Core;
 using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.MongoAtlasVector;
 using Koan.Data.VectorAdapterSurface.TestKit;
@@ -26,7 +25,6 @@ public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixt
     private const string SearchIndex = "koan_vector";
     private const string EmbeddingField = "__koan_embedding";
 
-    protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
     protected override Task RestartBackend() => Factory.Restart();
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(25);
@@ -310,7 +308,6 @@ public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixt
             Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
         Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
         Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
-        Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
     protected override async Task ProveV20SourcePolicies()

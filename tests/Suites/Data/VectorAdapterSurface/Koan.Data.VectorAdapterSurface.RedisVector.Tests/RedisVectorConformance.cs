@@ -6,7 +6,6 @@ using Koan.Data.Core;
 using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.RedisVector;
 using Koan.Data.VectorAdapterSurface.TestKit;
@@ -23,7 +22,6 @@ namespace Koan.Data.VectorAdapterSurface.RedisVector.Tests;
 public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITestOutputHelper output)
     : VectorConformance<RedisVectorTestFactory>(fixture, output)
 {
-    protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
     protected override Task RestartBackend()
         => Factory.Restart(Host!.Services.GetRequiredService<IConnectionMultiplexer>());
@@ -237,14 +235,10 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
         var wide = await Vector<VectorConformancePartitionDoc>.Search(
             Point(1), query => query.Top(10).Where(Leaf("Wide", FilterOperator.Gt, 0d)));
         Assert.Contains(wide.Items, item => item.Id == "wide-number");
-        Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
     protected override async Task ProveV17Bulk()
     {
-        var capabilities = Vector<VectorConformancePartitionDoc>.GetCapabilities();
-        Assert.True(capabilities.Has(VectorCaps.BulkUpsert));
-        Assert.True(capabilities.Has(VectorCaps.BulkDelete));
         await Vector<VectorConformancePartitionDoc>.Save("a", Point(1));
         var saved = await Vector<VectorConformancePartitionDoc>.Save([
             ("a", Point(0, 1), (object?)null),

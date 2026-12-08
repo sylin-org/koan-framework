@@ -7,7 +7,6 @@ using Koan.Data.Core;
 using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.Milvus;
 using Koan.Data.VectorAdapterSurface.TestKit;
@@ -21,7 +20,6 @@ namespace Koan.Data.VectorAdapterSurface.Milvus.Tests;
 public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelper output)
     : VectorConformance<MilvusTestFactory>(fixture, output)
 {
-    protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
     protected override Task RestartBackend() => Factory.Restart();
     protected override int WarmPathIterations => 8;
@@ -154,7 +152,6 @@ public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelp
             Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
         Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
         Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
-        Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
     protected override async Task ProveV20SourcePolicies()

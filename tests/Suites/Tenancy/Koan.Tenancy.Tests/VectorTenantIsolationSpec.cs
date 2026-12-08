@@ -20,7 +20,7 @@ namespace Koan.Tenancy.Tests;
 
 /// <summary>
 /// GAP C 0.3 — vector tenant-isolation, through a real <c>AddKoan()</c> boot (ARCH-0079) on the no-Docker InMemory
-/// vector adapter (which announces <c>VectorCaps.Filters</c>). The <c>ScopedVectorRepository</c> decorator stamps
+/// vector adapter (which pushes metadata filters). The shared vector layer stamps
 /// the ambient <c>__koan_tenant</c> into the vector metadata on write and ANDs a <c>__koan_tenant == &lt;tenant&gt;</c>
 /// predicate into every search, so a KNN returns only the active tenant's vectors — even when the query vector is
 /// nearer the OTHER tenant's point (proving the metadata filter, not the query, does the isolation). All tenants

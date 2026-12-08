@@ -21,7 +21,6 @@ using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Scope;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Tools;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,8 +34,6 @@ namespace Koan.Data.Vector.Pipeline;
 /// </summary>
 internal sealed class VectorPipeline<TEntity, TKey> :
     IVectorSearchRepository<TEntity, TKey>,
-    IVectorPipelineRepository,
-    IDescribesCapabilities,
     IDisposable,
     IAsyncDisposable
     where TEntity : class, IEntity<TKey>
@@ -503,26 +500,10 @@ internal sealed class VectorPipeline<TEntity, TKey> :
 
     public Task Flush(CancellationToken ct = default) => Clear(VectorScope.Unscoped, ct);
 
+    public FilterSupport FilterSupport => _filtered?.Support ?? FilterSupport.None;
+
     public IAsyncEnumerable<VectorExportBatch<TKey>> ExportAll(int? batchSize = null, CancellationToken ct = default)
         => throw new NotSupportedException($"Vector store '{_store.GetType().Name}' does not support ExportAll.");
-
-    public void Describe(ICapabilities capabilities)
-    {
-        capabilities
-            .Add(VectorCaps.Knn)
-            .Add(VectorCaps.Filters, FilterSupport.Full)
-            .Add(VectorCaps.BulkUpsert)
-            .Add(VectorCaps.BulkDelete)
-            .Add(VectorCaps.ScoreNormalization)
-            .Add(VectorCaps.DynamicCollections)
-            .Add(VectorCaps.ScopeIsolation)
-            .Add(VectorCaps.Isolation.ContainerScoped)
-            .Add(VectorCaps.Isolation.DatabaseScoped)
-            .Add(VectorCaps.Isolation.RowScoped);
-
-        if (_vectorProfile.BatchAtomic)
-            capabilities.Add(VectorCaps.AtomicBatch);
-    }
 
     public void Dispose()
     {

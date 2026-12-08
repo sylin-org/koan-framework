@@ -6,7 +6,6 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.AI;
 using Koan.Data.Core;
 using Koan.Data.Vector;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -91,7 +90,7 @@ public static class EntityEmbeddingExtensions
         }
         else
         {
-            var filterSupport = Vector<TEntity>.GetCapabilities().Detail<FilterSupport>(VectorCaps.Filters) ?? FilterSupport.None;
+            var filterSupport = Vector<TEntity>.FilterSupport;
             split = VectorFilterableMetadata.SplitForVector(snapshot, filterSupport, typeof(TEntity));
             if (split.Residual is null)
             {

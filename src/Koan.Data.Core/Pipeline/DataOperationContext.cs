@@ -119,13 +119,13 @@ internal sealed class DataOperationContext
 
 /// <summary>
 /// The D3b bridge, widened in D4a: the data operation in flight, so a store's existing naming call
-/// (<c>factory.ResolveStorage(type, partition, services)</c>, <c>VectorAdapterNaming.GetOrCompute</c>) answers from its
-/// storage variants and bound container particles without resolving the route or reading a scope dimension again.
+/// (<c>factory.ResolveStorage(type, partition, services)</c>) answers from its storage variants and bound container
+/// particles without resolving the route or reading a scope dimension again.
 /// <para>Since D5b it is the operation slot of the one legacy store frame (<see cref="LegacyStoreAmbient"/>), which also
 /// carries the managed-field write values (<see cref="ManagedFieldWriteScope"/>). The frame is set only by the record
-/// pipeline's legacy store path (<see cref="Stores.LegacyPath{TEntity,TKey}"/>, entered by the pipeline's guard) and, for
-/// its own plane, by the vector facade (<c>ScopedVectorRepository</c>). D5c gives primitive stores their operation and
-/// write values explicitly; the remaining connector readers go with their phase-3 family rebuild, and it is deleted.</para>
+/// pipeline's legacy store path (<see cref="Stores.LegacyPath{TEntity,TKey}"/>, entered by the pipeline's guard). D5c
+/// gives primitive stores their operation and write values explicitly; the remaining connector readers go with their
+/// phase-3 family rebuild, and it is deleted.</para>
 /// </summary>
 internal static class CurrentDataOperation
 {

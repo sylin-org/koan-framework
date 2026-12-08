@@ -3,12 +3,13 @@ using Xunit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Naming;
 
 namespace Koan.Tests.Data.Core.Specs.Naming;
 
@@ -17,7 +18,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// After Phase 1c.2.a, each layer has its own thin helper that routes to the
 /// appropriate factory's <see cref="INamingProvider.ResolveStorage"/>:
 /// - the record plane's name is its source binding's storage variant, issued under the elected <see cref="IDataAdapterFactory"/>
-/// - <see cref="VectorAdapterNaming"/> only queries <see cref="IVectorAdapterFactory"/>
+/// - the vector plane's name is its source binding's storage variant, issued under the elected <see cref="IVectorAdapterFactory"/>
 /// </summary>
 public class DataVectorSeparationSpec
 {
@@ -29,6 +30,18 @@ public class DataVectorSeparationSpec
     private static string DataName(IServiceProvider sp)
         => sp.GetRequiredService<SourceBindings>().For(typeof(TestEntity))
             .Variants.Variant(EntityContext.Current?.Partition).Container.Value;
+
+    private static string VectorName(IServiceProvider sp)
+    {
+        var factory = sp.GetServices<IVectorAdapterFactory>().First();
+        return StorageNameGenerator.Compose(
+            typeof(TestEntity),
+            EntityContext.Current?.Partition,
+            factory.GetNamingCapability(sp),
+            ((INamingProvider)factory).Names,
+            source: "Default",
+            services: sp).Value;
+    }
 
     [Fact]
     public void DataNaming_UsesDataAdapterFactory()
@@ -75,7 +88,7 @@ public class DataVectorSeparationSpec
             return;
         }
 
-        var vectorName = VectorAdapterNaming.GetOrCompute<TestEntity, string>(sp);
+        var vectorName = VectorName(sp);
         Assert.NotNull(vectorName);
         Assert.NotEmpty(vectorName);
     }
@@ -107,7 +120,7 @@ public class DataVectorSeparationSpec
             return;
         }
 
-        var vectorName = VectorAdapterNaming.GetOrCompute<TestEntity, string>(sp);
+        var vectorName = VectorName(sp);
         Assert.NotEqual(dataName, vectorName);
     }
 
@@ -156,7 +169,7 @@ public class DataVectorSeparationSpec
         string nameWithPartition;
         using (EntityContext.Partition("test-partition-456"))
         {
-            nameWithPartition = VectorAdapterNaming.GetOrCompute<TestEntity, string>(sp);
+            nameWithPartition = VectorName(sp);
         }
 
         Assert.NotNull(nameWithPartition);

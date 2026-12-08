@@ -10,7 +10,6 @@ using Koan.Data.Core;
 using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.ElasticSearch;
 using Koan.Data.Vector.SearchEngine;
