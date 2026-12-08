@@ -34,7 +34,7 @@ internal sealed class LegacyPath<TEntity, TKey>(IDataRepository<TEntity, TKey> s
     private IQueryRepository<TEntity, TKey> Queries
         => store as IQueryRepository<TEntity, TKey> ?? throw QueryUnsupported();
 
-    public IDisposable Enter(DataOperationContext operation) => CurrentDataOperation.Enter(operation);
+    public IDisposable? Enter(DataOperationContext operation) => null;
 
     public Task EnsureReady(DataOperationContext operation, CancellationToken ct) => store.EnsureReady(ct);
 

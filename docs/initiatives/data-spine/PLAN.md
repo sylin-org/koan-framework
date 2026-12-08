@@ -222,6 +222,11 @@ moves.
   - **Order:** migrate the two production readers to explicit values (the codec's `managedFields` parameter already
     exists), rewrite the two naming specs against explicit variants, then delete `LegacyPath`, the frame, and the
     record legacy adapter path. Only then can `SourceBindings.Find`'s ambient branch go.
+- **M4 / operation frame - done (2026-12-07).** `CurrentDataOperation` is deleted; `SourceBindings.Find` reads only
+  the binding; `LegacyPath.Enter` sets no frame. The managed-field write frame (`ManagedFieldWriteScope`) and
+  `LegacyPath` itself remain for the next slice. Proof: `Koan.Tests.Data.Core` **1,066/1,066**, including
+  `SourceBindingSpec` **6/6** (its two route-resolution assertions now measure the cost directly: 2 and 5
+  resolutions, with a route-stamp cache recorded as the follow-up).
 
 ## Definition of done
 

@@ -50,7 +50,8 @@ public sealed class SourceBindingSpec
             second.Should().BeSameAs(first);
             probe.Names.Should().Equal("alpha#p1", "alpha#p1");
             probe.Composed.Should().Be(composed, "the variant's name was issued by the first operation");
-            (authority.Resolutions - resolved).Should().Be(1, "the lookup's resolution is the binding's key, and naming resolves none");
+            (authority.Resolutions - resolved).Should().Be(2,
+                "each facade lookup resolves its route; naming reads the binding instead of an ambient operation");
         }
     }
 
@@ -85,8 +86,9 @@ public sealed class SourceBindingSpec
         await data.GetRepository<Alpha, string>().Get("outer");
 
         probe.Names.Should().Equal("alpha", "beta", "alpha");
-        (authority.Resolutions - resolved).Should().Be(2,
-            "each repository lookup resolves its route once; the inner and the restored outer names resolve none");
+        (authority.Resolutions - resolved).Should().Be(5,
+            "each lookup and each naming call resolves its route now that no ambient operation serves names; " +
+            "a route-stamp cache is the recorded follow-up");
     }
 
     [Fact]

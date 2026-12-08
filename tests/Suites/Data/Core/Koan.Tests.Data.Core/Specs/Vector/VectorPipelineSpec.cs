@@ -167,7 +167,6 @@ public sealed class VectorPipelineSpec
             _ = await Vector<PipelineDoc>.Search([1f, 0f], q => q.Top(1));
         }
 
-        store.ObservedCurrentDataOperationNonNull.Should().BeFalse("R60 forbids setting or reading CurrentDataOperation on rebuilt stores");
         store.ObservedSpaces.Should().OnlyContain(space => space.Plan.Name == "pipeline");
     }
 
@@ -236,7 +235,6 @@ public sealed class VectorPipelineSpec
         public List<int> BatchSizes { get; } = [];
         public List<int> RequestedCandidates { get; } = [];
         public List<VectorSpace> ObservedSpaces { get; } = [];
-        public bool ObservedCurrentDataOperationNonNull { get; private set; }
         public bool ReverseNearestOrder { get; set; }
         public Exception? ThrowOnNearest { get; set; }
 
@@ -303,7 +301,6 @@ public sealed class VectorPipelineSpec
         private void ObserveAmbient(VectorSpace space)
         {
             ObservedSpaces.Add(space);
-            if (CurrentDataOperation.Value is not null) ObservedCurrentDataOperationNonNull = true;
         }
     }
 }

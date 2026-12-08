@@ -155,8 +155,6 @@ internal sealed class SourceBindings : IBindingSource, IAsyncDisposable, IDispos
     /// </summary>
     internal static ContainerName? Find(Type entityType, string provider, string? partition, IServiceProvider services)
     {
-        if (CurrentDataOperation.Value is { Variants: { } current } operation && current.Serves(entityType, provider, null))
-            return current.Variant(partition, operation.Bound.ContainerParticles).Container;
         if (!EntityDescriptor.TryFor(entityType, out _)) return null;
         if (services.GetService(typeof(SourceBindings)) is not SourceBindings bindings) return null;
         var variants = bindings.For(entityType).Variants;
