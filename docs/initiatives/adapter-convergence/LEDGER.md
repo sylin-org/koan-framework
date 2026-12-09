@@ -217,7 +217,7 @@ shape (ground rule 11), never a new check.
 | R73 | D4d (consultant, accepting the ST9 shape) | `IDataDefaultSource` is carried by the elected default's base-route node only, declared at boot (`KoanDataCoreModule.Start`). A route a Physical scope dimension creates is declared lazily with no Owner, and a default-route cutover (`DefaultDataRouteAuthority`) binds a new route whose node is declared lazily, while the old route's node keeps the capability | Whoever moves source nodes into the binding (D5): the authority declares the capability with each route it elects | Done in D5f. One `data:default` node owns `IDataDefaultSource`. The route authority rebinds its physical dependency at cutover using Core `6baf4da47`. |
 | R74 | D4d proof (consultant) | The shared Postgres container keeps every table a run creates (`PostgresFixture`, `src/Koan.Testing.Containers/Fixtures/PostgresFixture.cs:11`), so a table an earlier run left under another layout fails `PostgresFilterConvergenceSpec` with a schema mismatch (the Postgres 77/78 of D4b and D4d). The same accumulation class as messaging's RM8 | The fixture: drop its tables per run, or give each run its own schema | Closed in RL8: `PostgresColumnsFilterConvergenceSpec` and `PostgresFilterConvergenceSpec` isolate each test in a unique PostgreSQL schema (`DROP SCHEMA ... CASCADE` in `finally`). |
 | R75 | consultant (2026-12-03) | `KoanProviderPreferences` (`src/Koan.Core/Configuration/KoanProviderPreferences.cs:18-89`) reads four aliases per pillar (`Koan:Providers:{P}:{s}` nested, `Koan:{P}:Providers:{s}`, `Koan:{P}:{s}:Provider`, `Koan:{P}:Provider`) beside the two spec forms (`Koan:Providers:{P}` and `Koan:Providers:{P}.{s}`) | Core (the consultant), at phase 2's close: only the two spec forms, with every pillar's docs and samples moved | Done in Core `c4330dbb4` (`KoanProviderPreferences` & `ProviderElections` restricted to `Koan:Providers:{P}` and `Koan:Providers:{P}.{s}`, proved by `ProviderElectionNodeSpec.Removed_legacy_provider_preference_aliases_are_ignored`) |
-| R76 | D5c2 | `FilterPushdownCoordinator.EnsureOrderForPage` and `QueryStreamCoordinator.EnsureTotalOrder` each derive the identity tie-breaker, with different member matching. The primitive path reuses stream ordering. | Data query shaping owns total order. First prove the same member identity on numbered, stream and keyset reads. | Card `RW3` (one total-order stage), read-window sketch accepted 2026-12-08. S1R found one symptom: a caller's explicit `OrderBy(record => record.Id)` is not matched as the identity by the stream's member matching, so the stream reads once and sends `Id,Id` (`Caller_requested_entity_id_order_reaches_the_provider`) |
+| R76 | D5c2 | `FilterPushdownCoordinator.EnsureOrderForPage` and `QueryStreamCoordinator.EnsureTotalOrder` each derive the identity tie-breaker, with different member matching. The primitive path reuses stream ordering. | Data query shaping owns total order. First prove the same member identity on numbered, stream and keyset reads. | Card `RW3` (one total-order stage), read-window sketch accepted 2026-12-08. S1R found one symptom: a caller's explicit `OrderBy(record => record.Id)` was not matched as the identity by the stream's `PropertyInfo` matching (the caller's member reflects through the Entity type), so the stream read once, recorded a non-identity correction pointing at `RW7`, and sent `ORDER BY Id, Id`, which SQL Server refuses (error 169). Fixed in the S1R review pass: the stream matches the identity by member name, as `FilterPushdownCoordinator.IsIdentity` and `Keyset.IsIdentity` do, so the caller's order is the identity order and seeks in batches (`Caller_requested_entity_id_order_is_the_identity_order_and_streams_in_batches`). Open: `RW3` keeps one total-order stage for all three reads |
 | R77 | D5c2 review (2026-12-04) | Capability state has two homes: `StorePathCapabilities` (13 flags plus the D5 token set) on the path, and `DataCaps.Describe` still called 25 times in 11 files outside the pipeline (`Data.cs`, `Data.Schema.cs`, `Data.Search.cs`, `EntityOperations.KeyErased.cs`, `EntityVariantRepository.cs`, `QueryStreamCoordinator.cs`, `RelationshipQueryExecutor.cs`, `LegacyPath.cs`, Web `WellKnownController.cs`, `EntityEndpointService.cs`, `EntityRequestContext.cs`). Those sites do not read the path's value, so for InMemory and Json they may describe the store wrongly. | D6: one capability binding read by every site; the token set and `DataCaps` deleted together. | Done in D6 |
 | R78 | D5c2 and D5e review (2026-12-04) | At D5g start, tracked C# was InMemory 350 lines and Json 1,283 (review targets about 150 and 850); factories were 111 and 194 lines, and `JsonIndividualFileLocator` was 215. | D5g kept factory contracts intact; D9 added `IDataSourceNodeFactory`, read-only `JsonSourceProbe`, and gated Data §8 lifecycle on source nodes while retaining `IRecordStoreFactory` identity, distinctness, and marker members for legacy connectors and `JsonStoreMarkerSpec`. | D5g done; D9 added source-node declaration/probing/lifecycle; `IRecordStoreFactory` slimming waits on phase 3 connector rebuilds. |
 | R79 | 2026-12-08 review | A stream with a non-identity sort materialises the whole eligible set on every store, including the ones whose `IStoreQuery` reports `SupportsBoundedPaging` (relational, Mongo, Couchbase): `QueryStreamCoordinator.cs:87-104`. Before the convergence those stores paged by number. D5 named "sorted stream materialization" as a risk. | `QueryStreamCoordinator` | Card `RW7`; owner decision `O4` reframed as null segmentation |
@@ -5174,9 +5174,8 @@ streaming fixtures are kept: one more profile (`UncomparingStore`) is one more f
 6. **Variant streams (R86).** Refused before reading with `unsupported-variant-stream` and the root to stream. The
    repository branch, its numbered pager, the bounded-paging refusal, `RecordProviderDefinedOrder` and the reason
    constants only it used (`unsupported-stream-sort`, `provider-pagination-not-handled`,
-   `stream-order-is-provider-defined`) are deleted. `missing-provider-bounded-paging` is kept as a constant with no
-   producer, because the Jobs lane may key its narrowed scheduler catch on it; once that lane lands, the catch and
-   the constant can both go (no stream refuses for a missing mechanism any more).
+   `stream-order-is-provider-defined`) are deleted. `missing-provider-bounded-paging` had no producer left; the review
+   pass below deletes it with the scheduler catch that named it.
 
 **Specs** (`EntityStreamingSpec`): new: unordered store over an identity stream (calls after the first carry no seek,
 page or order); the case-insensitive pair; a store that stops ordering mid-stream; the unordered-page receipt lie
@@ -5191,4 +5190,29 @@ case passes there (the mapping existed; it had no spec).
 **Docs.** `src/Koan.Data.Core/TECHNICAL.md` "Streaming semantics" and `docs/guides/data/entity-access-and-streaming.md`
 describe the one algorithm; the "reject before query/yield" claims in `entity-capabilities-howto.md`,
 `performance.md` and `reference/web/index.md` are corrected. Open: `R79`, `R82`, `R83`, `R86` (serving), and `R76`'s
-new symptom.
+new symptom (closed by the review pass below).
+
+#### S1R review pass (2026-12-08)
+
+The S1R review's verified findings, on the same branch.
+
+1. **A caller's `OrderBy(Id)` is the identity order (R76 symptom).** `QueryStreamCoordinator.IsEntityIdentifier`, which
+   `EnsureTotalOrder` now uses too, matched the identity by `PropertyInfo` equality; the caller's `record => record.Id`
+   reflects through the Entity type and equals neither the interface member nor the descriptor's. The stream read once,
+   recorded the non-identity reason with a correction telling the caller to order by the identity (and pointing at
+   `RW7`), and sent `ORDER BY Id, Id`, which SQL Server refuses. It now matches a single, non-collection member by
+   name, as the filter planner and `Keyset` do, so no tie-break repeats the identity, the stream seeks in batches and
+   the fact is `provider-bounded-paging`. The false fact goes with the wrong branch; no `RW3` work is pre-built.
+2. **The scheduler surfaces stream refusals.** `EntityScheduleAccessor` dropped its `QueryStreamRejectedException`
+   catch and its unbounded `Query` fallback: every store streams, so each refusal left (`invalid-stream-batch-size`,
+   `unsupported-variant-stream`, `provider-stream-sort-not-handled`, the page limit, `provider-stream-receipt-invalid`)
+   is a real error, already recorded as a `Rejected` fact, and now reaches the schedule's caller instead of an
+   unbounded read the facts deny. A variant schedule is refused until `RW4` serves variant streams. The constant
+   `MissingProviderBoundedPaging` is deleted. Spec: `EntityScheduleSpec.Entity_Schedule_Every_surfaces_a_stream_refusal_instead_of_reading_everything`.
+3. **Every stream correction is asserted by its own text.** Non-identity order (`Order by the identity`, `RW7`), the
+   unpaged store and the store without bounded paging (`applies the requested page`), the decimal identity (`Key the
+   Entity by ...`), and a new memory-resident case (the fake's `materializesAllCandidates`: seeked batches, fact
+   `A memory-resident store reads this way`).
+4. **The guide's opening summary** (`entity-access-and-streaming.md`) agrees with its table and its consistency
+   boundary: cost follows what the store does and the fact says which; ordering by the identifier yourself is the
+   identity order; a caller-key stream is one read and does not drift; a numbered page still drifts.

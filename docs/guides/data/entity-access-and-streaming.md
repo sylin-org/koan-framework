@@ -20,14 +20,15 @@ may take and how consistent the result has to be, so the shape you write is the 
 
 Three properties decide most of it.
 
-- **Streaming cost follows the provider.** Providers that advertise bounded paging read one page at
-  a time. InMemory scans and orders the eligible set before yielding.
-- **Order is completed for you.** Koan validates the portable order you asked for and appends the
-  Entity identifier as a provider-stable tie-breaker, so pages do not shuffle between reads. Ordering
-  by that identifier yourself is not portable.
-- **A provider-bounded stream in identity order holds still under concurrent writes.** Each page continues after the
-  last identity read, so a row present for the whole read is returned exactly once. A stream ordered
-  by your own key, and an explicit numbered page, still drift when rows are inserted or deleted; a keyset page does not.
+- **Streaming cost follows what the store does.** A stream in identity order reads in batches. Where the store
+  seeks, orders and takes each batch itself, each batch costs the same however deep the read is; where it cannot,
+  Koan does that work over a fuller read, and the `koan.data.stream.execution` fact says which happened.
+- **Order is completed for you.** Koan appends the Entity identifier as a tie-breaker, so equal keys keep one
+  order. Ordering by the identifier yourself is the identity order, not a second key.
+- **A stream in identity order holds still under concurrent writes.** Each batch continues after the last identity
+  read, so a row present for the whole read is returned exactly once. A stream ordered by your own key is one read,
+  so it reflects the source as that read found it and does not drift. An explicit numbered page still drifts when rows
+  are inserted or deleted; a keyset page does not.
 
 Pass a `CancellationToken` to every one of them.
 
