@@ -3,13 +3,13 @@ type: GUIDE
 domain: architecture
 title: "Data spine implementation plan"
 audience: [maintainers, architects, ai-agents]
-status: draft
-last_updated: 2026-12-08
+status: current
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-07
   status: reviewed
-  scope: plan for ARCH-0152; nothing in it is implemented. The starting tree is 5056333c0 with ARCH-0151's vector phase closed.
+  scope: plan for ARCH-0152; implemented in adapter convergence phase 5 (M1 to M4 done, M3 in reduced form, M5 is the Z2, Z3 and C2 cards); the C2 pass proves the whole
 ---
 
 # Data spine implementation plan
@@ -260,6 +260,13 @@ moves.
   counterpart target from the container it is given. The remaining 67 reads are entries. Reads the reduced card
   cannot remove by passing a value are register rows `R90` (lifecycle hooks carry no operation) and `R91` (second
   captures at an entry) in the [convergence ledger](../adapter-convergence/LEDGER.md).
+- **M4 and M5 - implemented (2026-12-09).** `S2` and `Z1` migrated the last fakes and deleted `LegacyPath`,
+  `IDataAdapterFactory`, `IRecordStoreFactory` and `IDescribesCapabilities`; no bridge remains. `Z2` measured the
+  adapters against the baseline (owner decision `O5`: accept the gap with revised estimates). `Z3` set ARCH-0151 and
+  ARCH-0152 to Implemented, with §2 amended to "facets by concern" (owner decision `O2`) and §3 to its reduced form.
+  The read rebuild that followed `C1` (cards `RW1` to `RW7`: the window as a contract axis, one read plan, one
+  executor, deletions, sorted streams that seek) is recorded in [READ-WINDOW.md](READ-WINDOW.md) and the ledger. What
+  remains is card `C2`: the clustered test pass over the final tree, then close and archive.
 
 ## Definition of done
 

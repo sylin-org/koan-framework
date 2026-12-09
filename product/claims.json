@@ -197,11 +197,14 @@
       "summary": "MongoDB preserves Koan Entity CRUD, native filtering, explicit paging, provider-bounded streaming, batch and conditional writes, source-aware pooling and routing, readiness, and declared isolation semantics while optional layered connection intent remains inert unless explicitly activated.",
       "maturity": "supported-extension",
       "packages": [
-        "Sylin.Koan.Data.Connector.Mongo"
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Mongo"
       ],
       "documentation": [
         "src/Connectors/Data/Mongo/README.md",
         "src/Connectors/Data/Mongo/TECHNICAL.md",
+        "src/Koan.Mongo/README.md",
+        "src/Koan.Mongo/TECHNICAL.md",
         "docs/reference/data/index.md"
       ],
       "evidence": [
@@ -1064,15 +1067,19 @@
       "summary": "Referencing Sylin.Koan.Cache.Adapter.Redis elects Redis as the shared Remote Cache tier with tag indexing, sliding expiration, binary payloads, and best-effort every-node L1 invalidation over Koan's shared Redis backend.",
       "maturity": "supported-extension",
       "packages": [
-        "Sylin.Koan.Cache.Adapter.Redis"
+        "Sylin.Koan.Cache.Adapter.Redis",
+        "Sylin.Koan.Communication.Connector.Redis"
       ],
       "documentation": [
         "docs/reference/data/cache.md",
         "src/Koan.Cache.Adapter.Redis/README.md",
-        "src/Koan.Cache.Adapter.Redis/TECHNICAL.md"
+        "src/Koan.Cache.Adapter.Redis/TECHNICAL.md",
+        "src/Connectors/Communication/Redis/README.md",
+        "src/Connectors/Communication/Redis/TECHNICAL.md"
       ],
       "evidence": [
         "tests/Suites/Cache/Adapter.Redis/Koan.Cache.Adapter.Redis.Tests",
+        "tests/Suites/Communication/Koan.Communication.Connector.Redis.Tests",
         "tests/Suites/Cache/CrossEngine/Koan.Tests.Cache.CrossEngine"
       ]
     },

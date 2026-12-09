@@ -41,7 +41,7 @@ case-sensitive ordinal substring over string elements; null, missing, and empty 
 | DuckDb | yes | `json_each` + `(value ->> '$') LIKE` |
 | Mongo | yes | `{ path: { $elemMatch: { $regex: <escaped literal> } } }` |
 | Couchbase | yes | `ANY x IN path SATISFIES x LIKE %pat% END` (N1QL default backslash escape) |
-| ElasticSearch / OpenSearch | yes (vector `VectorCaps.Filters`) | case-sensitive `wildcard` over the projected value token, wildcard metacharacters escaped |
+| ElasticSearch / OpenSearch | yes (vector `IFilteredNearest` declaration) | case-sensitive `wildcard` over the projected value token, wildcard metacharacters escaped |
 | Redis | yes (scan) | evaluates the AST through the in-memory evaluators; `FilterSupport.Full` includes the new operator automatically and stays honest |
 | InMemory / Json | yes (scan, KeyValue family) | `KeyValueStore` declares `FilterSupport.Full` and evaluates the AST through `InMemoryFilterEvaluator`/`KvFilterEvaluator`, so the operator is served by the same honest floor |
 | Vector adapters (Milvus, PgVector, Qdrant, RedisVector, Weaviate, MongoAtlasVector) | absent | no faithful element-substring lowering exists there; refusal is loud (vector path hard-errors on residual) |

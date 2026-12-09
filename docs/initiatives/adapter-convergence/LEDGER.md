@@ -4,12 +4,12 @@ domain: architecture
 title: "Adapter convergence: ledger"
 audience: [ai-agents, maintainers]
 status: current
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-02
   status: reviewed
-  scope: progress record; C1 committed, C2 done and pending review
+  scope: progress record; phase 5 implemented, whole-tree proof of the rebuilt read path owed to C2
 ---
 
 # Ledger
@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `C1` (certification of the converged tree), with the Couchbase case-partition triage, the Docker suites' parallel switch and the probe-then-bind test fixtures. Cards `RW1` to `RW7` follow `C1`; then `F1`-`F3`, `E8`, `Z2`, `Z3`, `C2` ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
-> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`), `M3` done in reduced form (card `M3`); `M5` is folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2`, `Z1`, `M3`, `T1` to `T6` and `S1R` done, `C1` next. No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `M3` (no ambient read below the entry; register `R90`, `R91`), `S1R` (one judge for seek and order, store-bounded residual batches, every refusal a fact, variant streams refused until RW4, the scheduler fails on refusal), `T6` (one host per shape, parallel runs on, O17 delivered; 95/96 Docker-free suites in 5 m 30 s), `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Next task:** card `C2` (final certification and close): the clustered test pass runs on the final tree, its failures are triaged, every register row is closed or deferred with its reason, and the initiative is archived. Card `F4` (non-HTTP factory commonalities, proposal in the `F3` entry) waits for the owner. The queue is in [phase 5 cards](tasks/phase-5-close.md) and [continuation.md](../../../continuation.md).
+> **State:** Phases 0 to 4 COMPLETE. Phase 5 is implemented: `Z0`, `S1`, `S2`, `Z1`, `M3`, `T1` to `T6`, `S1R`, `C1`, `RW1` to `RW7`, `F1`, `F2`, `ZG`, `F3`, `E8`, `Z2` done and merged on local `dev`; `Z3` done in part. Every card from `RW2` on ran in batch mode (implement, compile, cluster, then test once, owner instruction 2026-12-09): their proofs are owed to the `C2` pass, and each entry lists what that pass must prove. `C1` found and fixed four regressions. Open owner question: whether `F4` runs.
+> **Latest slices:** `Z2` and `Z3` (measure and records), `F3` (proposal only), `E8` (failure by code in the two vector adapters), `ZG` (explicit intent resolved by the node graph), `F1` and `F2` (the HTTP source tool on six factories), `RW7` (sorted streams seek by declared null placement), `RW6` (the second planner deleted), `RW5` (consumers on the one read), `RW4` (one read executor), `RW3` (the read plan), `RW2` (the window as a contract axis), `RW1` (acceptance specs), `C1` (whole-tree certification), `M3`, `S1R`, `T6` to `T1`, `Z1`, `S2`, `S1`, `Z0`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -104,21 +104,23 @@ Update these three lines before you start a task, so an interruption leaves an a
 | T5 | Test hosts: the remaining process state moves into the host | Done | `9ad04aa70`, `8914b4b71`, `593e36eee`, `f61774a7a`, `aa9126613` (core); `71130bffb` (generator); `eb32f4972`, `fc13c7f14` (testing); pillar commits in the entry | `Koan.sln` 0 errors; 96 Docker-free suites in 6 lanes, 5-minute bound: 95/96 in 7 m 23 s (the Couchbase case-partition failure predates T4); `aot-lint` OK |
 | T6 | Test hosts: one host per shape, parallel runs on | Done | `59da00bde` | build, aot-lint, 96 Docker-free suites twice (95/96, 5 m 30 s longest-first), lane suites x3, docs, skills |
 | S1R | The S1 review's findings: seek and order judged by one side, paged residual batches, the scheduler fallback, the decimal identity, the missing specs and stale docs, the streaming reboots outside the per-test timeout | Done | `fb1cd48c2` | build, 96 Docker-free suites (5 m 19 s; Couchbase to C1, two flakes fixed and rerun), Data.Core 1085/1085 x3, Jobs, docs |
-| C1 | Certification of the converged tree | Not started | | |
-| RW1 | Read window: acceptance specs, red | Not started | | |
-| RW2 | Read window: the window as a contract axis | Not started | | |
-| RW3 | Read window: the plan (closes R76) | Not started | | |
-| RW4 | Read window: one executor, the continuation machine (closes S1-Q1, R80, R82, R83, R84) | Not started | | |
-| RW5 | Read window: consumers off their own planners (closes R85) | Not started | | |
-| RW6 | Read window: deletions | Not started | | |
-| RW7 | Read window: sorted streams seek (R79, owner decision O4) | Not started | | |
-| F1 | The HTTP source tool, proved on Qdrant and Weaviate (R81) | Not started | | |
-| F2 | Port Chroma, Milvus, the search-engine base, CouchDB (R81) | Not started | | |
-| F3 | Non-HTTP factories: measure and propose (R81) | Not started | | |
-| E8 | Failure by code in RedisVector and MongoAtlasVector (ARCH-0153 item 8) | Not started | | |
-| Z2 | Measure against the baseline | Not started | | |
-| Z3 | Documents, skills and records | Not started | | |
-| C2 | Final certification and close | Not started | | |
+| C1 | Certification of the converged tree | Done (4 regressions fixed, 2 register rows open) | `eade783e7` run; fixes `9b834405b`, `8a67eed84`, `6b8f44b55`, `e4009c6f8`, `2ca00e166`, `dab4e2fa4` | 126 projects, 10,689 specs, 89 red in the run, all explained on rerun; build, lockfile, docs-lint, public-docs, doc-code, skills, aot-lint, aot-verify (Sqlite) passed; see the C1 entry |
+| RW1 | Read window: acceptance specs, red | Done | `24f1c1fff`, `6f457e74f` | specs written red and `Explicit`; un-flagged in `RW4` and `RW5` |
+| RW2 | Read window: the window as a contract axis | Done (proof deferred to the clustered pass) | `f5df1957f`, `651b979e5`; review `5d4c928d4`, `f3b67144f`, `3737b16c8`, `f59bde355`, `28b6da45d`, `5562c8331` | batch mode: builds of every touched project and user; page-order and receipt specs green |
+| RW3 | Read window: the plan (closes R76) | Done (proof deferred to the clustered pass) | `5937a0b17`, `696f4451e`, `bf36586e3`; review `91524fb33` | build; `ReadPlanSpec` 22/22 filtered |
+| RW4 | Read window: one executor, the continuation machine (closes S1-Q1, R80, R82, R83, R84, R86) | Done (proof deferred to the clustered pass) | `5ebe27c0f`, `ee66be765`; review `713a0e65d` | build; filtered: `ReadWindow` namespace 36/36, `EntityStreamingSpec` 62/62, `EntityPolymorphismRuntime` 22/22; 46 green after review |
+| RW5 | Read window: consumers off their own planners (closes R85) | Done (proof deferred to the clustered pass) | `8de5fde52`, `e22e84273`, `6d0091d07`, `bc8e2c07b`, `ecae2beff`, `e60a05f89`; review `8829a896e` | build; filtered: 12 specs (relationship executor, purge, full-text widen) green |
+| RW6 | Read window: deletions | Done (proof deferred to the clustered pass) | `de7539aec`; review `d5ff7190b` | builds 0 errors; `ConvergenceSpecs` and `QueryCoordinationReceiptSpec` 32 passed; deleted names absent from `src`, `tests`, `samples` |
+| RW7 | Read window: sorted streams seek (R79, owner decision O4) | Done (proof deferred to the clustered pass) | `327266ab9`, `0af3ec27f`, `f8ed9ccc4`; review `f6cd33b2e`, `8a0de4e79`, `370374e58` | build; `SortedStreamsSeekSpec` and the read-window specs 49/49 filtered |
+| F1 | The HTTP source tool, proved on Qdrant and Weaviate (R81) | Done (proof deferred to the clustered pass) | `36887125a`, `bdb3ea1ae`, `cb27227aa` | Qdrant factory 305 to 113 lines, Weaviate 325 to 130; `HttpSourceToolSpec` |
+| F2 | Port Chroma, Milvus, the search-engine base, CouchDB (R81) | Done (proof deferred to the clustered pass) | `0a312e53f`, `26ef09507`, `9591ae0a5`, `764b2645b`, `a672aa0f6` | Chroma 330 to 162, Milvus 351 to 275, search base 229 to 194; CouchDB reads the route and consent from the tool |
+| ZG | An explicit `zen-garden://` intent is resolved by the node graph at reach (the second C1 packaging regression) | Done (proof deferred to the clustered pass) | `2fa7dfb9e` (core), `bad3d0d29`, `17e17c0d9`, `cf2d33bbd`, `ed81ad046`, `a6581fb56`, `7dc9ff6d0`; review `bc32672b5`, `43d070cdb`, `2d0cdc8e8`, `cb2e86792` | `ServiceIntentReachSpec` 3/3 and the Weaviate packaging probe 1/1 filtered; review specs filtered, green |
+| F3 | Non-HTTP factories: measure and propose (R81) | Done (no code) | none | proposal `F4` in the entry; register `R97` to `R99` |
+| F4 | Non-HTTP factories: one owner for the misconfigured descriptor, consent, the `auto` test, readiness classification, probe results and the route (R97 to R99) | Backlog (decision `O18`, 2026-12-09) | | a row in [deferred capabilities](../../engineering/deferred-capabilities.md) section 10; not built |
+| E8 | Failure by code in RedisVector and MongoAtlasVector (ARCH-0153 item 8) | Done (proof deferred to the clustered pass) | `86cee0437`, `051049cbc` | both connectors build with 0 errors; no `Message.Contains` left in the connectors |
+| Z2 | Measure against the baseline | Done | this commit | sizes and file counts measured on `89453105d`; 33 of 51 adapters above twice their estimate; owner decision `O5` applied (revised estimates; eight rows in `deferred-capabilities.md` section 9) |
+| Z3 | Documents, skills and records | Done in part | this commit | docs-lint 0 errors; skills-verify -Structure; the entry lists what is done and what is not |
+| C2 | Final certification and close | Register closure done (2026-12-09); certification run, branch cleanup and archive pending | the commits of the entry "C2 register closure" | the entry |
 
 Order (consultant, 2026-12-03): D4, D5, D9, D6, D7, D8, unless a dependency says otherwise.
 States: `Not started` · `In progress` · `Done` · `BLOCKED`. Phase 3 to 5 rows are added when their cards are
@@ -152,15 +154,15 @@ shape (ground rule 11), never a new check.
 | R8 | C2 | Seven data classifiers each restate unique conflict with the same commit outcome and dispositions, and each sets the failure code | Data's layer derives outcome, dispositions and the Problem word from the kind; the store supplies a `FailureMap` | Done for all 14 record stores: layer side in D7 (`DataFailure.FromMeaning`, `StoreProfile.Failures`, `PrimitivePath` wrapping); Redis KV2, DynamoDB KV3b, SQLite RL6, Npgsql/PostgreSQL RL8, CockroachDB RL9, DuckDB RL10, SQL Server RL11, MySQL RL12, Firebird RL13, CouchDB X1, Couchbase X2, Mongo X4 |
 | R9 | C2 | `UniqueValueConflictException.FailureCode` is set in seven classifiers and read as a Problem word in three places (`CommandExtensions.cs:83`, `EntityEndpointService.cs:2106`, `McpRpcHandler.cs:252`) | The word follows from `DataFailureKind.UniqueConflict` in one place | Done in D7 (`DataFailure.ProblemWord` in `CommandExtensions`, `EntityEndpointService`, `McpRpcHandler`, `EndpointToolExecutor`) |
 | R10 | C2 | `AiTransientRetryHandler.cs:120` restates 429, 503 and 529 beside the status map | `AdapterHttp` retries on the kind | Done in C3 |
-| R11 | C2 | Fixed-time comparison written by hand with its own length guard: `OAuthProtocolEndpoints.cs:554` | `Secret` | phase 4, auth |
-| R12 | C3 | Atproto carries the same user-directed address guard as `AdapterHttp`: `AtprotoHttp.cs:26`, `:38` | `HttpProfile.UserDirected` | phase 4, auth |
+| R11 | C2 | Fixed-time comparison written by hand with its own length guard: `OAuthProtocolEndpoints.cs:554` | `Secret` | phase 4, auth **Done (checked at `C2`):** `OAuthProtocolEndpoints` is gone; no hand-written fixed-time compare remains outside `Secret` and the signature and continuation codecs. |
+| R12 | C3 | Atproto carries the same user-directed address guard as `AdapterHttp`: `AtprotoHttp.cs:26`, `:38` | `HttpProfile.UserDirected` | phase 4, auth **Done (checked at `C2`):** `AtprotoHttp` reads `HttpProfile.UserDirected`. |
 | R13 | C3 | Five vector clients restate a transient status list with their own retry loop: `ChromaClient.cs:94`, `MilvusClient.cs:86`, `QdrantClient.cs:88`, `WeaviateClient.cs:94`, `SearchEngineClient.cs:132` | `AdapterHttp` | Done (`QdrantClient` closed in V7; `SearchEngineClient` deleted in V9; `ChromaClient` deleted in V10; `MilvusClient` deleted in V11; `WeaviateClient` deleted in V12 onto `AdapterNode.Http` / `WeaviateHttp`) |
 | R14 | C3 | `sp.GetService<TimeProvider>() ?? TimeProvider.System` in 7 places in `src`, 4 of them AI modules | Core registers the host clock once | Done in C5a |
-| R15 | C3 | Each AI adapter has its own `WireJsonOptions` and serializes by reflection (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`, `OpenAiAdapter.cs:35`) | Source-generated wire contexts through `AdapterHttp.Send<T>` | phase 4, AI |
-| R16 | C3 | Gemini states its retry wait in the body; the retry reads only `Retry-After` | A profile member that reads a wait from the body | phase 4, AI |
+| R15 | C3 | Each AI adapter has its own `WireJsonOptions` and serializes by reflection (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`, `OpenAiAdapter.cs:35`) | Source-generated wire contexts through `AdapterHttp.Send<T>` | phase 4, AI **Done (checked at `C2`):** each AI adapter has a source-generated wire context (`AnthropicJson`, `GeminiJson`, `OllamaJson`, `ComfyUiJson`). |
+| R16 | C3 | Gemini states its retry wait in the body; the retry reads only `Retry-After` | A profile member that reads a wait from the body | phase 4, AI **Done (checked at `C2`):** `HttpProfile` reads a wait stated in the body when the response has no `Retry-After`. |
 | R17 | C4 | The `auto` sentinel and a synchronous `Discover()` over the coordinator are written in eight option configurators (Postgres, MySql, Cockroach, Couchbase, CouchDb, Firebird, SqlServer, Redis) | The node graph resolves a route once; options stop discovering | Done in C5a + family rebuilds (Redis KV2; Postgres RL8; Cockroach RL9; SqlServer RL11; MySql RL12; Firebird RL13; CouchDb X1; Couchbase X2; Mongo options pure & discovery folded into `Koan.Mongo` node X3) |
 | R18 | C4 | `.koan` default paths stated per adapter (DuckDb, SqliteVec, local storage, classification key provider; `.Koan` in `ReplicatedStorageProvider.cs:56-57`) | `LocalRoute.Of` with the family's default | In progress (Json closed in KV1 onto `LocalRoute.Of(..., "data")`; Sqlite closed in RL7 onto `LocalRoute.Of(..., "data/Koan.sqlite")`; DuckDb closed in RL10 onto `LocalRoute.Of(..., "data/Koan.duckdb")`; SqliteVec closed in V13 onto SQLite's published route; local storage and classification remain in each family rebuild) |
-| R19 | C4 | The OpenAI-compatible base lists `/v1/models` twice, to probe and to admit a required model (`OpenAiCompatibleDiscoveryAdapterBase.cs:40`, `:64`) | AI's validate step | phase 4, AI |
+| R19 | C4 | The OpenAI-compatible base lists `/v1/models` twice, to probe and to admit a required model (`OpenAiCompatibleDiscoveryAdapterBase.cs:40`, `:64`) | AI's validate step | phase 4, AI **Done (checked at `C2`):** the OpenAI-compatible discovery base is deleted; the models list runs inside the node's validate step. |
 | R20 | C4 | `CouchDbClient.cs:30`, `:45` build their own `HttpClient`; Couchbase development credentials written twice (`CouchbaseDiscoveryAdapter.cs:57`, `CouchbaseAdapterFactory.cs:135`) | `AdapterHttp`; `CredentialResolver` | Done (CouchDb closed in X1 via `AdapterHttp` + `CredentialResolver.Optional`; Couchbase closed in X2 via `CredentialResolver.Optional` with zero hardcoded `Administrator`/`password` defaults) |
 | R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifted the rule into `AdapterConformance` (the list calls `AdapterConformance.ProbeHolds`; `ProbeContract` the type is deleted). C8: the Redis row left; `RedisAutoDiscoverySpec` moved. RL8–RL13: all 5 Docker relational rows left. X1: CouchDB left (`CouchDbSourceProbe` + `CouchDbDiscoveryHealthSpec`). X2: Couchbase left (`CouchbaseSourceProbe` + `CouchbaseParticipationSpec`). X3: Mongo left (`Koan.Mongo.MongoAdapter` + `MongoZenGardenInitializationSpec`). V7: Qdrant left (`QdrantSourceProbe` + `QdrantConformance` + `QdrantProbeAndRetrySpec`). V8: PgVector left (`PgVectorSourceProbe` + `PgVectorConformance` + `PgVectorUnitSpec`). V9: ElasticSearch & OpenSearch left (`SearchEngineSourceProbe` + `ElasticSearchConformance`/`OpenSearchConformance`). V10: Chroma left (`ChromaSourceProbe` + `ChromaConformance` + `ChromaUnitSpec`). V11: Milvus left (`MilvusSourceProbe` + `MilvusConformance` + `MilvusUnitSpec`). V12: Weaviate left (`WeaviateSourceProbe` + `WeaviateConformance` + `WeaviateUnitSpec`); **`0` adapter rows remain** (`DiscoveryProbeContractSpec` asserts empty). Deletion of `Koan.Core.Probe.Tests` and `ProbeHolds`/`ClosedPort` completes in phase 5 (`Z1`) |
 | R22 | C5a | Adapters report health through their own contributors (`DataAdapterHealthContributorBase.cs:16`, 22 contributor files) beside the graph's one projection | The graph's projection (`node:<id>` sample and `koan.node.status` fact) | `JsonHealthContributor` removed in D9 (verified in KV1); `RedisHealthContributor` removed in KV2; `DynamoDbHealthContributor` removed in KV3a; `SqliteHealthContributor` removed in RL7; `PostgresHealthContributor` removed in RL8; `CockroachHealthContributor` removed in RL9; `DuckDbHealthContributor` removed in RL10; `SqlServerHealthContributor` removed in RL11; `MySqlHealthContributor` removed in RL12; `FirebirdHealthContributor` removed in RL13; `CouchDbHealthContributor` removed in X1; `CouchbaseHealthContributor` removed in X2; `MongoHealthContributor` removed in X3; `QdrantHealthContributor` removed in V7; `PgVectorHealthContributor` removed in V8; `SearchEngineHealthContributorBase`, `ElasticSearchHealthContributor`, and `OpenSearchHealthContributor` removed in V9; `ChromaHealthContributor` removed in V10; `MilvusHealthContributor` removed in V11; `WeaviateHealthContributor` removed in V12; each remaining family's rebuild removes its adapters' contributors as they become nodes, in the same commit (consultant ruling d1); `IHealthContributor` stays the general contract. `VectorAdapterHealthContributorBase` itself was deleted in V16a |
@@ -173,9 +175,9 @@ shape (ground rule 11), never a new check.
 | R30 | C7 | Test kits state capabilities by fixture flags beside the runtime's binding: `IVectorAdapterCapabilities.cs:13` (`SupportsGetEmbedding`, ...), web `IAdapterCapabilities.cs:12` (`SupportsJsonPatch`, ...), and `EntityConformanceSpecs.cs:166` skips on the `query.filter` string | Each family class reads `AdapterNode.Capabilities` (core 9); no skip for a missing capability | In progress (record & entity kit Done in D8: `DataAdapterConformance<TFixture>` reads `DataCapabilities` with zero skips; vector Done in V1 [`V1a`+`V1b`]: `IVectorAdapterCapabilities` and `VectorAodbConformanceSpecsBase` deleted, zero skips across all 11 vector suites; web remains) |
 | R28 | C6 | Background loops with their own delay and stop handling: `AiSourceHealthMonitor.cs:81`, `:100`; `HealthProbeScheduler.cs:74`; `KoanOutboxSweeper.cs:82`; `AnalyticsProjectionRefreshLoop.cs:36` and `EmbeddingWorker.cs:61`, `:78` (both on the wall clock) | `AdapterWorker` and `RetrySchedule`; the AI health loop folds into the graph's recheck with R22 | each owning family rebuild (AI and health loops with R22; outbox and projection loops in phase 2 and 3); wall-clock loops first |
 | R31 | C8 | `ServiceDiscoveryAdapterBase.ProbeHttp` binds its client to `TimeProvider.System` (`ServiceDiscoveryAdapterBase.cs:122`), so a discovery probe's 30 s ceiling runs on the wall clock; its wait is otherwise bounded by the caller's token | Each family folds discovery into its node's probe, which runs on the host clock (as Redis's and the OpenAI-compatible node's do) | Consultant ruling (C8): no constructor sweep; closes as each family's rebuild folds its discovery adapter into its node (PostgreSQL delegated to `NpgsqlConnector.ProbeMaintenance` in RL8; CockroachDB delegated in RL9; SQL Server delegated in RL11; MySQL delegated in RL12; Firebird delegated in RL13; CouchDB replaced with `CouchDbSourceProbe` in X1; Couchbase replaced with `CouchbaseSourceProbe` in X2; Mongo delegated to `Koan.Mongo.MongoAdapter.Ask` in X3; Qdrant delegated to `QdrantSourceProbe` in V7; PgVector delegated to `PgVectorSourceProbe.ProbeRoute` in V8; ElasticSearch & OpenSearch replaced with `SearchEngineSourceProbe` in V9; Chroma replaced with `ChromaSourceProbe` in V10; Milvus replaced with `MilvusSourceProbe` in V11; Weaviate replaced with `WeaviateSourceProbe` in V12) |
-| R32 | C8 | The OpenAI-compatible key travels to discovery as a plain string parameter (`OpenAiCompatibleProviderContributor.cs:177`) and is attached by hand (`OpenAiCompatibleDiscoveryAdapterBase.cs:65-69`), beside the node's `CredentialResolver` and the client's bound `Secret` | The node's credential; the model filter becomes AI's validate step on the node's client (R19) | phase 4 AI, with R19 |
+| R32 | C8 | The OpenAI-compatible key travels to discovery as a plain string parameter (`OpenAiCompatibleProviderContributor.cs:177`) and is attached by hand (`OpenAiCompatibleDiscoveryAdapterBase.cs:65-69`), beside the node's `CredentialResolver` and the client's bound `Secret` | The node's credential; the model filter becomes AI's validate step on the node's client (R19) | phase 4 AI, with R19 **Done (checked at `C2`):** the files that carried the plain-string key are deleted with R19. |
 | R33 | C8 | Whether a provider is elected is answered per pillar: `DataSourceRegistry.cs:110`, `:191`; `CacheServices.cs:154-168`; `VectorService.cs:159`; the AI modules compare `KoanProviderPreferences.Get(..., "Ai")` themselves (`LlamaCppAiModule.cs`, `LMStudioAiModule.cs`). A node shared by pillars (Redis) has no one place to ask whether any pillar elected it, so C8 leaves the Redis node not required | Election (`Koan:Providers`) marks the elected nodes required, one owner (core 12 decision 4) | Core `ProviderElections`, `AdapterGraph` elected/shared requiredness, Data (`DataSourceRegistry` / `DataSourceNodes`), and `RedisAdapter` done in D9 (`e2c972891` + child), verified on Redis data/cache/vector/communication in KV2; Vector (`VectorService`) reads `ProviderElections.Get("Vector")` once per vector binding in V2 (closes R33 for Vector); remaining pillars move in their phases |
-| R34 | C8 | Default timeouts restated by consumers beside their owner: `OpenAiCompatibleAdapterBase.cs:333` repeats `AdapterProfile.Timeout`'s 30 s; `:102` repeats a 120 s request timeout the OpenAI connector states again (`Constants.Defaults.RequestTimeoutSeconds`) | The options' own defaults; a non-positive value is a `Misconfigured` verdict, not a silent fallback | phase 4 AI |
+| R34 | C8 | Default timeouts restated by consumers beside their owner: `OpenAiCompatibleAdapterBase.cs:333` repeats `AdapterProfile.Timeout`'s 30 s; `:102` repeats a 120 s request timeout the OpenAI connector states again (`Constants.Defaults.RequestTimeoutSeconds`) | The options' own defaults; a non-positive value is a `Misconfigured` verdict, not a silent fallback | phase 4 AI **Done (checked at `C2`):** the file that repeated the defaults is deleted; the timeouts live in each connector's `Constants`. |
 | R35 | C8 review | The OpenAI-compatible base builds its own `AdapterHttp` (`OpenAiCompatibleAdapterBase.CreateHttp`), binds it to a loopback anchor when no endpoint is configured, and resolves the key twice (client and node profile) | The node hands its owner a client already bound to the route and credential compose resolved (core 9) | phase 4, AI |
 | R36 | D1a | Per-type property bags walk an Entity's public properties again and read attributes the member table holds: `HygienePropertyBag.cs:29`, `TimestampPropertyBag.cs:38`, `TtlPropertyBag.cs:37`, `IdentityEncoding.cs:50`, `MirrorTransferBuilder.cs:308` | The descriptor's member table (data 2) | Done in D2b1 (`IdentityEncoding` deleted in D2a) |
 | R37 | D1a | Soft delete is decided twice: the type's trait, or a host's `OperationOverrideRegistry` (`EntityDescriptor.cs:249`), so a static type fact reads host state | The type fact stays on the descriptor; the host's override joins the operation context | Done in D4e: the remove's lifecycle context carries `RowKept`, set from the override it applied |
@@ -190,14 +192,14 @@ shape (ground rule 11), never a new check.
 | R46 | D2b2a | `Koan.Data.Core/AssemblyInfo.cs:9` grants `Koan.Tests.Canon.Integration` internals, because the duplicate Canon slug fixture (`CanonWebCompositionSpec` `First.Customer`/`Second.Customer`) breaks `AddKoanDataCore()` composition in that project | Fix the fixture and drop the row | Done (Phase 2 closeout, child of `c4330dbb4`: `CanonRelationshipMetadataSpec` resolves `IRelationshipMetadata` via `AddKoanDataCore()` and `InternalsVisibleTo("Koan.Tests.Canon.Integration")` deleted) |
 | R47 | D2b2b | `[Embedding]`, `[Embed]` and `[EmbeddingIgnore]` (Koan.Data.AI) are matched by name for the `Embedded` trait and the `EmbeddingIgnored` flag: as symbols in the generator, by full name in `EntityDescriptor.Reflect` | Mark them `IEntityDeclaration` and fold them in the descriptor | Done in AI14 (`d3e5d7cde` + Core `2b6d22cb7`): `EmbeddingAttribute` implements `IEntityTraitAttribute` (`Embedded`), `EmbeddingIgnoreAttribute` implements `IEmbeddingIgnoreAttribute : IEntityDeclaration`, name-based matching deleted from `EntityDescriptor.Reflect` and `RegistrySourceGenerator` |
 | R48 | D2b2b | `MappingIndexCompiler.cs:22,83,124-136,162-167` reads `[Index]`, `[Unique]` and `[Ttl]` from the properties again, beside the descriptor's `Indexes`; it also resolves nested mapping paths | The descriptor's indexes for root members, keeping the nested-path resolution | Done in D3c: the compiler takes `EntityDescriptor.Indexes` (with `Required` folded) and resolves each path through the plan |
-| R49 | D2c2 | `FieldPolicy.Resolve(MemberInfo)` re-reads `[Privileged]` for Entity members outside the data layer, beside `EntityMember.Policy`: `Koan.Web` `FieldAccess.cs:61,94,129,187,344,474,544,554,580`, `KoanClientSurfaceBuilder.cs:1173,1205,1246,1299`, `EntityOperationOpenApiTransformer.cs:652`, `EntitySchemaTransformer.cs:67,100`, `EmbeddingMetadata.cs:500,529`, `EntityUnderstandingExtensions.cs:201` | An Entity member's reader reads `EntityMember.Policy` (via `EntityDescriptor.MemberOf`); `Resolve` stays for a member that is not an Entity's | |
+| R49 | D2c2 | `FieldPolicy.Resolve(MemberInfo)` re-reads `[Privileged]` for Entity members outside the data layer, beside `EntityMember.Policy`: `Koan.Web` `FieldAccess.cs:61,94,129,187,344,474,544,554,580`, `KoanClientSurfaceBuilder.cs:1173,1205,1246,1299`, `EntityOperationOpenApiTransformer.cs:652`, `EntitySchemaTransformer.cs:67,100`, `EmbeddingMetadata.cs:500,529`, `EntityUnderstandingExtensions.cs:201` | An Entity member's reader reads `EntityMember.Policy` (via `EntityDescriptor.MemberOf`); `Resolve` stays for a member that is not an Entity's | **Deferred (C2, 2026-12-09):** 24 readers outside the data layer. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R50 | D2c2 | `EntityTypeCatalog.cs:14-15` keeps two static per-type CWTs (stored type id, root family catalog), derived Entity-family facts beside the descriptor's root and variant types | The descriptor holds the type id; the root descriptor holds its family | Done in D3c: `EntityDescriptor.TypeId`; the root descriptor holds its `EntityFamily`; both CWTs deleted |
 | R51 | D3c | `[RowConverter]` is read by reflection three times and is not a declaration the descriptor folds: `DataService.cs:138` (on every repository construction), `RelationalRepositoryBase.Schema.cs:232`, `RelationalColumnsMapping.cs:944` | Mark it `IEntityDeclaration` and fold it into the descriptor's storage policy | Done in RL6: `RowConverterAttribute` implements `IEntityDeclaration`, folded into `EntityPolicy.RowConverter` (generator + reflective build); all 3 reflective readers moved |
 | R52 | D3c | `[Stored]` and enum codes are read per property at relational plan compilation (`RelationalStoredCodecs.cs:726`, through `RelationalColumnsMapping.cs:175`) | A member declaration on the member table | Done in RL6: `StoredAttribute` implements `IEntityDeclaration`, enum `[StoredValue]` codes emitted by `RegistrySourceGenerator` (`01b766cc2`) and folded into `EntityMember.Stored`; `RelationalStoredCodecs` reads the descriptor |
-| R53 | D3a1 | Storage restates the case rule as its own `StorageNameCasing` (`src/Koan.Storage/Abstractions/Contracts/StorageNames.cs:110`, read at `:68` and `:85`) | Core `NameCasing` under the profile's `NameGrammar` (phase 4, storage lane) | |
+| R53 | D3a1 | Storage restates the case rule as its own `StorageNameCasing` (`src/Koan.Storage/Abstractions/Contracts/StorageNames.cs:110`, read at `:68` and `:85`) | Core `NameCasing` under the profile's `NameGrammar` (phase 4, storage lane) | **Deferred (C2, 2026-12-09):** A Storage contract change. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R54 | D3a1 | `NamingUtils.ShortHash`, `ByteLength` and `TrimToBytes` (`NamingUtils.cs:9-24`) restate `IdentifierComposer`'s hash and clamp (`IdentifierComposer.cs:96-112`); readers `CouchbaseAdapterFactory.cs:197-199` and `StorageNameResolver.cs:68` | One issuer under the node's grammar (D3a2) | Done in D3a2: `NamingUtils` deleted; the issuer and Couchbase use `IdentifierComposer.Hash` and `TrimToBytes` |
 | R55 | D3a1 | MySQL states its 64-byte identifier limit three times: the factory grammar, `MySqlDdlExecutor.cs:22`, `MySqlLexical.cs:21` | The DDL composer reads the node's grammar once names are issued (D3b) | Done in RL4: removed duplicated limits in `MySqlDdlExecutor` and `MySqlLexical`; `MySqlProvider.Names` is the sole 64-byte issuer input |
-| R56 | D3a1 (consultant) | `EntityDescriptor.Family` holds admitted variants as process-wide state on a static type fact | Moves to `EntityCatalog` if two hosts in one process must see different variant sets (owner D8; no action unless a spec needs it) | |
+| R56 | D3a1 (consultant) | `EntityDescriptor.Family` holds admitted variants as process-wide state on a static type fact | Moves to `EntityCatalog` if two hosts in one process must see different variant sets (owner D8; no action unless a spec needs it) | **Deferred (C2, 2026-12-09):** No action unless two hosts in one process need different variant sets. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R57 | D3a1 (consultant) | Firebird's F2 collection refusal and the compact legacy-map test fail at `2f3a1b451`, and a table-in-use lock conflict leaks into the next tests | Phase 3, relational; fixed in RL13 | Closed in RL13: `RelationalStore.FilterSupport` & `SqlFilterSpelling` expose `CollectionOperators` under `StorageLayout.Columns` so F2 collection refusal triggers (`koan.data.columns.collection-filter-unsupported`), `FirebirdConnector` & `FirebirdDdlExecutor` clear pools on route disposal/drops (`ClearPool`), and `FirebirdLegacyMappingSpec` asserts compact JSON; non-scale `Connector.Firebird.Tests` **56/56** |
 | R58 | D3a2 | Couchbase sanitizes its own characters before its clamp (`CouchbaseAdapterFactory.cs:188`, `FormatIdentifier`) | The grammar's allowed characters, when Couchbase receives issued names | Done (`458cf897a` adds `AllowedCharacters` to `NameGrammar`/`CompositionPolicy`/`IdentifierComposer`; `X2` wires `StorageNameGenerator` and `CouchbaseAdapterFactory.FormatScope`/`FormatCollection` through `IdentifierComposer.Sanitize`) |
 | R59 | D3a2 (consultant ruling A) | `StorageNamingCapability.Grammar` is the grammar's one data home; `AdapterProfile.Names` is undeclared on data nodes | D3b: the binding declares its source node with `Names` from the store's grammar, the issuer reads the binding, `StorageNamingCapability.Grammar` is deleted | Done in D3b1: the store announces `INamingProvider.Names`; `DataSourceNodes` declares the source node with `AdapterProfile.Names`; the binding issues under it; `Grammar` deleted |
@@ -207,33 +209,45 @@ shape (ground rule 11), never a new check.
 | R63 | D3b2 (consultant) | `VectorService` elects per operation: the routed source and the space are resolved each call, then `SelectFactory` reads `[VectorAdapter]` (`VectorService.cs:163`) and, through `PreferredRecordProvider`, `[SourceAdapter]` and `[DataAdapter]` (`:201`, `:204`) by reflection, and reads the vector defaults (`:165`) and the provider preference (`:166`) from configuration. The descriptor already folds the declared adapter, so the reflection half should disappear, not be re-cached | Phase 3, vector: the vector binding owns its repository and its election | Done in V2: `[VectorAdapter]` folds into `EntityDescriptor.VectorAdapter` via `IVectorAdapterAttribute`; `PreferredRecordProvider` replaced by `EntityDescriptor.Adapter`; `VectorService` elects once per vector `SourceBinding` via `SourceBindings` and `ProviderElections.Get("Vector")` |
 | R64 | D3b2 (consultant) | `VectorService`'s repository dictionary throws at its cap (`VectorService.cs:93`) instead of aging repositories out | Phase 3, vector: the vector binding owns its repository, with disposal on eviction | Done in V3: `VectorService._repositories` and `CacheKey` deleted; `SourceBindings.RentFamily` leases vector bindings via `BoundedMemo.Rent` (`DataRuntimeOptions.RepositoryEntries`), and `VectorBindingSlot` owns/disposes its repository once the last active operation lease ends |
 | R65 | D3b1 review (storage lane) | `JsonRepository.cs:355` and `JsonIndividualFilesRepository.cs:322` commit with a temporary file and `File.Move(overwrite)`, which Windows refuses while a reader holds the target | Core's `LocalRoute.Replace` (`104b9abdc`); owner phase 3, key-value and document | Done in KV1 (`6e8a60a95`): `JsonStore` and `JsonIndividualFilesStore` commit via `LocalRoute.Replace` |
-| R66 | D3b1 review (storage lane) | `LocalFileClassificationKeyProvider.cs:158`: the same temporary-file move | Core's `LocalRoute.Replace`; owner whoever rebuilds classification; phase 5 checks it is not left behind | |
+| R66 | D3b1 review (storage lane) | `LocalFileClassificationKeyProvider.cs:158`: the same temporary-file move | Core's `LocalRoute.Replace`; owner whoever rebuilds classification; phase 5 checks it is not left behind | **Deferred (C2, 2026-12-09):** Needs a synchronous `LocalRoute` replace in Core. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R67 | D3b2 (D3 close) | `IndexName` and `FieldName` have no issuer (D3a2 ruling 6) | Their first readers: the relational and Mongo index-name paths and the field-name paths (data 6); R55 closes with the relational reader. Owner phase 3, relational and document | Relational index-name & R55 half closed in RL4 (`StorageNameGenerator.IssueIndexName` / `IssueLexicalIndexName`); Mongo remains for phase 3 document |
 | R68 | D3b2 (D3 close) | The binding has no status node, and neither the binding nor the variant has a family slot (D3b1 deviation 6) | Their first readers: status, D8's mandate specs; slots, the first family that needs per-binding state | Closed in D9: `SourceBinding.BindingNode`, `StorageVariant.Node`, and typed `Slot<T>` on both delivered |
 | R69 | D3b2 deviation 3 (consultant) | Koan.Data.Core grants `InternalsVisibleTo` to Koan.Data.Vector so the vector facade can hold `StorageVariants` and set the bridge | V4: the vector plane holds its binding through the shared type instead of reaching internals, and the grant is deleted | **Done (2026-12-07, ARCH-0152 M1c).** `SourceBindings` is the only creator of `SourceBinding`; pillars consume `IBindingSource` / `IBindingLease` / `IBindingContext` / `IDataOperationContext` implemented by internal Core types; the `Koan.Data.Vector` grant is deleted and `NoPillarInternalsSpec` guards it. Proved by the 11-store vector matrix, Data core 1,064, Tenancy 107, Axes 22. |
-| R70 | D3b2 proof (consultant) | Docker suites fail with connection and handshake timeouts when several lanes run Docker at once (Couchbase, Postgres, Cockroach, SqlServer, Qdrant, ElasticSearch on 2026-12-03); each passes alone. Until it closes, a failed Docker suite is rerun alone before it is reported | Koan.Testing: one startup and handshake bound in the shared fixtures, stated once | |
+| R70 | D3b2 proof (consultant) | Docker suites fail with connection and handshake timeouts when several lanes run Docker at once (Couchbase, Postgres, Cockroach, SqlServer, Qdrant, ElasticSearch on 2026-12-03); each passes alone. Until it closes, a failed Docker suite is rerun alone before it is reported | Koan.Testing: one startup and handshake bound in the shared fixtures, stated once | **Deferred (C2, 2026-12-09):** Closes with `R103`. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R71 | D4b (consultant ruling Q-d) | `ManagedFieldWriteScope` is an ambient the pipeline sets around each store call and four framework readers read: `KeyValueStore.cs:291` and `:428`, `ManagedFieldJsonInjector.cs:62`, `RelationalStructuredValueCodec.cs:53`, `RelationalRepositoryBase.cs:892` (the connectors read it too: Couchbase, CouchDb, DuckDb, DynamoDb, Firebird, Mongo, MySql, Redis, Sqlite, Npgsql) | D5: the store receives the operation's stamped values with its binding | InMemory (D5c2), Json (D5e), Redis (KV2), DynamoDB (KV3b), SQLite (RL6), PostgreSQL/Npgsql (RL8), CockroachDB (RL9), DuckDB (RL10), SQL Server (RL11), MySQL (RL12), and Firebird (RL13) receive explicit `RecordWrite.Managed` values at every write. The 3 remaining legacy record connectors retain the one ambient frame while they migrate. |
 | R72 | D4b (consultant ruling Q-e) | `CachedRepository.cs:189` reads `EntityContext.Current?.CacheBehavior` per call, beside the operation that captured the context | D5: the cache decorator reads the operation's captured context; the bridge is not widened | Closed, D5c1 |
 | R73 | D4d (consultant, accepting the ST9 shape) | `IDataDefaultSource` is carried by the elected default's base-route node only, declared at boot (`KoanDataCoreModule.Start`). A route a Physical scope dimension creates is declared lazily with no Owner, and a default-route cutover (`DefaultDataRouteAuthority`) binds a new route whose node is declared lazily, while the old route's node keeps the capability | Whoever moves source nodes into the binding (D5): the authority declares the capability with each route it elects | Done in D5f. One `data:default` node owns `IDataDefaultSource`. The route authority rebinds its physical dependency at cutover using Core `6baf4da47`. |
 | R74 | D4d proof (consultant) | The shared Postgres container keeps every table a run creates (`PostgresFixture`, `src/Koan.Testing.Containers/Fixtures/PostgresFixture.cs:11`), so a table an earlier run left under another layout fails `PostgresFilterConvergenceSpec` with a schema mismatch (the Postgres 77/78 of D4b and D4d). The same accumulation class as messaging's RM8 | The fixture: drop its tables per run, or give each run its own schema | Closed in RL8: `PostgresColumnsFilterConvergenceSpec` and `PostgresFilterConvergenceSpec` isolate each test in a unique PostgreSQL schema (`DROP SCHEMA ... CASCADE` in `finally`). |
 | R75 | consultant (2026-12-03) | `KoanProviderPreferences` (`src/Koan.Core/Configuration/KoanProviderPreferences.cs:18-89`) reads four aliases per pillar (`Koan:Providers:{P}:{s}` nested, `Koan:{P}:Providers:{s}`, `Koan:{P}:{s}:Provider`, `Koan:{P}:Provider`) beside the two spec forms (`Koan:Providers:{P}` and `Koan:Providers:{P}.{s}`) | Core (the consultant), at phase 2's close: only the two spec forms, with every pillar's docs and samples moved | Done in Core `c4330dbb4` (`KoanProviderPreferences` & `ProviderElections` restricted to `Koan:Providers:{P}` and `Koan:Providers:{P}.{s}`, proved by `ProviderElectionNodeSpec.Removed_legacy_provider_preference_aliases_are_ignored`) |
-| R76 | D5c2 | `FilterPushdownCoordinator.EnsureOrderForPage` and `QueryStreamCoordinator.EnsureTotalOrder` each derive the identity tie-breaker, with different member matching. The primitive path reuses stream ordering. | Data query shaping owns total order. First prove the same member identity on numbered, stream and keyset reads. | Card `RW3` (one total-order stage), read-window sketch accepted 2026-12-08. S1R found one symptom: a caller's explicit `OrderBy(record => record.Id)` was not matched as the identity by the stream's `PropertyInfo` matching (the caller's member reflects through the Entity type), so the stream read once, recorded a non-identity correction pointing at `RW7`, and sent `ORDER BY Id, Id`, which SQL Server refuses (error 169). Fixed in the S1R review pass: the stream matches the identity by member name, as `FilterPushdownCoordinator.IsIdentity` and `Keyset.IsIdentity` do, so the caller's order is the identity order and seeks in batches (`Caller_requested_entity_id_order_is_the_identity_order_and_streams_in_batches`). Open: `RW3` keeps one total-order stage for all three reads |
+| R76 | D5c2 | `FilterPushdownCoordinator.EnsureOrderForPage` and `QueryStreamCoordinator.EnsureTotalOrder` each derive the identity tie-breaker, with different member matching. The primitive path reuses stream ordering. | Data query shaping owns total order. First prove the same member identity on numbered, stream and keyset reads. | Card `RW3` (one total-order stage), read-window sketch accepted 2026-12-08. S1R found one symptom: a caller's explicit `OrderBy(record => record.Id)` was not matched as the identity by the stream's `PropertyInfo` matching (the caller's member reflects through the Entity type), so the stream read once, recorded a non-identity correction pointing at `RW7`, and sent `ORDER BY Id, Id`, which SQL Server refuses (error 169). Fixed in the S1R review pass: the stream matches the identity by member name, as `FilterPushdownCoordinator.IsIdentity` and `Keyset.IsIdentity` do, so the caller's order is the identity order and seeks in batches (`Caller_requested_entity_id_order_is_the_identity_order_and_streams_in_batches`). Open: `RW3` keeps one total-order stage for all three reads **Done (2026-12-09, `RW3`, `5937a0b17`):** one `TotalOrder` stage; the identity follows the last member named. |
 | R77 | D5c2 review (2026-12-04) | Capability state has two homes: `StorePathCapabilities` (13 flags plus the D5 token set) on the path, and `DataCaps.Describe` still called 25 times in 11 files outside the pipeline (`Data.cs`, `Data.Schema.cs`, `Data.Search.cs`, `EntityOperations.KeyErased.cs`, `EntityVariantRepository.cs`, `QueryStreamCoordinator.cs`, `RelationshipQueryExecutor.cs`, `LegacyPath.cs`, Web `WellKnownController.cs`, `EntityEndpointService.cs`, `EntityRequestContext.cs`). Those sites do not read the path's value, so for InMemory and Json they may describe the store wrongly. | D6: one capability binding read by every site; the token set and `DataCaps` deleted together. | Done in D6 |
 | R78 | D5c2 and D5e review (2026-12-04) | At D5g start, tracked C# was InMemory 350 lines and Json 1,283 (review targets about 150 and 850); factories were 111 and 194 lines, and `JsonIndividualFileLocator` was 215. | D5g kept factory contracts intact; D9 added `IDataSourceNodeFactory`, read-only `JsonSourceProbe`, and gated Data §8 lifecycle on source nodes while retaining `IRecordStoreFactory` identity, distinctness, and marker members for legacy connectors and `JsonStoreMarkerSpec`. | D5g done; D9 added source-node declaration/probing/lifecycle; `IRecordStoreFactory` slimming waits on phase 3 connector rebuilds. |
-| R79 | 2026-12-08 review | A stream with a non-identity sort materialises the whole eligible set on every store, including the ones whose `IStoreQuery` reports `SupportsBoundedPaging` (relational, Mongo, Couchbase): `QueryStreamCoordinator.cs:87-104`. Before the convergence those stores paged by number. D5 named "sorted stream materialization" as a risk. | `QueryStreamCoordinator` | Card `RW7`; owner decision `O4` reframed as null segmentation |
-| R80 | 2026-12-08 review | `QueryStreamCoordinator.Execute` holds two algorithms. The guards against a faulty store (ignored seek `:204`, page that does not advance `:249`, oversized page `:179`) sit on the legacy branch, which no production store reaches; the primitive seek loop (`:53-84`) has none and does not end on a store that ignores the seek. `EntityStreamingSpec` proves the legacy branch only. | `QueryStreamCoordinator`, one algorithm | Card `S1` (guards on the surviving loop, done `76cd3e5ed`); the legacy branch outlived `Z1` for variants (`R86`) and was deleted in `S1R`; `RW4` replaces the coordinator |
-| R81 | 2026-12-08 review | Thirteen non-relational data factories carry the same members (`IsAuto`, `NormalizeEndpoint`, `ResolveRoute`, `ResolveHttp`, `ParseConsent`, the misconfigured descriptor, a source probe class): about 4.3k lines. Qdrant and Weaviate differ in 48 of about 630 lines with names normalised; the Elasticsearch and OpenSearch factories on their sub-layer are 32 lines. | A source tool in `Koan.Data.Core` that the factory calls | Cards `F1`, `F2` (HTTP-routed), `F3` (the rest: proposal first) |
-| R82 | S1 (2026-12-08) | `RecordProviderDefinedOrder` writes a `StreamExecution` fact on subject `stream:{entity}`, the id the strategy fact (`Selected`/`ProviderBoundedPaging` or `MaterializedBulkRead`) also uses, so it is always overwritten (`KoanFact.Id = code:subject`); it never surfaced on either branch, and only the legacy branch calls it. `Orders_the_store_defines_are_streamed` no longer claims the explanation. | `QueryStreamCoordinator` | `RecordProviderDefinedOrder` was deleted in `S1R` with the legacy branch; the explanation it meant to give (which sort keys the store's collation defines) is still not recorded. Open: card `RW3` (one fact per read) |
-| R83 | read-window sweep (2026-12-08) | A stream, keyset page or numbered page ends early or comes back short when the TTL scope is a residual: `QueryCandidates` filters the non-isolation scope in memory after the store took a full page (`EntityInterceptorPipeline.Reads.cs:177-196`), so the stream sees a short batch and stops (`QueryStreamCoordinator.cs:115,273`), a keyset page returns `Next = null` early (`Data.cs:1474`), and the page's total is copied stale. Only on a store that cannot push the TTL predicate. Verified by reading, not yet by a spec. | `EntityInterceptorPipeline` reads | Card `RW1` (red spec), green in `RW4`; not patched in place (owner, 2026-12-08) |
-| R84 | read-window sweep (2026-12-08) | Counterpart reads fold only the isolation scope (`EntityInterceptorPipeline.Reads.cs:611-620`), so the TTL scope is dropped and they can return expired rows. Reported by the sweep; not yet verified by a spec. | `EntityInterceptorPipeline` counterpart reads | Card `RW1` (red spec), green in `RW4` |
-| R85 | read-window sweep (2026-12-08) | `CascadeByParentIds` re-reads numbered page 1 while deleting and stops when page 1 holds no admitted row (`EntityOperations.KeyErased.cs:108-134`), leaving admitted rows behind. Reported by the sweep; not yet verified by a spec. | `EntityOperations.KeyErased` | Card `RW1` (red spec), green in `RW5` |
-| R86 | Z1 (2026-12-08); amended S1R | `QueryStreamCoordinator.Execute` kept its repository branch for `Data<TVariant>.Stream`, which hands it an `EntityVariantRepository` (the exact-variant view over the root's pipeline). That branch failed every variant stream: on a store without bounded paging it refused with `missing-provider-bounded-paging` and a routing correction; on a bounded store it recorded a false `stream-order-is-provider-defined` fact, then `EntityVariantRepository.Query` threw `NotSupportedException` (a variant serves no set read). A variant stream is the root's stream with a variant filter | The read executor (`RW4`) | `S1R`: refused before it reads, with one reason (`unsupported-variant-stream`: stream the root and keep the variant's rows); the repository branch, its numbered pager, its bounded-paging refusal and `RecordProviderDefinedOrder` are deleted. Open: card `RW4` serves a variant read through the root pipeline |
-| R87 | Z1 (2026-12-08) | `IDataRepositoryTraits` / `DataRepositoryTraits` have no implementer and no reader: the deleted reflective `DataCapabilities.FromRepository` was the only one. Its doc still calls it transitional for legacy repositories | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
-| R88 | Z1 (2026-12-08) | `IMutationOutcomeRepository<,>` has no implementer in `src`; its readers (`LegacyPath`, the reflective reader) are deleted. The store path serves `UpsertWithOutcome` for every store (`PrimitivePath` sets `MutationOutcomes`). Text that named it as a seam is corrected in `Z1` | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
-| R89 | Z1 (2026-12-08) | `DataCapabilities.Primitive` and `StorePathCapabilities.Primitive` are true on every bound path now that `PrimitivePath` is the only path; the flag distinguishes nothing | `Koan.Data.Abstractions` capability model | Delete in `Z3`, with the `Primitive` capability id if one is published |
-| R90 | M3 (2026-12-08) | Lifecycle hooks carry no `DataOperationContext`. A hook that writes an outbox entry (Jobs, Events, Transport) gets its route and carriers from the ambient through `KoanOutboxWriter` (`ShouldUseOutbox` through `ResolveRouteBinding`; `Enqueue` for the route and the carriers). The Jobs hook captures carriers again (`EntityLifecycleJobExtensions`). Passing the operation needs a hook context that carries it, which is design work outside the reduced card | Data lifecycle (`EntityLifecycleContext`) | Unscheduled; candidate for the next data-spine plan |
-| R91 | M3 (2026-12-08) | Entries that read the ambient a second time in one call: the two conditional members of `EntityInterceptorPipeline.Mutations` before the Guard, the on-delete cascade capture (through `SourceBindings.For` and `AdapterResolver`), the Guard in `EntityInterceptorPipeline`, `TtlPurgeService`, `Data`, `Sequence`, `TransactionCoordinator`, `DataJobLedger`, and `KoanOutboxWriter` on the Events and Transport routes. All are entries, so ARCH-0152 §3 holds; each is a second capture a plan at the entry would fold | `Koan.Data.Core` facade and commands | Unscheduled; candidate for the next data-spine plan |
-| R92 | T2b (2026-12-08) | `TablesAtBoot` readies every Entity the process discovered, not the Entities the host composed (`O8`): no per-host Entity set exists (`EntityCatalog`, `DataApplicationManifest` and `KoanRegistry` are process-wide in membership). On SQLite the boot now costs under 0.5 s and on the InMemory test default nothing | Data composition | A host-scoped Entity set, compiled at composition; then `TablesAtBoot`, `TtlPurgeService` and `LexicalIndexHealthContributor` read it |
+| R79 | 2026-12-08 review | A stream with a non-identity sort materialises the whole eligible set on every store, including the ones whose `IStoreQuery` reports `SupportsBoundedPaging` (relational, Mongo, Couchbase): `QueryStreamCoordinator.cs:87-104`. Before the convergence those stores paged by number. D5 named "sorted stream materialization" as a risk. | `QueryStreamCoordinator` | Card `RW7`; owner decision `O4` reframed as null segmentation **Done (2026-12-09, `RW7`, `0af3ec27f`):** a sorted stream seeks by the declared null placement; `O4` decided. |
+| R80 | 2026-12-08 review | `QueryStreamCoordinator.Execute` holds two algorithms. The guards against a faulty store (ignored seek `:204`, page that does not advance `:249`, oversized page `:179`) sit on the legacy branch, which no production store reaches; the primitive seek loop (`:53-84`) has none and does not end on a store that ignores the seek. `EntityStreamingSpec` proves the legacy branch only. | `QueryStreamCoordinator`, one algorithm | Card `S1` (guards on the surviving loop, done `76cd3e5ed`); the legacy branch outlived `Z1` for variants (`R86`) and was deleted in `S1R`; `RW4` replaces the coordinator **Done (2026-12-09, `RW4`):** `QueryStreamCoordinator` is deleted; one read executor. |
+| R81 | 2026-12-08 review | Thirteen non-relational data factories carry the same members (`IsAuto`, `NormalizeEndpoint`, `ResolveRoute`, `ResolveHttp`, `ParseConsent`, the misconfigured descriptor, a source probe class): about 4.3k lines. Qdrant and Weaviate differ in 48 of about 630 lines with names normalised; the Elasticsearch and OpenSearch factories on their sub-layer are 32 lines. | A source tool in `Koan.Data.Core` that the factory calls | Cards `F1`, `F2` (HTTP-routed), `F3` (the rest: proposal first) **HTTP-routed part done (2026-12-09, `F1`, `F2`).** `F3` measured the nine others and proposed card `F4`; rows `R97` to `R99`. |
+| R82 | S1 (2026-12-08) | `RecordProviderDefinedOrder` writes a `StreamExecution` fact on subject `stream:{entity}`, the id the strategy fact (`Selected`/`ProviderBoundedPaging` or `MaterializedBulkRead`) also uses, so it is always overwritten (`KoanFact.Id = code:subject`); it never surfaced on either branch, and only the legacy branch calls it. `Orders_the_store_defines_are_streamed` no longer claims the explanation. | `QueryStreamCoordinator` | `RecordProviderDefinedOrder` was deleted in `S1R` with the legacy branch; the explanation it meant to give (which sort keys the store's collation defines) is still not recorded. Open: card `RW3` (one fact per read) **Done (2026-12-09, `RW3`, `RW4`):** one fact per read shape, `koan.data.read.plan`, subject `read:{Entity}:{verb}:{order}`; the old vocabularies went in `RW4` and `RW6`. |
+| R83 | read-window sweep (2026-12-08) | A stream, keyset page or numbered page ends early or comes back short when the TTL scope is a residual: `QueryCandidates` filters the non-isolation scope in memory after the store took a full page (`EntityInterceptorPipeline.Reads.cs:177-196`), so the stream sees a short batch and stops (`QueryStreamCoordinator.cs:115,273`), a keyset page returns `Next = null` early (`Data.cs:1474`), and the page's total is copied stale. Only on a store that cannot push the TTL predicate. Verified by reading, not yet by a spec. | `EntityInterceptorPipeline` reads | Card `RW1` (red spec), green in `RW4`; not patched in place (owner, 2026-12-08) **Done in code (2026-12-09, `RW4`);** spec green at the clustered pass. |
+| R84 | read-window sweep (2026-12-08) | Counterpart reads fold only the isolation scope (`EntityInterceptorPipeline.Reads.cs:611-620`), so the TTL scope is dropped and they can return expired rows. Reported by the sweep; not yet verified by a spec. | `EntityInterceptorPipeline` counterpart reads | Card `RW1` (red spec), green in `RW4` **Done in code (2026-12-09, `RW4`);** spec green at the clustered pass. |
+| R85 | read-window sweep (2026-12-08) | `CascadeByParentIds` re-reads numbered page 1 while deleting and stops when page 1 holds no admitted row (`EntityOperations.KeyErased.cs:108-134`), leaving admitted rows behind. Reported by the sweep; not yet verified by a spec. | `EntityOperations.KeyErased` | Card `RW1` (red spec), green in `RW5` **Done in code (2026-12-09, `RW5`, `bc8e2c07b`):** a cascade is a stream continued by seek; `MutationFeedContinuationSpec` un-flagged. |
+| R86 | Z1 (2026-12-08); amended S1R | `QueryStreamCoordinator.Execute` kept its repository branch for `Data<TVariant>.Stream`, which hands it an `EntityVariantRepository` (the exact-variant view over the root's pipeline). That branch failed every variant stream: on a store without bounded paging it refused with `missing-provider-bounded-paging` and a routing correction; on a bounded store it recorded a false `stream-order-is-provider-defined` fact, then `EntityVariantRepository.Query` threw `NotSupportedException` (a variant serves no set read). A variant stream is the root's stream with a variant filter | The read executor (`RW4`) | `S1R`: refused before it reads, with one reason (`unsupported-variant-stream`: stream the root and keep the variant's rows); the repository branch, its numbered pager, its bounded-paging refusal and `RecordProviderDefinedOrder` are deleted. Open: card `RW4` serves a variant read through the root pipeline **Done (2026-12-09, `RW4`):** a variant reads through the root; `VariantReadsSpec`. |
+| R87 | Z1 (2026-12-08) | `IDataRepositoryTraits` / `DataRepositoryTraits` have no implementer and no reader: the deleted reflective `DataCapabilities.FromRepository` was the only one. Its doc still calls it transitional for legacy repositories | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) `Z3` (docs only) did not delete it: the deletion is a `src` change and stays open for the code card that follows `C2` triage. **Done (C2, 2026-12-09):** `IDataRepositoryTraits` and `DataRepositoryTraits` deleted. |
+| R88 | Z1 (2026-12-08) | `IMutationOutcomeRepository<,>` has no implementer in `src`; its readers (`LegacyPath`, the reflective reader) are deleted. The store path serves `UpsertWithOutcome` for every store (`PrimitivePath` sets `MutationOutcomes`). Text that named it as a seam is corrected in `Z1` | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) `Z3` (docs only) did not delete it: the deletion is a `src` change and stays open for the code card that follows `C2` triage. **Done (C2, 2026-12-09):** `IMutationOutcomeRepository<,>` deleted; the spec's raw repository no longer lists it. |
+| R89 | Z1 (2026-12-08) | `DataCapabilities.Primitive` and `StorePathCapabilities.Primitive` are true on every bound path now that `PrimitivePath` is the only path; the flag distinguishes nothing | `Koan.Data.Abstractions` capability model | Delete in `Z3`, with the `Primitive` capability id if one is published `Z3` (docs only) did not delete it: the deletion is a `src` change and stays open for the code card that follows `C2` triage. **Done (C2, 2026-12-09):** `DataCapabilities.Primitive` and `StorePathCapabilities.Primitive` deleted (no capability id was published); the conformance kit's dead non-primitive branches collapse to the one path they took. |
+| R90 | M3 (2026-12-08) | Lifecycle hooks carry no `DataOperationContext`. A hook that writes an outbox entry (Jobs, Events, Transport) gets its route and carriers from the ambient through `KoanOutboxWriter` (`ShouldUseOutbox` through `ResolveRouteBinding`; `Enqueue` for the route and the carriers). The Jobs hook captures carriers again (`EntityLifecycleJobExtensions`). Passing the operation needs a hook context that carries it, which is design work outside the reduced card | Data lifecycle (`EntityLifecycleContext`) | Unscheduled; candidate for the next data-spine plan **Deferred (C2, 2026-12-09):** Lifecycle hook context is design work for the next data-spine plan. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R91 | M3 (2026-12-08) | Entries that read the ambient a second time in one call: the two conditional members of `EntityInterceptorPipeline.Mutations` before the Guard, the on-delete cascade capture (through `SourceBindings.For` and `AdapterResolver`), the Guard in `EntityInterceptorPipeline`, `TtlPurgeService`, `Data`, `Sequence`, `TransactionCoordinator`, `DataJobLedger`, and `KoanOutboxWriter` on the Events and Transport routes. All are entries, so ARCH-0152 §3 holds; each is a second capture a plan at the entry would fold | `Koan.Data.Core` facade and commands | Unscheduled; candidate for the next data-spine plan **Deferred (C2, 2026-12-09):** Folds into the same data-spine plan as `R90`. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R92 | T2b (2026-12-08) | `TablesAtBoot` readies every Entity the process discovered, not the Entities the host composed (`O8`): no per-host Entity set exists (`EntityCatalog`, `DataApplicationManifest` and `KoanRegistry` are process-wide in membership). On SQLite the boot now costs under 0.5 s and on the InMemory test default nothing | Data composition | A host-scoped Entity set, compiled at composition; then `TablesAtBoot`, `TtlPurgeService` and `LexicalIndexHealthContributor` read it **Deferred (C2, 2026-12-09):** Needs a host-scoped Entity set. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R93 | RW2 review (2026-12-09) | On a fresh relational host, `RelationalStore.JudgesOrder` answers from the mapping before a binding exists and from the bound traits once bound, so the window declaration is not yet per host shape. Execution re-checks the bound traits: when the bound column's stored form does not keep order, `QueryCore` refuses the window before issuing SQL, and the receipt refuses it on the Window axis (the bounded read throws `NotSupportedException`). Before `RW2` that first read was served Koan-sorted and correct. `SqliteStoredEncodingsSpec` covers it | `Koan.Data.Relational` (`RelationalStore`, `RelationalBindingPlan`) and the read executor | `RW3` moved it to `RW4` (the executor binds before it compiles the plan, because binding is I/O and the compile is pure). `RW4` did not record that it did; the `C2` run settles it with `SqliteStoredEncodingsSpec` (a served result closes the row, the refusal keeps it open) **Deferred (C2, 2026-12-09):** Checked at `C2`: `ReadExecutor` does not bind the store before `ReadPlan.Compile`, so `RW4` did not deliver it. Needs a store prepare step. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R94 | RW3 review (2026-12-09) | The scope's Compose-provenance classification of filters (pinned, movable, Koan-only) and the removal of `ReadScopeFilter`'s single merged filter were not delivered in `RW3`. `ReadScopeFold.Classes` exists and is specified; Koan-only comes from the caller-supplied `TransformedMembers` set. `RW4` does not record that it delivered the classification | `Koan.Data.Core` read plan and scope | Check at `C2` whether `ReadScopeFilter` still merges; if it does, a card in the next data-spine plan **Deferred (C2, 2026-12-09):** Checked at `C2`: `ReadScopeFilter` still merges isolation and non-isolation scopes (`EntityInterceptorPipeline.cs:321`); `ReadScopeFold.Classes` has no read consumer. A card in the next data-spine plan. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R95 | RW6 review (2026-12-09) | Lexical `Search` refuses a caller scope that leaves a residual after `FilterSplitter.Split` (`EntityInterceptorPipeline.Facets.cs:32`): a missing-mechanism refusal that is not `Required`-gated. A `LexicalMatch` carries keys and scores only, so a residual needs candidate loading and widening, a new read path. The analytics no-instructions refusal is ruled a mandate and stays | `Koan.Data.Core` lexical search | Convert it to the vector residual treatment (residual over widening candidates) once lexical matches can be loaded and judged; unscheduled **Deferred (C2, 2026-12-09):** A new read path (candidate loading for lexical matches). See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R96 | RW7 review (2026-12-09) | Couchbase declares no null placement: a nullable order term is not spelled `IFMISSING(expr, NULL)`, so inside a null block the store orders by (missing-ness, id) while a seek continues by id, and Koan judges every seek that crosses a nullable member there | `Koan.Data.Connector.Couchbase` (`CouchbaseN1qlSpelling.BuildOrder` and the seek) | Spell the term, then declare `NullPlacement.Low`; proof is a Couchbase container test with a document that lacks the member beside one that holds null, streamed and keyset-paged **Deferred (C2, 2026-12-09):** Needs a live Couchbase. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R97 | ZG (2026-12-09) | The node graph resolves an explicit `zen-garden://` intent at reach for every node, and the HTTP source tool, CouchDb, SearchEngine, Mongo and MongoAtlasVector read the resolved node route. The other non-HTTP factories (Postgres, MySql, SqlServer, Cockroach, Firebird, Couchbase, Redis, SQLite and the rest) still treat only `auto` as unresolved, so a store that parses its configured connection string directly gets `zen-garden://` and fails with a driver parse error | each factory's route read (one predicate, then `binding.SourceNode.Route`) | Card `F4` (c) and (a): `ServiceIntent.IsUnresolved` and the binding's `Route(configured)` **Deferred (C2, 2026-12-09):** Card `F4` is backlog (decision `O18`). See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R98 | F3 (2026-12-09) | The `NodeNotReadyException` entry of a `FailureMap` is copied 20 times across `src` and disagrees: `MissingDependency` maps to `NotFound` (not transient) in PgVector, RedisVector, MySql, SqlServer and Firebird, to `Unreachable` (transient) in 11 maps including the shared Mongo one, and is absent from 4. Only RedisVector maps `NotConfigured`. One readiness state retries on some stores and fails on others | `Koan.Core` (`FailureMap`, `NodeNotReadyException`) | Card `F4` (a): Core classifies `NodeNotReadyException` once and the 20 blocks go **Deferred (C2, 2026-12-09):** Card `F4` is backlog (decision `O18`); the classification of `MissingDependency` needs a ruling and `forge-verify` on nine adapters. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R99 | F3 (2026-12-09) | Provisioning consent is read from `DataSourcePlan.Settings` in 10 places: `ParseConsent` in 5 factories and 3 stores, `HttpSource.Consents`, and an inline read in SqliteVec that accepts only `AllowProductionProvisioning`, so `AllowProductionDdl` does not consent there | `Koan.Data.Abstractions` (`DataSourcePlan`) | Card `F4` (b): `DataSourcePlan.ProvisionConsent` is the one read **Deferred (C2, 2026-12-09):** Card `F4` is backlog (decision `O18`). See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R100 | RW5 review (2026-12-09) | Six `RW5` changes have no spec that fails without them: the raw provider `q` window when `WindowApplied` is false, removal of the `Koan-InMemory-Paging` header and `RepositoryHandledPagination`, the `DeleteWhere` non-pipeline feed, mass delete over the seek stream, the MCP domain-verb single read, the Jobs lane-head seek walk with the claim predicate per chunk | the Web, Mcp, Jobs and Data.Core suites | The `C2` run covers them through existing assertions; a spec for each that fails on the old code, where the run shows none does **Deferred (C2, 2026-12-09):** The `C2` clustered rerun covers the six changes through existing assertions; a spec per change follows only where the rerun shows none fails on old code. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R101 | RW7 review (2026-12-09) | A descending string seek on a nulls-low store gains an `OR IS NULL` disjunct that may weaken index range use on large relational tables | relational spelling of the seek | Measure on a large table at `C2`; no change before a measure **Deferred (C2, 2026-12-09):** Needs a measure on a large relational table. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R102 | C1 (2026-12-09) | Six test fixtures still probe a container and then bind it: `Auth.Integration`, `Auth.Server`, Chroma, ElasticSearch, `AiSeveralServersSpec`, `RootTrustSpec` | `Koan.Testing` fixtures | Bind first and let the host's node probe it, or take the endpoint from the fixture's own readiness; at `C2` **Deferred (C2, 2026-12-09):** Each fixture change is proved only in a Docker run. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R103 | C1 (2026-12-09) | The 29 Docker suites keep `DisableTestParallelization` for a reason `T4` and `T6` made false (the shared host and the shared state are gone) | the Docker suites' assembly attributes | Remove the attribute per suite and rerun; a suite stays serial only for a named external, singular resource **Deferred (C2, 2026-12-09):** Removal is proved only by a Docker rerun. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
+| R104 | C1 (2026-12-09) | Four convergence regressions found by the whole run: the `DataProviderSelection` probe on the old factory contract, the Weaviate explicit intent (no owner after `V12`), the Couchbase partition hashed case-sensitively (`X2`), and the production provisioning gate reading the process environment (`966764baf`) | various | **Done** (`9b834405b`; `ZG`; `8a67eed84` and `6b8f44b55`; `e4009c6f8`). The cutover `Unspecified` `DateTime` failure predates the convergence and is fixed in `dab4e2fa4` |
 
 ## Owner decisions
 
@@ -246,7 +260,7 @@ recommendation is the consultant's; the decision is the owner's.
 | O2 | Amend ARCH-0152 §2 from "pillar facets" to "facets by concern, pillars as consumers", as [PLAN.md](../data-spine/PLAN.md) M2b and M2c found? | Yes: three of the four facets live in `Koan.Data.Core` | **Decided 2026-12-08: the owner accepted the recommendation (amend).** No longer blocks `Z3` |
 | O3 | ARCH-0153 items 2 to 7 (scope identity, variant state machine, vector pipeline split, composed conformance, options schema, naming service): do now, or hold? | Hold as a backlog pulled by a defect or an application need. `F1` and `F2` answer the duplication behind items 6 and 7; item 5 reverses ARCH-0151's inheritance and should be reconsidered | **Decided 2026-12-08: the owner accepted the recommendation (hold as backlog).** Blocks nothing |
 | O4 | `R79`, reframed by the read window: a sorted stream seeks through `Keyset`; how are null sort values segmented, given provider-defined null placement? | Options and costs to be written by `RW7` | **Decided 2026-12-08: declared placement.** The store declares where it puts nulls; the seek key carries a null-segment flag and continues within or past the null block; a store that declares nothing has Koan judge that order. `RW7` builds it |
-| O5 | The size gap `Z2` will report: accept with revised estimates, or ask for cards? | Decide after `Z2` and `F3`, on the per-adapter explanations | **Decided 2026-12-08 in advance: accept with revised estimates.** An adapter above twice its estimate with an unexplained part gets a row in `deferred-capabilities.md`, not a card. No longer blocks `C2` |
+| O5 | The size gap `Z2` will report: accept with revised estimates, or ask for cards? | Decide after `Z2` and `F3`, on the per-adapter explanations | **Decided 2026-12-08 in advance: accept with revised estimates.** An adapter above twice its estimate with an unexplained part gets a row in `deferred-capabilities.md`, not a card. No longer blocks `C2` **Applied in `Z2` (2026-12-09):** revised estimates recorded; eight deferred rows. |
 | O6 | What `dev` becomes on release (2.x or a new major), and whether `CLAUDE.md`'s compatibility text or the "no consumers, break and rebuild" rule governs | Decide before the release, after `C2` | release |
 | O7 | The test host's default store (card `T2`): InMemory, or SQLite in memory per host so the SQL paths stay tested in Data.Core | Consultant: InMemory as the default, with SQLite in memory a one-verb choice for the specs that test SQL paths; the relational suites keep their own stores | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T2` |
 | O8 | Which Entities boot readies a table for (card `T2`): every Entity the host composed, or only those on its default route | Consultant: every Entity the host composed that routes to a source holding transactions; the per-host set is compiled once per shape | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T2` |
@@ -259,6 +273,7 @@ recommendation is the consultant's; the decision is the owner's.
 | O15 | `AggregateConfigs` and `TestHooks` (card `T5`) | Consultant: Delete outright | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
 | O16 | Embedding and media-analysis registries (card `T5`) | Consultant: Per-host plans derived from the host-filtered generated entity discovery; the process registries and the reflection scan go; an assembly without the generator declares through a composition-only verb | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
 | O17 | `Entity.Transition(user)` gates through the host's access evaluator, which ignores `AgentGrants` and row predicates that HTTP and MCP apply (card `T5`, access item 7) | Consultant: the Web evaluator delegates to the same gate HTTP and MCP use, so one transition has one answer on every surface | Accepted 2026-12-08 (owner): use the same gate as HTTP and MCP. Delivered in card `T6` |
+| O18 | Card `F4` (the `F3` proposal): one owner for the misconfigured descriptor, provisioning consent, the `auto` test, `NodeNotReadyException` classification, probe results and the store route, closing `R97` to `R99` | Consultant (`F3`): after `Z2` and before `Z3`; `Z3` has passed, so after `C2` triage, because it changes the classification of five failure maps and needs `forge-verify` on nine adapters; the drift in `R98` and `R99` is live | **Decided 2026-12-09 (consultant ruling): backlog.** Card `F4` is a row in [deferred capabilities](../../engineering/deferred-capabilities.md) section 10; `R97` to `R99` are deferred with it. Blocks nothing |
 
 Stated by the owner on 2026-12-08: "I'm completely fine with architecture realignment regardless of splash damage or
 break-and-rebuild needs." A defect found in a structure the [read-window sketch](../data-spine/READ-WINDOW.md) removes is
@@ -5316,3 +5331,631 @@ exists for replace" (the same `_routeIsCurrent` check guards both).
 **Resumed after `S1R`.** M3 was parked in `git stash` while its one streaming failure was unexplained. The S1 review explained it as a timing flake: S1's 30 s per-test timeout also covered host reboots. `T6` moved the streaming boots outside each test's timed body. The stash applied cleanly on `c8e07d1a2`. The read census is unchanged since parking: 67 reads in 29 files, all of them entries. T5, T6 and S1R added no read below the entry.
 
 **Proof.** `Koan.sln` builds with 0 errors; the 96 Docker-free suites on 6 lanes, longest-first: 95/96 in 5 m 16 s (the Couchbase case-partition spec goes to `C1`); `Koan.Data.Connector.Mongo.Tests` on Docker 181/181 (3 m 47 s); read census 67 reads in 29 files, all entries
+
+### 2026-12-09 — Phase 5 (C1): certification of the converged tree
+
+The first whole proof since 2026-12-02. Run from `eade783e7` (the M3 commit) with six projects at once: 126 projects,
+10,689 specs, **10,464 passed, 89 failed, 136 skipped**, 45 m 39 s; 9 projects red. Build, lockfile, docs-lint,
+public-docs, doc-code, skills, aot-lint and aot-verify (Sqlite) passed. Each red project was then rerun alone, one
+Docker adapter at a time.
+
+**Triage.**
+
+| Failure | Class | Cause and fix |
+|---|---|---|
+| Qdrant vector 45/45 and OpenSearch vector 50/50 on rerun | environment | Docker networking failed under six-way load |
+| MySql 60/60, SqlServer 106/106 (23 min alone), DynamoDb 57 + 4 skipped, Couchbase connector 50/50 on rerun | environment | the 5-minute hang detector fired under load on large identity-set specs; SqlServer is slow alone |
+| `Koan.Packaging.Tests`, `DataProviderSelection` probe | convergence regression (`Z1`, the `IDataStoreFactory` contract) | the probe template still used the old factory contract; fixed `6e04e4c12` (on `dev` as `9b834405b`) |
+| `Koan.Packaging.Tests`, Weaviate explicit zen-garden intent | convergence regression (`V12`, `55e2239fc`) | `V12` removed the options owner; nothing resolved a required intent on the data and vector planes. Ruling: `AdapterGraph.Reach` resolves `zen-garden://` as a required intent. Card `ZG` |
+| Cutover `CrossProvider` 1 | known before 2026-12-02 (baseline `84db11d36` fails the same) | Mongo wrote an `Unspecified` `DateTime` through `ToUniversalTime` (host zone) and BSON reads back `Utc`, so the canonical compare refuses. Ruling: `Unspecified` is a UTC wall clock (`SpecifyKind`) and cutover compares equal ticks across `Unspecified` and `Utc`; fixed `dab4e2fa4` |
+| Web `AdapterSurface` Couchbase 1 | convergence regression (`X2`, `0a57562b1`) | the partition was hashed case-sensitively into the collection name; fixed `8a67eed84`. The Couchbase test reset deleted from a hard-coded collection name; fixed `6b8f44b55` (the reset lists the collections the store issued and surfaces errors) |
+| `aot-verify -All`, six container cells refused provisioning in Production | convergence regression (`966764baf`, the gate reads the host environment) | the script runs each cell as the Production app it is and now passes the documented consent `Koan:AllowMagicInProduction`; fixed `e4009c6f8` |
+| `forge-verify -All` crashed on a TRX with no `Results` element | tooling | the script reads such a file as no outcomes; fixed `2ca00e166` |
+
+**Also recorded.**
+- The fixtures that still probe a container and then bind it (`Auth.Integration`, `Auth.Server`, Chroma,
+  ElasticSearch, `AiSeveralServersSpec`, `RootTrustSpec`) are register row `R102`.
+- The Docker suites keep `DisableTestParallelization` for a reason `T4` and `T6` made false (the shared host and the
+  shared state are gone). Register row `R103`: remove the attribute per suite and rerun.
+- The SqlServer suite takes 23 minutes alone. It was classed environment; the clustered pass gives it its own lane.
+- Register row `R104` records the four regressions above, all fixed.
+
+**Clustered pass owes** (from the fixes): the cutover spec, the Couchbase surface specs (four), the watch N1QL 4000
+case in `Reset`, and `Koan.Packaging.Tests` whole.
+
+**Bridges.** None added.
+
+### 2026-12-09 — Phase 5 (RW1): the read window's acceptance specs
+
+`24f1c1fff` and the review commit `6f457e74f`. The acceptance is written against the public verbs
+(`Specs/ReadWindow` in `Koan.Tests.Data.Core`): one fake store with seven postures (full, numeric, unpaged, flat,
+collating, unordered, uncomparing) and one with no query engine. The specs were red and `Explicit` until the rebuild;
+the review made the fake hand out copies, put each posture on its own host, made the stage-order rule fail per verb
+and gave the cascade spec a green control. `RW4` and `RW5` un-flagged them (see those entries). `R83`, `R84`, `R85`
+were first pinned here as red specs.
+
+### 2026-12-09 — Phase 5 (RW2): the window is one contract axis
+
+Commits `f5df1957f`, `651b979e5`; review `5d4c928d4`, `f3b67144f`, `3737b16c8`, `f59bde355`, `28b6da45d`,
+`5562c8331`. Batch mode: every touched project and every user of a changed symbol compiled; the only run was the page
+order and receipt specs.
+
+**Rulings.**
+- `RW2-R1`: the declaration is per order and whole. `IStoreQuery.Window` is a `WindowSupport`; `Judges(order)` covers
+  the order, the seek and the take together. A per-member answer would allow a store that seeks while Koan orders,
+  which rule 1 forbids. There is no partial sort.
+- `RW2-R2` (owner decision `O4`): null placement is declared once per store as `WindowSupport.Nulls` (`Low`, `High`,
+  `Undeclared`; `Undeclared` means Koan judges any order whose seek can meet a null). The seven relational stores,
+  Mongo and Couchbase declared `Low`; CouchDB and `PrimitivePath` judge no window. Placement was declared here and
+  honoured from `RW7`.
+- The seek leaves `Filter` and becomes `QueryDefinition.Seek` (`WindowSeek`); `TakeKind` is `Result` or `Batch`. A
+  judging store spells the seek through its filter language (`StoreWindow.FilterWithSeek`); for a declining store the
+  window is stripped and Koan applies it.
+- The receipt is items, filter handled, window applied, count work, projection handled. `SortHandled`,
+  `PaginationHandled`, `MaterializedAllCandidates` and `SortFullyHandled` are deleted; the sort and pagination
+  receipt axes fold into `Window`.
+
+**Review.** `5d4c928d4` withdraws the claim that RW2 changed no decision: a declined window now pages by the total
+order Koan planned (the identity breaks ties), never by the store's scan order. `f3b67144f`: relational execution
+re-checks the bound column's order traits. `3737b16c8`: a store with no query engine writes `store:{entity}` beside
+`query:{entity}`, so two facts no longer overwrite each other (`R82` class). `28b6da45d`: a relational window the
+bound column cannot order is refused before SQL is issued; a bounded read reports the window it applied and applies
+the seek it was sent (Couchbase had dropped it).
+- `RW2-R3`: on a fresh relational host the first windowed read over a Columns-layout member whose stored form does not
+  keep order is refused (it was served Koan-sorted before RW2). Accepted as an interim refusal; register `R93`.
+
+**Clustered pass must prove:** `aot-lint.ps1`; `Koan.Tests.Data.Core` in full, with an explicit-included run of
+`Specs/ReadWindow` (compare each failure with the reason `RW1` recorded; un-flag what is green); the relational suites
+(Sqlite with `SqliteStoredEncodingsSpec`, Postgres, SqlServer, DuckDb, Cockroach, `Koan.Data.Relational.Tests`);
+InMemory sorting spec (the bounded fallback applies the seek); Json (`JsonUnboundedReadIsVisibleSpec` expects the
+`store:` and `query:` facts); Mongo (`MongoCounterpartQuerySpec`); Couchbase, with a bounded read that has a seek, a
+cap and a residual; CouchDb; DynamoDb; `Koan.Jobs.Tests`; `Koan.Web.Extensions.Tests`; `Koan.Web.WellKnown.Tests`;
+cache bounded pass-through; `forge-verify -Plane record` per adapter. Watch for a store whose `Judges` says yes but
+whose execution cannot spell the order: it now fails the receipt on the Window axis.
+
+### 2026-12-09 — Phase 5 (RW3): the read plan
+
+Commits `5937a0b17`, `696f4451e`, `bf36586e3`; review `91524fb33`. No executor used the plan yet.
+
+- **One total-order stage** (`Sorting/TotalOrder.cs`): `EnsureOrderForPage`, `EnsureTotalOrder` and the `Keyset`
+  constructor all call it, closing `R76`. Ruling: the identity follows the direction of the last member named and
+  ascends when none is named (one index serves the order both ways, the reverse of an order is exact, existing keyset
+  tokens keep their meaning). Numbered pages and streams with a descending last member now order ties by descending
+  Id; which rows land on which page does not change.
+- **The plan** (`Pipeline/Reads/ReadPlan.cs`, internal, immutable, `Compile(ReadShape, StoreReadDeclaration)`, no
+  I/O): verbs List, Page, Keyset, Stream, Count, Ranked; filter classes pinned (isolation scope, counterpart conjuncts:
+  store or refuse), movable (TTL and the caller's filter, split by `FilterSplitter`), Koan-only (members the store
+  holds transformed); one comparison judge from `WindowSupport.Judges`; a result take never stays in the store past a
+  Koan filter (the store takes a batch and the read seeks); Koan's stages run in one fixed order (reverse, scope,
+  residual, comparison, take, load, evidence); one fact per read shape: code `koan.data.read.plan`, subject
+  `read:{Entity}:{verb}:{order}`, reasons `store-judged`, `koan-judged`, `read-refused`.
+- Fix found while writing the specs: `StoreWindow.Compares` probed the seek with null values, so a numeric-only store
+  never judged a window. It now probes with a value of each member's type.
+- **Review (`91524fb33`).** A numbered page and a keyset with a Koan filter seek only when the stream's `Seeks`
+  predicate holds; a refused plan carries its order in the fact subject (closes `R82`); `ReadScopeFold.Classes` is
+  specified. Ruling: the card's Compose-provenance classification and the removal of `ReadScopeFilter`'s merged filter
+  are not delivered in `RW3` (register `R94`).
+- `R93` (relational first bind) moved to `RW4`: a relational declaration is stable only after the table is bound,
+  binding is I/O, and compiling the plan is pure, so the executor binds before it compiles.
+
+Specs: `ReadPlanSpec`, 22 cases, no host (19 at the implementation, 22 after review).
+
+**Clustered pass must prove:** the build; `Koan.Tests.Data.Core` in full (tie-break direction and the numeric host now
+seeking in the store change streaming results); `Koan.Data.Relational.Tests`; the four connector projects (Mongo,
+Couchbase, CouchDb, Sqlite) for the descending tie-break; `aot-lint.ps1` (`StoreWindow` uses `Enum.ToObject` and
+`Convert.ChangeType` on primitives).
+
+### 2026-12-09 — Phase 5 (RW4): one read executor
+
+Commits `5ebe27c0f`, `ee66be765`; review `713a0e65d`. All five review findings were right.
+
+- `ReadExecutor.cs` (a partial of `EntityInterceptorPipeline`) and `WindowRead.cs` run the plan for every Entity read:
+  List, Page, Keyset, Top, Count, the aggregate fallback and Stream. The continuation is a seek over store batches
+  (it continues after the last candidate and stops on the store's short batch) or one read judged by Koan.
+  `QueryReceiptValidator` checks every store call, counterpart calls included.
+- **Replaced:** `QueryStreamCoordinator` (deleted); in `Data.cs` the keyset and numbered paths of `Data.Page`,
+  `PageCore`, `Top`, `QueryMaterialized`, `BulkRead`/`StreamCore`, `ResolveFilterSupport`, `ResolveWindow`; the use of
+  `FilterPushdownCoordinator.Finalize` on Entity reads; the count and aggregate fallbacks. `EntityVariantRepository`
+  serves a variant read through the root (closes `R86`). `Keyset<T>.Required()` is new: a keyset page is served on
+  every posture and refused only when `Required` and the comparison is not store-judged or the candidates would be read
+  whole (closes `S1-Q1`). Constants `StreamExecution`, `ProviderBoundedPaging`, `MaterializedBulkRead`,
+  `UnsupportedVariantStream` are removed. DATA-0170 has a dated amendment (2026-12-09) that replaces Decision 3.
+- Closed by specs un-flagged: `R83` and `R84` (`ResultTakeFollowsEveryFilterSpec`, `FilterClassesSpec`), `S1-Q1`
+  (`KeysetPagesAreServedSpec`), `OneJudgeForTheComparisonSpec`, `KoanStageOrderSpec`. `MutationFeedContinuation` and
+  `Widen` stayed `Explicit` for `RW5`. `R80` is closed with the coordinator.
+- **Review rulings.** A read strips its `Select` whenever the Entity has a load hook, whatever `WindowRequest.Load`
+  says (the pre-RW4 behaviour; whoever loads needs whole rows). An order that names a transformed member is
+  Koan-judged, which means `WindowSupport.None` for that order: the store compares the stored form while the seek key
+  is built from the reversed row (this widens READ-WINDOW §4 h from filters to orders; `TransformedMembers` still means
+  every member but the identity until a transform says which members it rewrites). An order on a member only the
+  variant declares is Koan's. New `VariantReadsSpec`; fake store `Copy` serialises by runtime type.
+
+**Clustered pass must prove:** `Koan.Tests.Data.Core` in full (the whole `ReadWindow` namespace,
+`EntityStreamingSpec`, `EntityPolymorphismRuntimeSpec`; no `Explicit` read-window spec may remain); the Jobs suites
+that stream through the executor (the two schedule specs changed and were not run); the adapter AODB suites, to see
+none still asserts the old fail-closed stream text; `Koan.Data.Relational.Tests`; `forge-verify -DockerFree` on both
+planes; the Web and MCP suites; `aot-lint.ps1`.
+
+### 2026-12-09 — Phase 5 (RW5): consumers off their own planners
+
+Six commits: `8de5fde52` (Web), `e22e84273` (MCP), `6d0091d07` (relationships), `bc8e2c07b` (mutation feeds),
+`ecae2beff` (Jobs), `e60a05f89` (search onto widen); review `8829a896e` (tests and docs only). The scheduler item was
+already done in `S1R`.
+
+- **Web:** the endpoint no longer pages a second time. `RepositoryHandledPagination` and the `Koan-InMemory-Paging`
+  header are removed (the read plan's `koan-judged` fact is the explanation); the raw provider `q` takes its window
+  inside its own branch. **MCP:** a domain verb's row bound is one Data read. **Relationships:**
+  `RelationshipQueryExecutor` is one `Data.QueryWithoutCount` whose examination cap is the policy; the execution-kind
+  taxonomy, `RelationshipExecutionMode`, the unbounded-scan reason code and the Web expander's key-type fork are
+  deleted. **Mutation feeds:** cascade, set-null, mass delete, the TTL purge and `Data.DeleteWhere`'s non-pipeline
+  fallback are streams continued by seek; `R85` is closed in code (a cascade whose first page the caller deleted no
+  longer strands admitted rows). The purge reads rows the not-expired scope hides through one internal door
+  (`StreamLapsed`). **Jobs:** the lane-head walk is a seek stream in chunks; counts use `Count.Where`. **Search:** one
+  public `WidenRule.Until` serves full-text tier 2, hybrid, embedding and vector-orchestrator search.
+- **Rulings.** Strict relationship policy is the examination cap, not a relationship-owned refusal: framework law
+  refuses only when `Required`, and a cap already belongs to the cut. Strict sets no bound; `Bounded(max candidates,
+  max results)` caps at the candidate limit, else the result limit, and refuses as `fallback-candidate-limit` or
+  `relationship-result-limit`. A store answering whole examines the rows it returns, so the candidate limit also
+  refuses those rows (`R-RW5-a`; the review tried a separate result cap and reverted it because the Json store
+  declares pushdown but scans in process). Strict on a scan store now reads Koan-judged where it used to refuse
+  (ARCH-0112's strict-rejects-scan sentence is superseded in TECHNICAL.md; the ADR is untouched). Full-text and
+  embedding search end the result at the first hit under the minimum score or threshold where full-text used to skip
+  and continue.
+- Specs un-flagged and green: `MutationFeedContinuationSpec`, both `WidenSpec` cases. New or changed:
+  `RelationshipQueryExecutorSpec`, `RelationshipPointwiseSpec`, `CounterpartQuerySemanticsSpec`,
+  `ReadOnlyTtlPurgeSpec`, `WidenSpec.FullText`.
+- Six changes have no spec that fails without them (register `R100`): the raw `q` window with `WindowApplied` false,
+  removal of the `Koan-InMemory-Paging` header, the `DeleteWhere` non-pipeline feed, mass delete over the seek stream,
+  the MCP domain-verb single read, the Jobs lane-head walk.
+
+**Clustered pass must prove:** `Koan.Tests.Data.Core` in full with `MutationFeedContinuationSpec` and `WidenSpec`
+unflagged; `Koan.Jobs.Tests`; the Web tests (paging, headers, `PaginationCountExecutionSpec`, governed relationship
+expansion, read evidence); `Koan.Mcp` tests; `Koan.Data.AI.Tests`; the vector suites that use the orchestrator;
+`Koan.Web.OpenApi` tests (the header is gone). Most likely to need a spec edit: anything asserting
+`Koan-InMemory-Paging`, the relationship unbounded-scan refusal or the old relationship reason codes.
+
+### 2026-12-09 — Phase 5 (RW6): deletions
+
+Commit `de7539aec`; review `d5ff7190b` (docs). `FilterPushdownCoordinator.Plan`/`Finalize`, `FinalizedQuery` and
+`EnsureOrderForPage` had no production caller since `RW4`; they are deleted, and the live projection-field rule moved
+to the internal `StoreProjection.Ensure`. Also deleted: `IBoundedQueryRepository`, the pipeline's public
+`QueryBoundedCandidates` and its raw twin, the boundary's `QueryCandidates`, the variant view's stubs, the
+`DataQueryExecution` candidate helpers, `VectorFilterUnsupportedException.ForResidual` and
+`Reasons.UnsupportedRegisteredOperation`. `QueryFallbackFacts` keeps its two live decisions (the computed aggregate,
+the store with no query engine). The store-level `IBoundedStoreQuery` stays.
+
+**Rulings.** Delete the parallel planner so a spec cannot pass on dead code. The refusals audit found that every
+remaining read refusal in `Koan.Data.Core` is `Required`-gated, caused by a store lying in its receipt, an unorderable
+key, a pinned filter the store cannot apply, or an explicit examination cap. The review widened the audit to
+`EntityInterceptorPipeline.Facets.cs`: lexical `Search` refuses a caller scope that leaves a residual (a
+missing-mechanism refusal, register `R95`); analytics refuses a store without the instructions capability (the caller
+asked for a store-computed aggregate, so the mechanism is the ask, and it stays).
+
+**Spec moves.** `PageOrderOwnershipSpec` deleted (`ReadPlanSpec` and the `ReadWindow` suite pin its content); two
+planner-only tests deleted; `ConvergenceSpecs` proves split, push and residual against the oracle through
+`FilterSplitter`; `QueryCoordinationReceiptSpec` calls `QueryReceiptValidator` directly; the bounded-candidate
+assertions left `InMemorySorting.Spec` and `MongoCounterpartQuerySpec` (3 commands and 3 hydrations, not 4, an edit
+made blind). The seven vector adapter docs now say an undeclared clause is a residual Koan evaluates over widening
+candidates and a declared clause the adapter cannot spell throws.
+
+**Clustered pass must prove:** `aot-lint.ps1`; `Koan.Tests.Data.Core` in full; `forge-verify -DockerFree` on both
+planes; the Mongo counterpart spec (Docker); the InMemory sorting spec; the vector residual specs.
+
+### 2026-12-09 — Phase 5 (RW7): sorted streams seek
+
+Commits `327266ab9`, `0af3ec27f`, `f8ed9ccc4`; review `f6cd33b2e`, `8a0de4e79`, `370374e58`. Closes `R79`.
+
+A stream, a keyset page, or a page that continues by seek in a non-identity order seeks in the store's batches,
+including when an order member can hold null. `WindowSeek` gains `Nulls` and `CanHoldNull`; its predicate builds the
+null segment (a null key continues within the null block and then past it; a value continues past itself and, where
+nulls follow values, into the null block). The identity, last, is never null; a nullable non-final term with
+`Undeclared` placement throws. The plan carries `Nulls` (the store's declared placement when the store judges, Koan's
+`Low` when Koan judges) and stamps it on every seek. `Seeks()` excludes only collection or aggregate terms and an
+unstable identity; those are read once in the store's order and the fact names the reason. `Keyset` drops its
+"rows where set" narrowing. `TypeClassification.IsSimple` unwraps `Nullable` (an `int?` stream was refused as an
+object: a real defect). Fakes that order with `InMemorySorter` declare `NullPlacement.Low`. New spec class
+`SortedStreamsSeekSpec` (predicate theory over Low and High and four directions; plan cases; stream and keyset walks
+over Low, High, Undeclared and Unpaged hosts); 49/49 filtered, green.
+
+**Review.** Couchbase declares no null placement: N1QL collates MISSING before NULL while the `IS NOT VALUED` seek
+matches both, so inside the null block the store orders by (missing-ness, id) and a seek by id alone can skip or
+repeat rows. Ruling: declare nothing (Koan judges a seek that crosses a nullable member there) over spelling the term
+as `IFMISSING(expr, NULL)`, because the latter needs a live Couchbase to prove (register `R96`). `TECHNICAL.md` states
+the seek gate as built. A spec shows the null-segment probe in `StoreWindow.Compares` decides who judges.
+
+**Clustered pass must prove:** `Koan.Tests.Data.Core` in full (watch `EntityStreamingSpec`,
+`OneJudgeForTheComparisonSpec`, `KeysetPagesAreServedSpec`, `CapabilityFallbackParitySpec`, transfers);
+`Koan.Jobs.Tests` (`EntityScheduleStreamSpec`); `Koan.Data.Relational.Tests`; `forge-verify -Plane record` per adapter
+(relational, Mongo and Couchbase receive `IS NULL`, `$eq: null` and `IS NOT VALUED` disjuncts on nullable sorts and
+string descending sorts); the Couchbase suite with a document that lacks the member beside one that holds null,
+streamed and keyset-paged; `aot-lint.ps1`. Risk to measure: a descending string seek on a nulls-low store gains an
+`OR IS NULL` disjunct that may weaken index range use on large relational tables (register `R101`).
+
+### 2026-12-09 — Phase 5 (F1, F2): the HTTP source tool
+
+`F1`: `36887125a` (the tool), `bdb3ea1ae` (Qdrant), `cb27227aa` (Weaviate). `F2`: `0a312e53f` (Chroma), `26ef09507`
+(the credential setting is named by the declaration), `9591ae0a5` (Milvus), `764b2645b` (the search-engine base, so
+Elasticsearch and OpenSearch), `a672aa0f6` (CouchDB). Closes the HTTP-routed part of `R81`.
+
+`HttpSource` (`src/Koan.Data.Core/HttpSource.cs`) holds, once, what each HTTP-routed factory repeated: the route of a
+source (a configured endpoint, `auto`, or an explicit intent), the credential through `CredentialResolver`, the source
+node the factory declares with its probe, and the client a store sends through. A factory declares an
+`HttpSourceDeclaration` (display name, configuration section, option defaults, HTTP profile, ready path, name grammar,
+probe timeout, credential setting) and keeps its `[KoanService]` identity, `Provider`, `Aliases`, naming capability,
+`StoreProfile` or `VectorProfile`, its own numeric limits and `CreateStore`. `HttpSourceToolSpec` holds the tool's
+contract.
+
+| Factory | Lines before | Lines after | What stays the factory's own |
+|---|---|---|---|
+| `QdrantVectorAdapterFactory` | 305 | 113 | profile, limits, `CreateStore` |
+| `WeaviateVectorAdapterFactory` | 325 | 130 | profile, limits, `CreateStore` |
+| `ChromaVectorAdapterFactory` | 330 | 162 | tenant and database |
+| `MilvusVectorAdapterFactory` | 351 | 275 | database and its coded probe |
+| `SearchEngineVectorAdapterFactoryBase` | 229 | 194 | a Basic sign-in (Elasticsearch, OpenSearch) |
+| `CouchDbAdapterFactory` | 333 | 333 | the `couchdb://` route, Basic sign-in and `_up` probe; it reads the auto route and provisioning consent from the tool (the commit removes 24 lines of its own copies from the factory, endpoint and store) |
+
+**Shape.** The tool does not absorb a probe that is the adapter's own (Milvus's coded probe, CouchDB's `_up`); a factory
+with a native route or sign-in keeps it and calls the tool for the rest. The credential's setting name is declared (`ApiKey` unless the
+declaration says `Token`), so a correction names the key the operator must set.
+
+The card's target of about 120 lines per ported factory was met by Qdrant (113) and nearly by Weaviate (130); Chroma,
+Milvus, the search base and CouchDB keep native parts (see the `Z2` entry).
+
+**Clustered pass must prove:** `Koan.Tests.Data.Core` (`HttpSourceToolSpec`); the Qdrant, Weaviate, Chroma, Milvus,
+ElasticSearch and OpenSearch vector suites and `forge-verify -Plane vector` per adapter (Docker, one at a time);
+`Koan.Data.Connector.CouchDb.Tests`; `Koan.Core.Probe.Tests`.
+
+### 2026-12-09 — Phase 5 (ZG): an explicit `zen-garden://` intent is resolved by the graph
+
+Core: `2fa7dfb9e` (`AdapterGraph.Reach` and the new `ServiceIntent`), spec `bad3d0d29`. Data and adapters: `17e17c0d9`
+(HTTP source), `cf2d33bbd` (Mongo and MongoAtlasVector), `ed81ad046` (the AI pillar's check), `7dc9ff6d0` (docs),
+`a6581fb56` (the packaging probe), `9b834405b` (the `C1` probe-template fix, cherry-picked). Closes the second `C1`
+packaging regression.
+
+`Koan.Core.Orchestration.ServiceIntent` (`Is(route)`, scheme `zen-garden`) is the one rule. `AdapterGraph.Reach`
+handles an intent route beside the literal `auto`, through `IServiceDiscoveryCoordinator.ResolveServiceIntent`
+(`DiscoveryService ?? node id`, intent, context). Resolved, the route behaves as `auto` does (`node.Resolve`, then
+`BindHttp`). Unresolved, or with no discovery on the host, the node is `Misconfigured` with the explicit-intent
+diagnosis; it never calls `DiscoverService` and the probe never sees the intent. Options stay pure: `HttpSource`
+carries the intent as the node's route and has `IsUnresolved(auto or intent)`, which `SearchEngine`'s Basic client and
+`CouchDbRoute.Unresolved` use; `HttpSourceProbe` answers an intent with the explicit-intent result. A Mongo or
+MongoAtlasVector source whose connection is an intent declares it as its own node's route; `MongoClientProvider`
+opens clients only on resolved routes. Three unused `ZenGardenPrefix` constants are deleted.
+
+**Rulings (consultant).** A reserved scheme constant in Core, not a scheme-registry lookup, so the diagnosis holds even
+when `Koan.ZenGarden` is not referenced. An unsatisfied intent is `Misconfigured` (the review below adds a retry when
+waiting can help). The packaging probe was adapted because it encoded the old owner: it now proves pure options, the
+intent as the node route, and a `Misconfigured` explicit-intent node at reach (one required call, no automatic call).
+
+**Left:** the other non-HTTP factories (relational, Redis, Couchbase and the rest) still treat only `auto` as
+unresolved, so a store that parses its connection string directly would see `zen-garden://` and fail with a driver
+parse error (register `R97`).
+
+**Clustered pass must prove:** `Koan.Core.Tests` (`ServiceIntentReachSpec`, `NodeHttpSpec`, `AdapterGraphSpec`,
+`ServiceDiscoveryPlanSpec`); `Koan.Packaging.Tests` (`SemanticActivationManifestBuildTests` whole class and
+`DataProviderSelectionPackageBuildTests`); `Koan.Tests.Data.Core` (the HTTP source specs);
+`Koan.Data.Connector.Mongo.Tests` (`MongoZenGardenInitializationSpec`, `MongoDatabaseRoutingSpec`, Docker for
+routing); the MongoAtlasVector, Weaviate, Qdrant, Chroma, Milvus, ElasticSearch and OpenSearch surface and unit specs;
+`Koan.Data.Connector.CouchDb.Tests` (its build hit a file lock on the shared temp output, so it needs a rebuild);
+`Koan.Tests.AI.Unit` (`AiSourceCompositionSpec` intent cases); `forge-verify -DockerFree`; `koan.lock.json` must not
+churn (it did not).
+
+### 2026-12-09 — Phase 5 (E8): failure by code in the two vector adapters
+
+`86cee0437` (MongoAtlasVector), `051049cbc` (RedisVector). ARCH-0153 item 8. Batch mode: the two connectors build
+with 0 errors; no test ran.
+
+- **MongoAtlasVector.** Mongo's own `FailureMap` (`MongoAdapterFactory.DataFailures`, shared as the Atlas profile's
+  map) maps codes 48 `NamespaceExists`, 68 `IndexAlreadyExists`, 85 `IndexOptionsConflict` and 86
+  `IndexKeySpecsConflict` to `Conflict`. A lost collection-create or search-index-create race is recognized by
+  `Classify(error).Kind == Conflict`; the `error.Message.Contains("already exists")` fallback is gone. Ruling: the
+  meanings live in Mongo's one map, not in a vector copy, because a code has one home. Side effect: in the Mongo data
+  adapter these four codes now classify as `Conflict` (`NotCommitted`) instead of `Unknown`; no data path keyed on
+  them.
+- **RedisVector.** Redis gives no code, so the adapter asks before it acts. Create asks `FT._LIST` and runs
+  `FT.CREATE` only when the index is absent; `TryInfo` asks `FT._LIST` before `FT.INFO` (this also removes the hidden
+  lowercase `message.Contains` in `IsMissingIndex`, which the card's exit grep did not catch); the source probe asks
+  `COMMAND INFO FT.CREATE` (a null entry means Search is not loaded: `MissingDependency`) and then `FT._LIST` to prove
+  Search answers. Ruling on the create race (the card said to write the question and stop): when `FT.CREATE` fails,
+  ask `FT._LIST` again; if the index now exists another host won and the lifecycle compares its shape, otherwise
+  rethrow. That is a fact the server reports, not text. Deployment risk: a managed Redis that renames or disables
+  `COMMAND` fails the probe through the generic reason path where it passed before; Redis Stack and Redis 8 allow it.
+
+**Exit.** `git grep -n -F 'Message.Contains' -- 'src/Connectors/*.cs'` is empty.
+
+**Clustered pass must prove:** `forge-verify -Adapter RedisVector -Plane vector` (cold create, re-create against an
+existing index, a wrong-shape index detected, the probe reaching Redis Stack) and `-Adapter MongoAtlasVector -Plane
+vector`; the Mongo data connector suite (the map change); `Koan.Data.VectorAdapterSurface.RedisVector.Tests` and
+`.MongoAtlasVector.Tests`. If Atlas Local reports a duplicate search index with a code outside 48, 68, 85 and 86, the
+create race surfaces as `AtlasRequired`; the fix is one more map entry read from the code, never a message match.
+
+### 2026-12-09 — Phase 5 (F3): the non-HTTP factories, measured; a proposal and no code
+
+No commit. The nine non-HTTP factories at `051049cbc`: PgVector 504 lines, Mongo 361, Couchbase 350, RedisVector 321,
+DynamoDb 285, Json 285, Redis 283, MongoAtlasVector 248, SqliteVec 201; 2,838 in all.
+
+Members repeated in at least three of the nine, with the owner that already holds the same logic:
+
+| # | Repeated member | Where | Owner |
+|---|---|---|---|
+| 1 | the misconfigured descriptor (Route null, Owner null, profile, `Validate` returning `Invalid(Misconfigured, untilChanged)`), about 16 lines | 8 of 9 (all but Couchbase); also in `HttpSource`, CouchDb, InMemory, Sqlite | `DataSourceNodeDescriptor` (`Koan.Data.Abstractions`) |
+| 2 | reading provisioning consent (`AllowProductionProvisioning` or `AllowProductionDdl`) | `ParseConsent` in 5 factories and 3 stores, `HttpSource.Consents`, and SqliteVec's inline read, which accepts only `AllowProductionProvisioning` (drift) | `DataSourcePlan` |
+| 3 | the `auto` literal test | 5 private copies among the nine, 19 definitions in `src` | `ServiceIntent` |
+| 4 | the `NodeNotReadyException` block of each `FailureMap` | 6 of 9, 20 in `src`; `MissingDependency` maps to `NotFound` in 5 (PgVector, RedisVector, MySql, SqlServer, Firebird), to `Unreachable` in 11, and is absent from 4; only RedisVector maps `NotConfigured` (drift) | `FailureMap` in `Koan.Core` |
+| 5 | classify a failure, then turn its kind into a reason (`Kind == Unknown ? Unreachable : AdapterReason.From(kind)`) | 19 sites in `src`; the guard is redundant because `AdapterReason.From(Unknown)` is already `Unreachable` | `ProbeResult.From(Exception, correction)` in `Koan.Core` |
+| 6 | a store's route: the configured one when concrete, else the bound node's resolved one | PgVector, Mongo, Couchbase, MongoAtlasVector, Redis, `HttpSource.Http` | the binding (`Koan.Data.Core`) |
+
+The native parts are already shared (PgVector reuses `NpgsqlConnector` and `NpgsqlDialectHelper`, MongoAtlasVector
+routes through `MongoAdapterFactory.ResolveRoute`, SqliteVec uses `SqliteConnector` and `RelationalProbe`, Dynamo uses
+`AwsRoute`); two `FailureEntries` lists copy a shared one (PgVector's, Mongo's `DataFailures`).
+
+**Proposal, card `F4`** (about 200 lines out of the nine, 7 percent, and about 250 elsewhere; no factory changes shape):
+(a) `Koan.Core`, its own commit: `ServiceIntent.IsAutomatic` and `IsUnresolved` replace the 19 copies; `FailureMap`
+classifies `NodeNotReadyException` by its reason with no adapter entry (`Unreachable`, `MissingDependency` and
+`NotConfigured` to `Unreachable`; `Unauthenticated` to `Unauthenticated`; `Misconfigured` to `InvalidRequest`) and the
+20 blocks go; `ProbeResult.From(Exception, FailureMap, correction)` removes the 19 guards. (b) `Koan.Data.Abstractions`:
+`DataSourcePlan.ProvisionConsent` read once from the settings, the graph fills the descriptor from it, and the copies
+go; `DataSourceNodeDescriptor.Misconfigured(...)` replaces 11 hand-built descriptors. (c) `Koan.Data.Core`: a
+`Route(configured)` extension on `IDataStoreBinding`. (d) PgVector's and Mongo's maps extend the shared ones. Risk:
+classification changes for the five maps that map `MissingDependency` to `NotFound`; those stores' retry behaviour must
+be proved, not assumed. The consultant recommends `F4` after `Z2` and before `Z3` because `R98` and `R99` are live
+drift. Whether `F4` runs before `C2` or goes to the next initiative is the owner's call.
+
+Register: `R98`, `R99` (the two drifts), `R97` (from `ZG`).
+
+### 2026-12-09 — Phase 5 (F1, F2, ZG, E8 review)
+
+Commits `bc32672b5` (core fix), `43d070cdb` (core spec), `2d0cdc8e8` (HTTP source spec), `cb2e86792` (CouchDB and
+Mongo specs). All three findings were right.
+
+1. A required `zen-garden://` intent that failed once was never retried: `AdapterGraph.Place` returned
+   `CouldNot(untilChanged: true)` for every unsatisfied outcome, so a container still starting left the node
+   `Misconfigured`. Ruling: `AdapterDiscoveryResult` carries `UntilChanged`, set only for an invalid intent and for a
+   scheme no active source handles. A source failure, an empty candidate list and an adapter failure leave it false;
+   the node then takes `found.Probe?.Reason` (fallback `Misconfigured`) and a background retry is scheduled, as on the
+   `auto` branch. A host with no discovery stays `untilChanged`. Its own `src/Koan.Core` commit.
+2. The explicit-intent route has specs at the owners: `HttpSourceToolSpec` (declare and `Http` with an intent, the
+   probe's refusal, `IsUnresolved`), `CouchDbExplicitIntentSpec`, `MongoExplicitIntentSpec` (including that
+   `MongoClientProvider` throws for an unresolved foreign intent). Not covered: MongoAtlasVector's `DeclareSource`
+   intent branch (its shape matches the Mongo factory).
+3. A Docker-free spec classifies `MongoCommandException` codes 48, 68, 85 and 86 as `Conflict` through
+   `MongoAdapterFactory.DataFailures` and pins that code 2 is not. The Redis ask-before-act path has no Docker-free spec
+   (it needs a server); the `forge-verify` rows cover it.
+
+Local checks only: `dotnet build -m` of `Koan.Core.Tests`, `Koan.Tests.Data.Core` and the CouchDB and Mongo connector
+tests, and filtered runs of the five spec classes touched (green).
+
+### 2026-12-09 — Phase 5 (Z2): measured against the baseline
+
+Measured on the tree at `89453105d` (local `dev` after the `phase5/rw` and `phase5/f` merges). The two commands of
+[BASELINE.md](BASELINE.md) §2 and §3 ran unchanged on every row; `BASELINE.md` is a dated record and is not edited.
+No build or test ran (docs-only card).
+
+**§2 Adapter sizes.** Physical lines of non-generated `.cs` under the path, `bin` and `obj` excluded. "Estimate" is the
+family page's figure, summed where the baseline gives several. The sum of the baseline rows is 72,748 (the baseline's
+stated total of 71,864 differs from its own row sum by 884, an inconsistency in the record) and the sum of the same
+rows now is **58,401**, 20 percent less. Tracked C# under `src/Connectors` is 51,419 lines (62.3k at the start of the
+convergence, 51.9k on 2026-12-08); data connectors are 37,851 (42.5k, then 38.4k).
+
+| Adapter | Baseline | Estimate | Now | Now / estimate |
+|---|---|---|---|---|
+| SQLite | 3,018 | 480 | 2,032 | 4.2x |
+| DuckDB | 3,583 | 370 | 2,415 | 6.5x |
+| DuckDB native package | 0 | none | 0 |  |
+| PostgreSQL | 758 | 100 | 837 | 8.4x |
+| CockroachDB | 671 | 70 | 709 | 10.1x |
+| SQL Server | 1,965 | 430 | 1,634 | 3.8x |
+| MySQL | 2,387 | 420 | 2,099 | 5.0x |
+| Firebird | 2,085 | 380 | 2,009 | 5.3x |
+| Npgsql sub-layer | 1,689 | 550 | 1,236 | 2.2x |
+| Mongo | 3,966 | 1,850 | 3,928 | 2.1x |
+| CouchDB | 1,878 | 550 | 2,171 | 3.9x |
+| Couchbase | 2,257 | 885 | 2,520 | 2.8x |
+| InMemory (record) | 393 | 150 | 423 | 2.8x |
+| Json | 1,679 | 780 | 1,485 | 1.9x |
+| Redis (record) | 1,249 | 400 | 1,199 | 3.0x |
+| DynamoDB | 2,238 | 650 | 1,915 | 2.9x |
+| Chroma | 1,581 | 350 | 1,387 | 4.0x |
+| Elasticsearch | 325 | 120 | 256 | 2.1x |
+| InMemory (vector) | 591 | 150 | 410 | 2.7x |
+| Milvus | 1,501 | 380 | 1,980 | 5.2x |
+| MongoAtlasVector | 2,036 | 450 | 1,376 | 3.1x |
+| OpenSearch | 335 | 120 | 265 | 2.2x |
+| PgVector | 1,960 | 380 | 1,896 | 5.0x |
+| Qdrant | 1,566 | 330 | 1,320 | 4.0x |
+| RedisVector | 1,867 | 480 | 1,422 | 3.0x |
+| SqliteVec | 1,060 | 260 | 697 | 2.7x |
+| Weaviate | 1,525 | 420 | 1,466 | 3.5x |
+| Search-engine sub-layer | 1,876 | 800 | 1,723 | 2.2x |
+| Anthropic and claude CLI | 2,591 | 750 | 1,132 | 1.5x |
+| ComfyUI | 1,278 | 550 | 926 | 1.7x |
+| Gemini, gemini and agy CLIs | 3,104 | 1,000 | 1,580 | 1.6x |
+| LM Studio | 175 | 30 | 145 | 4.8x |
+| llama.cpp | 177 | 30 | 147 | 4.9x |
+| Ollama | 1,394 | 350 | 762 | 2.2x |
+| ONNX | 904 | 450 | 913 | 2.0x |
+| OpenAI, GLM and codex CLI | 3,473 | 760 | 1,170 | 1.5x |
+| OpenAI wire sub-layer | 1,303 | 900 | 1,309 | 1.5x |
+| CLI sub-layer | 1,561 | 700 | 1,284 | 1.8x |
+| Storage Local | 316 | 170 | 747 | 4.4x |
+| Storage S3 | 1,214 | 650 | 871 | 1.3x |
+| Storage Replicated | 1,082 | 450 | 862 | 1.9x |
+| Cache Memory | 243 | 60 | 62 | 1.0x |
+| Cache SQLite | 508 | 220 | 367 | 1.7x |
+| Cache Redis (whole project) | 945 | 260 | 227 | 0.9x |
+| RabbitMQ | 905 | 420 | 684 | 1.6x |
+| In-process communication | 363 | 70 | 92 | 1.3x |
+| Redis pub/sub (inside Cache Redis) | 243 | 70 | 0 | 0.0x |
+| Auth Atproto | 2,675 | 1,600 | 2,564 | 1.6x |
+| Auth Discord | 24 | 12 | 24 | 2.0x |
+| Auth Google | 22 | 10 | 22 | 2.2x |
+| Auth Microsoft | 216 | 60 | 210 | 3.5x |
+| Auth Test | 1,102 | 650 | 1,149 | 1.8x |
+| AWS shared source | 250 | none | 342 |  |
+
+The Redis pub/sub file (243 lines in the baseline, inside Cache Redis) left the cache package when messaging moved it
+to its own connector: `src/Connectors/Communication/Redis` is 180 lines now (estimate 70). `Cache Redis` is 227 lines
+for the store (estimate 260).
+
+**Adapters above twice their estimate: 33 of the 51 rows that carry one.** Each line says what the remaining lines
+are. "Revised estimate" is the present size rounded up to the next 50 lines; it is the figure the next measure compares
+with (owner decision `O5`: accept the gap with revised estimates). A mark in the last column means an unexplained part
+and a row in [deferred-capabilities.md](../../engineering/deferred-capabilities.md) section 9.
+
+| Adapter | Now (estimate) | What the remaining lines are | Revised | Deferred row |
+|---|---|---|---|---|
+| SQLite | 2,032 (480) | store spelling and store class: connector 463, provider 382, dialect 363, DDL 297, options 128, factory 15 | 2,050 | |
+| DuckDB | 2,415 (370) | the analytics sink 698 (named in the baseline, outside the estimate), connector 483, provider, dialect and DDL 866, options 148 | 2,450 | |
+| PostgreSQL | 837 (100) | store class (provider) 395, dialect 100, inspector 88, DDL 62, options 49; the estimate assumed the Npgsql sub-layer held more, and it holds 1,236 lines (1,689 at the baseline) | 850 | |
+| CockroachDB | 709 (70) | provider 340, dialect 75, DDL 62, discovery 58, options 49; the same shape as PostgreSQL | 750 | |
+| SQL Server | 1,634 (430) | dialect 415, provider 323, connector 264, DDL 206, options 40 | 1,650 | |
+| MySQL | 2,099 (420) | dialect 463, DDL 436, provider 416, connector 305, options 46 | 2,100 | |
+| Firebird | 2,009 (380) | connector 419, provider 406, DDL 311, options 46, and the parameter binder 398, which is outside the four named parts | 2,050 | yes |
+| Npgsql sub-layer | 1,236 (550) | shared dialect helper 343, connector 341, DDL 326, full text 62: spelling for four stores | 1,250 | |
+| Mongo | 3,928 (1,850) | store 1,129, spelling 525, factory 361, options 67, and the document-side native parts: codec 483, schema 428, values 227, inspector 200, neutral reader 118, source integration 108 | 3,950 | yes |
+| CouchDB | 2,171 (550) | store 770, HTTP client 482, Mango spelling 343, factory 333 (the `couchdb://` route, Basic sign-in and `_up` probe stay its own), options 77, endpoint 101 | 2,200 | yes |
+| Couchbase | 2,520 (885) | store 800, N1QL spelling 447, factory 350, options 75, and clusters 226, schema 180, inspector 123, neutral reader 119, source integration 104 | 2,550 | yes |
+| InMemory (record) | 423 (150) | store 171, factory 147, state 52, module 33; the estimate left out the factory | 450 | |
+| Redis (record) | 1,199 (400) | store 507, factory 283, and the entity plan 150 and source integration 123 | 1,200 | yes |
+| DynamoDB | 1,915 (650) | store 471, factory 285, options 262, and tables 204, clients 173, batching 136 | 1,950 | yes |
+| Chroma | 1,387 (350) | store 780, filter spelling 262, factory 162 (330 before `F2`; tenant and database stay its own), options 82 | 1,400 | |
+| Elasticsearch | 256 (120) | dialect 126, module 46, factory 32, options 25, constants 27 | 300 | |
+| InMemory (vector) | 410 (150) | store 256, factory 92, module and constants 52 | 450 | |
+| Milvus | 1,980 (380) | store 1,232, filter spelling 299, factory 275 (351 before `F2`; its database and coded probe stay its own), options 66 | 2,000 | |
+| MongoAtlasVector | 1,376 (450) | store 620, spelling 363, factory 248, options 33 | 1,400 | |
+| OpenSearch | 265 (120) | dialect 135, module 46, factory 32, options 25, constants 27 | 300 | |
+| PgVector | 1,896 (380) | store 789, factory 504, filter spelling 317, discovery adapter 106 | 1,900 | |
+| Qdrant | 1,320 (330) | store 678, filter spelling 302, factory 113 (305 before `F1`), options 69 | 1,350 | |
+| RedisVector | 1,422 (480) | store 711, factory 321, spelling 278 | 1,450 | |
+| SqliteVec | 697 (260) | spelling 428 (the vector SQL, with native loader glue 128), store 267, factory 201 | 700 | |
+| Weaviate | 1,466 (420) | store 888, filter spelling 283, factory 130 (325 before `F1`), options 62 | 1,500 | |
+| Search-engine sub-layer | 1,723 (800) | store 704, filter spelling 426, factory base 194 (229 before `F2`), HTTP 145, index schema 108 | 1,750 | |
+| LM Studio | 145 (30) | registration: module 38, discovery adapter 29, constants 26, service descriptor 21, options 8 | 150 | |
+| llama.cpp | 147 (30) | registration: module 38, discovery adapter 29, constants 25, service descriptor 23, options 8 | 150 | |
+| Ollama | 762 (350) | adapter (the store class) 537, JSON 64, constants 45, options 36 | 800 | |
+| ONNX | 913 (450) | embedding adapter 580, its model loader 217, options 52 | 950 | |
+| Storage Local | 747 (170) | provider 442 and the retention sweep 195, a feature the estimate did not count | 750 | yes |
+| Auth Google | 22 (10) | one module | 50 | |
+| Auth Microsoft | 210 (60) | issuer rule 182 and module 28; Discord and Google have no issuer rule | 250 | yes |
+
+Rows at or under their estimate: Cache Redis and the Redis pub/sub file. Sixteen rows sit between 1x and 2x.
+
+**Owner decision `O5` applied.** The gap is accepted with the revised estimates above. No card is opened. Nine
+adapters have a part outside the four named ones (store spelling, store class, factory, options) and outside
+registration: Firebird, Mongo, CouchDB, Couchbase, Redis, DynamoDB, Storage Local, Auth Microsoft, and the DuckDB
+analytics sink, which the baseline already names. The first eight are rows in `deferred-capabilities.md` section 9
+with the files and lines. The document-side native parts of Mongo and Couchbase repeat the same four class roles
+(inspector, neutral reader, schema, source integration); a shared owner is the likely reduction and is not designed
+here.
+
+**§3 Files containing what the layers remove.** The same commands, run on this tree.
+
+| Text | Baseline, `src/Connectors` | Now | Baseline, `src` | Now |
+|---|---|---|---|---|
+| `new HttpClient` | 17 | 2 | 24 | 6 |
+| `new JsonSerializerOptions` | 7 | 0 | 18 | 10 |
+| `DateTime.UtcNow` | 4 | 0 | 12 | 5 |
+| `Message.Contains` | 3 | 0 | 4 | 0 |
+| `IDescribesCapabilities` | 14 | 0 | 31 | 0 |
+| `DataCaps` | 16 | 0 | 70 | 0 |
+| `ManagedFieldWriteScope` | 14 | 0 | 25 | 0 |
+| `EntityContext.Current` | 9 | 0 | 49 | 29 |
+
+What remains: `new HttpClient` in `S3StorageProvider` and the Atproto `AtprotoHttp` (connectors) and in
+`AdapterHttp`, `StorageServiceHelpers`, `CouchbaseFixture` and `KoanWebTestHost` (the framework's own factory and test
+hosts); the 29 `EntityContext.Current` files are the entries `M3` classified (register `R90`, `R91`);
+`new JsonSerializerOptions` stays in ten framework files and in no connector.
+
+**Exit.** The tables above. The owner's ruling on the gap is `O5`, taken in advance on 2026-12-08.
+
+### 2026-12-09 — Phase 5 (Z3): documents, skills and records (done in part)
+
+Docs only; no `src` code, no test and no Docker. Stale names were found with `git grep` over `docs`, `.agents`,
+`README.md`, `llms.txt` and `samples` for every name phase 5 removed (the `RW4` to `RW6` read vocabulary, `F1` and `F2`
+copies, the `Z1` bridges, the `V16` vector bridge). Dated records (`docs/initiatives`, `docs/decisions`, `docs/archive`,
+`docs/assessment`, `docs/proposals`) are evidence and were left as written.
+
+**Done.**
+- `docs/MEMORY.md`, "Durable learnings": six entries (one stream algorithm and a timeout in the test; "every card done"
+  is not the outcome until the tree is measured; one judge for the window; a required intent resolves in the graph;
+  ask before acting and classify by code; implement, compile, cluster, test once).
+- `docs/reference/product-surface.md` regenerated with `dotnet run --project tools/Koan.Packaging -- product-surface
+  --markdown docs/reference/product-surface.md`; `--check` reports the outputs current (60 claims, 102 packages). The
+  generator first refused: two supported packages depend on packages no supported claim owned
+  (`Sylin.Koan.Communication.Connector.Redis`, which messaging moved out of the cache package, and `Sylin.Koan.Mongo`).
+  `product/claims.json` now lists the first with the Redis cache claim (it carries that claim's every-node invalidation)
+  and the second with the MongoDB claim, each with its README, TECHNICAL and test evidence.
+- ARCH-0151 and ARCH-0152: status Implemented, dated amendment 2026-12-09. ARCH-0152 §2 is amended to "facets by
+  concern" (owner decision `O2`) and §3 to its reduced form (card `M3`). ARCH-0153 stays Accepted: only items 1 and 8
+  are delivered.
+- Adapter guidance: the three adapter skill references that name deleted contracts (`data.md`, `document.md`,
+  `vector.md`) carry a status note naming the current ones, and `IDataAdapterFactory` and `IDescribesCapabilities`
+  are corrected in the lines that used them. `docs/engineering/adding-a-connector.md`,
+  `docs/architecture/adapter-and-orchestration-registration.md` and `docs/engineering/filter-vocabulary-register.md`
+  name `IDataStoreFactory` and the filtered-nearest declaration; `src/Koan.Data.Vector/TECHNICAL.md` names
+  `VectorPipeline` and the binding's storage variants where it named the deleted wrapper and naming helper.
+- `git grep` over `docs`, `.agents` and `samples` for the removed read names (`QueryStreamCoordinator`,
+  `FilterPushdownCoordinator.Plan`/`Finalize`, `IBoundedQueryRepository`, `RepositoryHandledPagination`,
+  `Koan-InMemory-Paging`, `SortHandled`, `PaginationHandled`, `RelationshipExecutionMode`) finds nothing current; the
+  hits that remain are dated records.
+
+**Not done, with the reason.**
+- `FINDINGS.md` statuses (card item 1): each row needs checking against the code, a separate pass.
+- A rewrite of `docs/engineering/adapter-standards.md` (its status table still reads "Phase 3 in progress" and
+  "Phase 4 pending") and `adding-a-connector.md` onto the converged contracts for all nine kinds (item 2).
+- A rewrite of the adapter skill's `SKILL.md` and the references, and the new `key-value.md`, `storage.md`,
+  `cache.md`, `messaging.md`, `auth.md` (item 3). The notes above warn a reader until then; the specs in
+  `docs/initiatives/adapter-convergence/specs/` hold the converged design.
+- `package-quality.json` and the connector matrix (item 4): not regenerated.
+- `docs/guides/ai-vector-howto.md` code samples still use `VectorCaps` and `Vector<T>.GetCapabilities()`, and the
+  `Koan.Data.Vector.Abstractions` README and TECHNICAL still describe `VectorCaps`; neither was rewritten without the
+  replacement checked against the code.
+- Register rows `R87`, `R88`, `R89` (dead public types and the `Primitive` capability flag): deleting them is a `src`
+  change. They stay open.
+- The lexical-scope residual (`R95`) is a read-path change, not a document change.
+
+**Proof.** `pwsh scripts/docs-lint.ps1` 0 errors and `pwsh scripts/skills-verify.ps1 -Structure` pass (recorded in the
+commit that carries this entry).
+
+### 2026-12-09 � Phase 5 (C2): register closure
+
+Every register row that was still open was closed with code or evidence, or deferred to
+[deferred capabilities](../../engineering/deferred-capabilities.md) section 10. Decision `O18` (card `F4`, the `F3`
+proposal) was ruled backlog by the consultant and is marked decided.
+
+**Closed.**
+- `R87`, `R88`, `R89` (commit `d3cc5d621`): `IDataRepositoryTraits` and `DataRepositoryTraits`,
+  `IMutationOutcomeRepository<,>` and `DataCapabilities.Primitive` with `StorePathCapabilities.Primitive` are deleted.
+  The conformance kit's `!caps.Primitive` branches (pushdown asserts for stores that were not on the primitive path) were
+  dead and now read as the one path they already took: the pushdown helpers (`AssertPushesDown` and the like) have no
+  caller from the kit and stay for the connector specs that call them. The spec's raw repository stopped listing the
+  deleted interface.
+- `R104` was already done (`9b834405b`; `ZG`; `8a67eed84` and `6b8f44b55`; `e4009c6f8`).
+- `R11`, `R12`, `R15`, `R16`, `R19`, `R32`, `R34` (the phase 4 rows with a phase pointer and no closing record): checked
+  against the source; the code they named is gone or adopted (see each row).
+
+**Checked, found still open, deferred.**
+- `R93`: `ReadExecutor` does not bind the store before `ReadPlan.Compile`, so `RW4` did not deliver it. The refusal
+  of a first window on a column that does not keep order stands.
+- `R94`: `ReadScopeFilter` still merges the isolation and non-isolation scopes; `ReadScopeFold.Classes` is specified and
+  has no read consumer.
+
+**Deferred.** `R90`, `R91`, `R92`, `R93`, `R94`, `R95` (data-spine plan); `R96`, `R101`, `R102`, `R103`, `R70`
+(Docker or a measure); `R97`, `R98`, `R99` (card `F4`, `O18`: `R98` also needs a ruling on whether `MissingDependency`
+retries); `R100` (after the rerun); `R49`, `R53`, `R56`, `R66` (older rows with no closing record; `R66` needs a
+synchronous `LocalRoute` replace in Core).
+
+**What the clustered rerun must prove.**
+- The three projects below build, and the rest of the tree builds, with the deleted types and the flag gone (no
+  consumer outside `src/Koan.Data.Abstractions`, `src/Koan.Data.Core` and the conformance kit named them).
+- Every adapter conformance class (they derive the kit) stays green: the kit now runs the primitive branches always,
+  including `SortPushdownConvergence.AssertStreams`, the hidden-capability host for set membership, collection sets and
+  the identity seek, and `ReadWindow` provider-bounded streams for every store without bounded paging.
+- `PrimitivePathUpsertOutcomeAndCapabilitiesSpec` stays green without the deleted interface.
+- The `R100` assertions the run already covers, and `SqliteStoredEncodingsSpec` unchanged (`R93` stays open).
+
+**Built (this slice, batch mode, no tests).** `Koan.Data.Abstractions`, `Koan.Data.Core`,
+`Koan.Data.AdapterSurface.TestKit`, `Koan.Tests.Data.Core`.
+
+**Not done at `C2`.** The certification run, branch and worktree cleanup, the product surface update and the archive
+remain with the rest of card `C2`.

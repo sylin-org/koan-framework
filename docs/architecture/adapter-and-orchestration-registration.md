@@ -45,7 +45,7 @@ public sealed class AcmeDataModule : KoanModule
             ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, AcmeDiscoveryAdapter>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHealthContributor, AcmeHealthContributor>());
-        services.AddSingleton<IDataAdapterFactory, AcmeAdapterFactory>();
+        services.AddSingleton<IDataStoreFactory, AcmeAdapterFactory>();
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

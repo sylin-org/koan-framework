@@ -4,14 +4,14 @@ slug: adapter-layers-publish-tools-and-specs
 type: ARCHITECTURE
 domain: architecture
 audience: [developers, architects, ai-agents]
-status: Accepted
+status: Implemented
 date: 2026-12-02
-last_updated: 2026-12-02
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-12-02
+  date_last_tested: 2026-12-09
   status: reviewed
-  scope: decision record of a design conversation on 2026-12-02; the model is accepted, nothing in it is implemented yet. Statements about today's code were verified by reading the tree at 90c4a39c5 and by the adapter audit of the same day. Type and member names are illustrative unless they already exist.
+  scope: decision record of the adapter convergence; implemented across phases 0 to 5 (ledger docs/initiatives/adapter-convergence/LEDGER.md); the rebuilt read path is proved once, in card C2
 title: Adapter layers publish tools and specs; a capability is an implemented interface; the framework honours intent, warns when it cannot guarantee, and fails only on what the user marked required
 related:
   - DATA-0119
@@ -459,3 +459,23 @@ each layer lands.
 - Commits `8b3c19724` (one owner for JSON-path and literal escaping; `DictionaryKeyConvergence` on five
   stores), `2c3054421` (the `Async` rename and the reflection lookup it exposed) and `90c4a39c5` (nullability
   moved to the schema orchestrator).
+
+## Amendment (2026-12-09): implemented
+
+Adapter convergence phases 0 to 5 built this record: the core tools (`BoundedMemo`, the failure vocabulary, `Secret`,
+`CredentialResolver`, `AdapterHttp`, the probe and `auto`, the node graph and initialization pipeline, the capability
+binding), the data root, and the families in the order of the implementation list (relational, key-value, document,
+vector, AI, storage, cache, messaging, auth). Every bridge in the ledger's table is deleted. The status moves from
+Accepted to Implemented. Where the build differs from the text:
+
+- Phase 5 added three things the record did not name. The read window became one contract axis, one read plan and one
+  read executor (`docs/initiatives/data-spine/READ-WINDOW.md`, DATA-0170 amendment), replacing the per-axis receipt and
+  the two stream algorithms. One HTTP source tool (`HttpSource`) holds the route, credential and probe of six
+  HTTP-routed factories. An explicit `zen-garden://` intent is resolved by the node graph at reach (`ServiceIntent`).
+- A store that lacks a mechanism is served by the framework or warned about once; a read refuses only when the caller
+  marks it `Required`. The refusals audit of `RW6` found no remaining read refusal for a missing mechanism in
+  `Koan.Data.Core` except lexical search with a caller scope (register `R95`).
+- The adapter sizes landed above the estimates for 33 of 51 adapters. The owner accepted the gap with revised
+  estimates (decision `O5`, ledger entry `Z2`).
+- The proof of the rebuilt read path and of the cards from `RW2` on runs once, in the `C2` pass; the ledger lists what
+  that pass must prove. Open follow-ups are register rows, not parts of this record.

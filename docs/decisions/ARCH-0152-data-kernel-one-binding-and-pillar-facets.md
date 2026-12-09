@@ -4,14 +4,14 @@ slug: data-kernel-one-binding-and-pillar-facets
 type: ARCHITECTURE
 domain: architecture
 audience: [developers, architects, ai-agents]
-status: Accepted
+status: Implemented
 date: 2026-12-07
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-12-07
+  date_last_tested: 2026-12-09
   status: reviewed
-  scope: decision record of the 2026-12-07 architecture review after the vector phase of ARCH-0151; nothing in it is implemented yet. Statements about today's code come from working the tree at 5056333c0.
+  scope: decision record of the 2026-12-07 architecture review; implemented in ARCH-0151 phase 5 (cards M1 to M5 of the data-spine plan), section 2 amended to facets by concern and section 3 reduced (card M3)
 title: The data kernel hosts every family through one binding and operation contract; an Entity descriptor is a set of pillar facets; one ambient frame ends at the operation entry
 related:
   - ARCH-0151
@@ -218,3 +218,22 @@ previous one is green. Break-and-rebuild applies: no forwarding type, no `[Obsol
 - `src/Koan.Data.Core/AssemblyInfo.cs` grants `InternalsVisibleTo` to `Koan.Data.Vector`.
 - `src/Koan.Data.Vector/VectorService.cs` constructs `SourceBinding` inside `RentFamily`'s callback.
 - `src/Koan.Data.Core/Pipeline/DataOperationContext.cs` documents the second frame and its readers.
+
+## Amendment (2026-12-09): implemented; facets by concern
+
+Adapter convergence phase 5 closed this record. The status moves from Accepted to Implemented. Where the build differs
+from the text, with the owner's decision `O2` (2026-12-08):
+
+- **Section 2 reads "facets by concern", with pillars as consumers.** The descriptor is identity, a member table and a
+  facet registry. Three of the four facets (policy, search, storage) live in `Koan.Data.Core` because they compile from
+  the member table, which the descriptor builds before any facet exists; a member facet would have to exist before the
+  descriptor knows its members. A pillar reads the facet it needs and no other pillar's fields. See
+  `docs/initiatives/data-spine/PLAN.md` M2b and M2c.
+- **Section 3 is delivered in reduced form (card `M3`).** No operation plan type was added: the operation context
+  already reaches every store call through `PrimitivePath`. The five ambient reads below the entry are gone, and a store
+  binds a counterpart target from the container it is given. 67 reads of `EntityContext.Current` remain, all at an
+  entry; the ones a plan at the entry would fold are register rows `R90` and `R91`.
+- **Section 1** is built as `IBindingSource`, `IBindingLease`, `IBindingContext` and `IDataOperationContext` over
+  `SourceBindings`; the legacy repository path, `IDataAdapterFactory` and `IRecordStoreFactory` are deleted (`Z1`).
+- The read executor, one `ReadPlan` and the read window (phase 5, `RW1` to `RW7`) follow from sections 1 and 3 and
+  are recorded in `docs/initiatives/data-spine/READ-WINDOW.md`.

@@ -27,17 +27,15 @@ public abstract partial class DataAdapterConformance<TFixture>
             await LargeIdentitySets.AssertScoped(FastBulkCount);
         }
 
-        bool isPrimitive;
         bool hasBulk;
         var probeHost = await SharedHost();
         using (probeHost.Enter())
         {
             var caps = ResolveCapabilities<LargeIdentitySets.PlainBulkDoc, string>(probeHost.Services);
-            isPrimitive = caps.Primitive;
             hasBulk = caps.BulkRead || caps.BulkWrite || caps.BulkRemove;
         }
 
-        if (isPrimitive && hasBulk)
+        if (hasBulk)
             await AssertBulkFallbackParity();
     }
 
@@ -98,21 +96,13 @@ public abstract partial class DataAdapterConformance<TFixture>
     private async Task RunSetMembershipConvergence(bool includeLarge, bool onlyLarge)
     {
         RequireBackingStore();
-        bool isPrimitive;
         bool includeColumns;
-        bool requirePushdown;
 
         var probeHost = await SharedHost();
         using (probeHost.Enter())
         {
             var caps = ResolveCapabilities<SetMemberDoc, Guid>(probeHost.Services);
-            isPrimitive = caps.Primitive;
             includeColumns = caps.ColumnsLayout;
-            requirePushdown = !caps.Primitive
-                && caps.Query
-                && caps.FilterExecution.Kind == FilterExecutionKind.Native
-                && caps.FilterSupport.ScalarOperators.Contains(FilterOperator.In)
-                && caps.FilterSupport.ScalarOperators.Contains(FilterOperator.Nin);
         }
 
         if (includeColumns)
@@ -124,7 +114,7 @@ public abstract partial class DataAdapterConformance<TFixture>
                 offsetColumns: true,
                 clockColumns: true,
                 includeColumns: true,
-                requirePushdown: requirePushdown,
+                requirePushdown: false,
                 includeLarge: includeLarge,
                 onlyLarge: onlyLarge);
         }
@@ -136,12 +126,11 @@ public abstract partial class DataAdapterConformance<TFixture>
             await SetMembershipConvergence.AssertConverges(
                 host.Services,
                 includeColumns: false,
-                requirePushdown: requirePushdown,
+                requirePushdown: false,
                 includeLarge: includeLarge,
                 onlyLarge: onlyLarge);
         }
 
-        if (isPrimitive)
         {
             await using var hiddenHost = await Boot(HideOptionalStoreCapabilities);
             using var lease = Lease(NewPartition(onlyLarge ? "set-membership-scale-hidden" : "set-membership-hidden"));
@@ -166,25 +155,15 @@ public abstract partial class DataAdapterConformance<TFixture>
     private async Task RunCollectionSetConvergence(bool includeLarge, bool onlyLarge)
     {
         RequireBackingStore();
-        bool isPrimitive;
 
         var host = await SharedHost();
         using (host.Enter())
         using (Lease(NewPartition(onlyLarge ? "collection-set-scale" : "collection-set")))
         {
-            var caps = ResolveCapabilities<ListMemberDoc, string>(host.Services);
-            isPrimitive = caps.Primitive;
-            var requirePushdown = !caps.Primitive
-                && caps.Query
-                && caps.FilterExecution.Kind == FilterExecutionKind.Native
-                && caps.FilterSupport.CollectionOperators.Contains(FilterOperator.HasAny)
-                && caps.FilterSupport.CollectionOperators.Contains(FilterOperator.HasAll)
-                && caps.FilterSupport.CollectionOperators.Contains(FilterOperator.HasNone);
-
             foreach (var note in await CollectionSetConvergence.AssertConverges(
                          host.Services,
                          doublesCompareExactly: true,
-                         requirePushdown: requirePushdown,
+                         requirePushdown: false,
                          includeLarge: includeLarge,
                          onlyLarge: onlyLarge))
             {
@@ -192,7 +171,6 @@ public abstract partial class DataAdapterConformance<TFixture>
             }
         }
 
-        if (isPrimitive)
         {
             await using var hiddenHost = await Boot(HideOptionalStoreCapabilities);
             using var lease = Lease(NewPartition(onlyLarge ? "collection-set-scale-hidden" : "collection-set-hidden"));
@@ -343,42 +321,17 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task IdentitySeekConvergence_streams_consistently_across_writes()
     {
         RequireBackingStore();
-        bool isPrimitive;
-        bool boundedPaging;
 
         var host = await SharedHost();
         using (host.Enter())
         using (Lease(NewPartition("identity-seek")))
         {
-            var caps = ResolveCapabilities<SeekText, string>(host.Services);
-            isPrimitive = caps.Primitive;
-            boundedPaging = caps.BoundedPaging;
-
-            if (isPrimitive || boundedPaging)
-            {
-                await IdentitySeekConvergence.AssertKeyedStreamsFollowStoreOrder();
-                await IdentitySeekConvergence.AssertDeletesDuringReadSkipNothing();
-                await IdentitySeekConvergence.AssertInsertsDuringReadRepeatNothing();
-                await IdentitySeekConvergence.AssertStreamAndRemoveVisitsEveryRow();
-            }
-            else
-            {
-                var returned = false;
-                Func<Task> act = async () =>
-                {
-                    await foreach (var _ in Data<SeekText, string>.AllStream(batchSize: 2))
-                    {
-                        returned = true;
-                        break;
-                    }
-                };
-                await act.Should().ThrowAsync<QueryStreamRejectedException>();
-                returned.Should().BeFalse();
-                return;
-            }
+            await IdentitySeekConvergence.AssertKeyedStreamsFollowStoreOrder();
+            await IdentitySeekConvergence.AssertDeletesDuringReadSkipNothing();
+            await IdentitySeekConvergence.AssertInsertsDuringReadRepeatNothing();
+            await IdentitySeekConvergence.AssertStreamAndRemoveVisitsEveryRow();
         }
 
-        if (isPrimitive)
         {
             await using var hiddenHost = await Boot(HideOptionalStoreCapabilities);
             using var lease = Lease(NewPartition("identity-seek-hidden"));

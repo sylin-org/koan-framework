@@ -35,7 +35,6 @@ public sealed class PrimitivePathUpsertOutcomeAndCapabilitiesSpec
         IQueryRepository<SampleGuidEntity, Guid>,
         IInsertOnlyRepository<SampleGuidEntity, Guid>,
         IConditionalWriteRepository<SampleGuidEntity, Guid>,
-        IMutationOutcomeRepository<SampleGuidEntity, Guid>,
         IBulkRemove<Guid>,
         IInstructionExecutor<SampleGuidEntity>
     {
@@ -56,7 +55,6 @@ public sealed class PrimitivePathUpsertOutcomeAndCapabilitiesSpec
         public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<MutationResult<SampleGuidEntity, Guid>> Insert(SampleGuidEntity model, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> ConditionalReplace(SampleGuidEntity model, Filter guard, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<MutationResult<SampleGuidEntity, Guid>> UpsertWithOutcome(SampleGuidEntity model, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<int> RemoveMany(IReadOnlyList<RecordKey<Guid>> keys, ContainerName container, CancellationToken ct) => throw new NotSupportedException();
         public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default) => throw new NotSupportedException();
     }

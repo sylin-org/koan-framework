@@ -77,7 +77,7 @@ public abstract partial class DataAdapterConformance<TFixture>
         const string heldTitle = "stream-held";
 
         var capabilityIds = ResolveCapIds(host.Services, out var capabilities);
-        if (capabilities.Primitive && !capabilities.BoundedPaging)
+        if (!capabilities.BoundedPaging)
         {
             await RealizeStream();
             return;
@@ -374,18 +374,9 @@ public abstract partial class DataAdapterConformance<TFixture>
         var host = await SharedHost();
         using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("filter"));
-        var caps = ResolveCapabilities<ConvergenceWidget, string>(host.Services);
 
-        if (!caps.Primitive && caps.Query && caps.FilterExecution.Kind == FilterExecutionKind.Native && caps.HasFilter)
-        {
-            var expectsHasContains = caps.FilterSupport.CollectionOperators.Contains(FilterOperator.HasContains);
-            await FilterConvergence.AssertPushesDown(host.Services, expectsHasContainsPushdown: expectsHasContains);
-        }
-        else
-        {
-            await FilterConvergence.AssertConverges();
-            await FilterConvergence.AssertHasContainsConverges();
-        }
+        await FilterConvergence.AssertConverges();
+        await FilterConvergence.AssertHasContainsConverges();
     }
 
     [Fact]
@@ -395,20 +386,11 @@ public abstract partial class DataAdapterConformance<TFixture>
         var host = await SharedHost();
         using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("sort"));
-        var caps = ResolveCapabilities<SortedWidget, string>(host.Services);
 
         await SortPushdownConvergence.AssertScalarOrderingThroughPages();
         await SortPushdownConvergence.AssertPages();
 
-        if (caps.Primitive || caps.BoundedPaging)
-            await SortPushdownConvergence.AssertStreams();
-
-        if (!caps.Primitive && caps.Query && caps.FilterExecution.Kind == FilterExecutionKind.Native)
-        {
-            await SortPushdownConvergence.AssertScalarOrderingConverges(host.Services);
-            await SortPushdownConvergence.AssertConverges(host.Services);
-            await SortPushdownConvergence.AssertNothingFallsBack(host.Services);
-        }
+        await SortPushdownConvergence.AssertStreams();
     }
 
     [Fact]
@@ -417,7 +399,6 @@ public abstract partial class DataAdapterConformance<TFixture>
         RequireBackingStore();
         await using var host = await Boot();
         using var lease = Lease(NewPartition("pushdown-guard"));
-        var caps = ResolveCapabilities<ConvergenceWidget, string>(host.Services);
 
         await ConvergenceWidget.UpsertMany(
         [
@@ -435,10 +416,7 @@ public abstract partial class DataAdapterConformance<TFixture>
             page.Select(static w => w.Id).Should().Equal("pg2", "pg1");
         }
 
-        if (!caps.Primitive && caps.Query && caps.FilterExecution.Kind == FilterExecutionKind.Native && caps.HasFilter)
-            await PushdownGuard.NothingFallsBack(host.Services, "ordinary equality filter and page", RunWork);
-        else
-            await RunWork();
+        await RunWork();
     }
 
     [Fact]
@@ -485,12 +463,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         var host = await SharedHost();
         using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("dict-keys"));
-        var caps = ResolveCapabilities<MetabagProbe, string>(host.Services);
 
-        if (!caps.Primitive && caps.Query && caps.FilterExecution.Kind == FilterExecutionKind.Native && caps.HasFilter)
-            await DictionaryKeyConvergence.AssertPushesDown(host.Services);
-        else
-            await DictionaryKeyConvergence.AssertConverges();
+        await DictionaryKeyConvergence.AssertConverges();
     }
 
     [Fact]

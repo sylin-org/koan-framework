@@ -1,5 +1,15 @@
 # Data-adapter playbook
 
+> **Status (2026-12-09).** This playbook was written before the adapter convergence (ARCH-0151), which is now
+> implemented, and it still names contracts that are deleted. Where it and the code disagree, the code wins. Current
+> contracts: a record store implements `IDataStore<TEntity, TKey>` with `IStoreQuery` and its `Window` declaration, and
+> its factory implements `IDataStoreFactory` and declares capabilities as claims (`DataCapabilityIds`); there is no
+> `IDataAdapterFactory`, `IRecordStoreFactory`, `IDescribesCapabilities` or `DataCaps` any more. An HTTP-routed factory
+> calls `HttpSource` (`Koan.Data.Core`) for its route, credential and probe, and a failure is classified by code
+> through a `FailureMap`. Relational stores derive `RelationalConformance<TFixture>`. The design is in
+> `docs/initiatives/adapter-convergence/specs/` (`data.md`, `relational.md`, `document.md`) and in
+> `docs/engineering/adapter-standards.md`. Rewriting this file onto those contracts is open (ledger, card `Z3`).
+
 Authority: `docs/architecture/data-adapter-development-primer.md` (status current), corrected against
 the code as shipped — the primer lags the tree in places, and current code wins. This file is the
 distilled, agent-executable form of its "Build a new adapter" route. Where this file and the primer
@@ -115,7 +125,7 @@ unclaimed and rejects correctively.
 
 ```text
 src/Connectors/Data/<Name>/
-  <Provider>AdapterFactory.cs        IDataAdapterFactory (+ IDataSourceIntegrationFactory when claimed)
+  <Provider>AdapterFactory.cs        IDataStoreFactory (+ IDataSourceIntegrationFactory when claimed)
   <Provider>ConnectionFactory.cs     native connection/pool owner (when not substrate-owned)
   <Provider>Options.cs               typed configuration
   <Provider>OptionsSetup.cs          IConfigureOptions<> binding from Koan:Data:<Provider>:*
@@ -152,7 +162,7 @@ honor a different one).
 
 Implement `IDataRepository<TEntity,TKey>` + `IQueryRepository<TEntity,TKey>`, plus the earned
 interfaces the exemplar carries: `IRawQueryRepository`, `IOptimizedDataRepository`,
-`IConditionalWriteRepository`, `IInstructionExecutor`, `IDescribesCapabilities`, `IBulkUpsert<TKey>`,
+`IConditionalWriteRepository`, `IInstructionExecutor`, `IBulkUpsert<TKey>`,
 `IBulkDelete<TKey>`, `IHeldTransactionProvider` (`DataCaps.Write.HeldTransaction` on the factory
 when the store holds one native transaction across awaited calls), and
 `ILexicalSearchRepository<TEntity, TKey>` (`IFullTextSearchRepository` in DATA-0175, paired with

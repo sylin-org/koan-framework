@@ -15,7 +15,6 @@ internal sealed record StorePathCapabilities<TEntity>(
     IIndexStore? IndexStore = null)
     where TEntity : class
 {
-    public bool Primitive => Bound.Primitive;
     public bool Query => Bound.Query;
     public bool BoundedCandidates => Bound.BoundedCandidates;
     public bool Aggregate => Bound.Aggregate;

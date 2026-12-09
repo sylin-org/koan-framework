@@ -99,7 +99,6 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         var bound = new DataCapabilities
         {
             Owner = name,
-            Primitive = true,
             Persistent = !profile.MemoryResident,
             SingleWriterProcess = profile.SingleWriterProcess,
             Query = true,

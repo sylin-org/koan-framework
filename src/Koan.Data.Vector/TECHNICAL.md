@@ -26,10 +26,11 @@ host caches bounded by host lifetime rather than global application lifetime.
 ## Repository and isolation pipeline
 
 `VectorService.TryGetRepository<TEntity,TKey>()` resolves the elected factory, source, and repository once for the
-operation shape, then applies `ScopedVectorRepository` where segmentation requires it. Metadata stamps and read
-filters enforce row-scoped dimensions; unsupported required filtering fails closed.
+operation shape, then runs every operation through the VectorPipeline<TEntity,TKey> over the elected store. The pipeline
+stamps metadata and composes read filters for row-scoped dimensions; a clause the store did not declare is a residual Koan
+evaluates over widening candidates, and a required filter the store cannot apply fails closed.
 
-`VectorAdapterNaming` is the single connector-facing naming chokepoint. It folds ambient partition, container-axis
+The binding's `StorageVariants` is the single naming chokepoint (`VectorAdapterNaming` was deleted in the adapter convergence). It folds ambient partition, container-axis
 particles, and routed database source through the shared `StorageNameGenerator` and provider naming capability. A
 static provider option that pins a collection/index name bypasses those folds; the runtime emits one corrective
 warning per entity type when that pin defeats active isolation.
@@ -63,6 +64,6 @@ reports the configured default-provider posture and connector modules report the
 
 ## Inside a held transaction
 
-A vector store cannot join `EntityContext.Hold`, so `ScopedVectorRepository` refuses every vector write while a hold is open: the write would
+A vector store cannot join `EntityContext.Hold`, so `VectorPipeline` refuses every vector write while a hold is open: the write would
 run at once and survive the hold's rollback. Reads go on, and writes after the hold has committed go ahead
 ([DATA-0166](../../docs/decisions/DATA-0166-a-scope-can-hold-a-native-transaction-from-its-start.md)).

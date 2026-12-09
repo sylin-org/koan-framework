@@ -17,7 +17,6 @@ public sealed record DataCapabilities
     private static readonly FilterExecutionProfile DefaultFilterExecution = new(FilterExecutionKind.Native);
 
     public string Owner { get; init; } = "unknown";
-    public bool Primitive { get; init; }
     public bool Persistent { get; init; }
     public bool SingleWriterProcess { get; init; }
 

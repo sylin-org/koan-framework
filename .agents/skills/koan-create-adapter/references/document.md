@@ -1,5 +1,15 @@
 # Document-adapter playbook
 
+> **Status (2026-12-09).** This playbook was written before the adapter convergence (ARCH-0151), which is now
+> implemented, and it still names contracts that are deleted. Where it and the code disagree, the code wins. Current
+> contracts: a record store implements `IDataStore<TEntity, TKey>` with `IStoreQuery` and its `Window` declaration, and
+> its factory implements `IDataStoreFactory` and declares capabilities as claims (`DataCapabilityIds`); there is no
+> `IDataAdapterFactory`, `IRecordStoreFactory`, `IDescribesCapabilities` or `DataCaps` any more. An HTTP-routed factory
+> calls `HttpSource` (`Koan.Data.Core`) for its route, credential and probe, and a failure is classified by code
+> through a `FailureMap`. Relational stores derive `RelationalConformance<TFixture>`. The design is in
+> `docs/initiatives/adapter-convergence/specs/` (`data.md`, `relational.md`, `document.md`) and in
+> `docs/engineering/adapter-standards.md`. Rewriting this file onto those contracts is open (ledger, card `Z3`).
+
 Authority: `docs/architecture/data-adapter-development-primer.md`, corrected against the code. This
 playbook was derived from the assessed document exemplars (**Mongo** — the full document adapter,
 `src/Connectors/Data/Mongo/`) and proven by **CouchDB** (`src/Connectors/Data/CouchDb/` — pure
@@ -40,7 +50,7 @@ package mechanics) apply unchanged; this file covers only what differs on the do
 ## Repository surface (copy Mongo's shape)
 
 `IDataRepository`, `IQueryRepository`, `IOptimizedDataRepository`, `IConditionalWriteRepository`,
-`IInstructionExecutor`, `IDescribesCapabilities`, `IBulkUpsert<TKey>`, `IBulkDelete<TKey>`;
+`IInstructionExecutor`, `IBulkUpsert<TKey>`, `IBulkDelete<TKey>`;
 `IBoundedStoreQuery` + `DataCaps.Query.ProviderBoundedPaging` only with a real server-side
 cursor (Mongo has one; unannounced = fail-closed, proven by the AODB suite).
 

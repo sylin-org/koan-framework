@@ -4,7 +4,7 @@ domain: framework
 title: "Koan durable working memory"
 audience: [maintainers, architects, ai-agents]
 status: current
-last_updated: 2026-12-02
+last_updated: 2026-12-09
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-20
@@ -755,3 +755,35 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   non-ASCII keys silently matched nothing even after the injection was closed. Before adding a helper to an
   adapter, look for the level (core, data, relational, document) where every adapter already needs it, and put
   the proof in the shared test kit so each store runs it. (2026-12-02)
+- **Two branches of one algorithm let the guards stay on the branch nobody uses.** `QueryStreamCoordinator` held a
+  primitive loop and a legacy loop; every store had moved to the first, and the refusals for a store that ignores the
+  seek lived in the second. A fake that was only a legacy repository kept the suite green, and a store that ignored the
+  seek would have streamed forever (a test process reached 20 GB). Keep one algorithm, put the guards on it, and give a
+  test that can fail to end its own timeout in the test, not in the person running it. (adapter convergence `S1`,
+  2026-12-08)
+- **"Every card done" is not the outcome until the whole tree is measured.** About 290 commits went in with focused
+  proofs and no whole-solution run; the first one (`C1`, 10,689 specs) found four convergence regressions (a probe
+  template on the old factory contract, a required zen-garden intent with no owner after a rebuild, a partition hashed
+  case-sensitively, a provisioning gate reading the process environment) and six fixtures that probe a container and
+  then bind it. Each regression sat behind a green focused suite. The size measure (`Z2`) likewise found 33 of 51
+  adapters above twice their estimate, which no card had been asked to watch. (2026-12-09)
+- **A read has one judge for the window, declared per order and applied whole.** A store declares which orders it
+  judges (`WindowSupport.Judges`) and where it puts nulls; it takes the order, the seek and the take together or none of
+  them, and Koan applies the rest. A partial sort or a per-axis receipt allowed a store to seek while Koan ordered, so
+  one page could skip or repeat rows. One compiled `ReadPlan` and one executor serve every verb; the parallel planner
+  and its per-axis facts were deleted in `RW6` so a spec cannot pass on dead code. A read refuses only when the
+  caller marks the capability `Required`. See the `docs/initiatives/adapter-convergence/LEDGER.md` entries `RW2` to
+  `RW7`. (2026-12-09)
+- **A required intent resolves in the graph at reach, never in options, and a failure that waiting can fix is retried.**
+  `zen-garden://` and `auto` are routes; `AdapterGraph.Reach` resolves them once for every node, and an options type
+  that discovers or throws on an intent has two owners. The discovery result says whether waiting can help
+  (`UntilChanged`): a container still starting is retried, an invalid intent waits for a change. (`ZG`, 2026-12-09)
+- **Ask the server before acting, and classify by code, never by message text.** A lost create race is recognized by a
+  code in the store's one failure map (Mongo 48, 68, 85, 86 as `Conflict`). Redis gives no code, so RedisVector asks
+  `FT._LIST` before creating or reading an index and asks `COMMAND INFO FT.CREATE` before probing Search. A copy of the
+  same `NodeNotReadyException` entry in 20 failure maps had drifted (`MissingDependency` retried on some stores and
+  failed on others); the owner is Core. (`E8`, `F3`, 2026-12-09)
+- **Implement, compile, cluster, then test once.** From `RW2` on the cards were built and compiled in batch and proved
+  together in the final pass (owner instruction, 2026-12-09), so each ledger entry lists what that pass must prove,
+  including the specs that were edited blind. A review that reads the diff finds defects the focused runs do not (the
+  `RW2` review withdrew the claim that no executor decision changed). (2026-12-09)

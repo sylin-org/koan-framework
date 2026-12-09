@@ -4,7 +4,7 @@ domain: engineering
 title: "Deferred Capabilities & Prototype Post-Mortem"
 audience: [maintainers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
+last_updated: 2026-12-09
 framework_version: v1.0.0
 validation: 2026-11-27
 ---
@@ -132,3 +132,75 @@ Provide `koan up` / `koan doctor` Docker Compose topology provisioning and `.NET
 
 ### Greenfield Re-Entry Design
 - Integrate `.NET Aspire` via a thin, standard `Aspire.Hosting` integration package that feeds connection strings into `IConfiguration` (`ConnectionStrings:{source}`), where Koan's `ServiceDiscoveryCoordinator` already resolves them without custom parsers.
+
+---
+
+## 9. Adapter size beyond twice the estimate (adapter convergence `Z2`)
+
+### Original Intent
+The adapter convergence ([ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md)) set each
+adapter an estimate of the lines it keeps once the layers hold the shared work. The measure of 2026-12-09
+(`docs/initiatives/adapter-convergence/LEDGER.md`, entry `Z2`) found 33 of 51 adapters above twice their estimate.
+
+### Why This Is Deferred
+Most of those adapters are explained by the four parts the estimates name: store spelling, the store class, the
+factory and options. Eight keep a part outside them. The owner accepted the gap with revised estimates and ruled that
+an adapter with such a part is recorded here, not given a card (decision `O5`).
+
+| Adapter | Lines now | Part outside the named four | What would reduce it |
+|---|---|---|---|
+| Firebird | 2,009 | parameter binder 398 | the binder's type mapping moves into the relational layer if a second dialect needs it |
+| Mongo | 3,928 | codec 483, schema 428, values 227, inspector 200, neutral reader 118, source integration 108 (1,564) | a shared document-side owner for the inspector, neutral reader, schema and source-integration roles |
+| Couchbase | 2,520 | clusters 226, schema 180, inspector 123, neutral reader 119, source integration 104 (752) | the same shared owner as Mongo; both repeat the four roles |
+| CouchDB | 2,171 | HTTP client 482, endpoint 101 (583) | the client beside a shared HTTP document-store client, if a second HTTP document store appears |
+| Redis (record) | 1,199 | entity plan 150, source integration 123 (273) | the key-value layer's plan, if a second key-value store needs the same plan |
+| DynamoDB | 1,915 | tables 204, clients 173, batching 136 (513); options 262 | the AWS shared source (`src/Connectors/Shared/Aws`) takes clients, if S3 shares them |
+| Storage Local | 747 | retention sweep 195 | none planned: the sweep is a feature the estimate did not count |
+| Auth Microsoft | 210 | issuer rule 182 | none planned: Microsoft's issuer validation is its own rule |
+
+The DuckDB analytics sink (698 lines) is a separate capability that the baseline already counts apart from the
+adapter.
+
+### Greenfield Re-Entry Design
+- A reduction is a card only when a second adapter needs the same code, so that the shared owner is designed from two
+  users and not from one. Until then the revised estimates in the ledger entry stand.
+- The next measure (`C2`, or the next initiative's baseline) compares each adapter with its revised estimate.
+
+---
+
+## 10. Adapter convergence register rows and card `F4` (adapter convergence `C2`)
+
+### Original Intent
+The adapter convergence ([ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md),
+[ARCH-0152](../decisions/ARCH-0152-data-kernel-one-binding-and-pillar-facets.md)) kept a consolidation register. At `C2`
+(`docs/initiatives/adapter-convergence/LEDGER.md`, entry "C2 register closure") every row was closed with code or
+evidence, or moved here. These are the moved rows. Each waits for a pull, not a schedule: a defect, an application
+need, or the next data-spine plan.
+
+### Why This Is Deferred
+Each row needs a design decision, a card larger than a register fix, or evidence only a Docker run or a measure
+gives. Owner decision `O18` (2026-12-09) put card `F4` here.
+
+| Rows | What stays open | Why it waits | What would close it |
+|---|---|---|---|
+| `F4` (`R97`, `R98`, `R99`) | Thirteen non-relational factories repeat the misconfigured descriptor, the `auto` test, the provisioning-consent read (ten places) and the `NodeNotReadyException` entry of their failure map (twenty copies that disagree: `MissingDependency` is `NotFound` in five stores and `Unreachable`, which retries, in eleven). A store that parses its own connection string still receives `zen-garden://` | Decision `O18`: backlog. It changes the classification of five failure maps and needs `forge-verify` on nine adapters | Card `F4` from the `F3` proposal: `ServiceIntent.IsUnresolved` and the binding's `Route(configured)` (`R97`), Core classifies `NodeNotReadyException` once (`R98`, with a ruling on whether `MissingDependency` retries), `DataSourcePlan.ProvisionConsent` is the one read (`R99`); `forge-verify` on the nine adapters |
+| `R90`, `R91` | Lifecycle hooks carry no `DataOperationContext`; entries read the ambient a second time in one call | A hook context that carries the operation is design work | The next data-spine plan |
+| `R92` | `TablesAtBoot`, `TtlPurgeService` and `LexicalIndexHealthContributor` ready every Entity the process discovered, not the Entities the host composed | No host-scoped Entity set exists; `EntityCatalog`, `DataApplicationManifest` and `KoanRegistry` are process-wide in membership | A host-scoped Entity set compiled at composition, read by the three consumers |
+| `R93` | A fresh relational host judges a window from the mapping before the first bind; execution re-checks the bound traits and refuses the first window on a column that does not keep order (`SqliteStoredEncodingsSpec`) | `ReadExecutor` does not bind the store before it compiles the plan (checked at `C2`); binding is I/O and needs a store-side prepare step that no contract names | A prepare step on the store contract that the executor awaits before `ReadPlan.Compile`; then `SqliteStoredEncodingsSpec` expects a served result |
+| `R94` | `ReadScopeFilter` still merges the isolation and non-isolation scopes into one filter (checked at `C2`); `ReadScopeFold.Classes` is specified but no read consumes the pinned, movable and Koan-only classes | The read plan and every `ReadScopeFilter` caller (about twenty) change together | A card in the next data-spine plan: the plan carries the classified scope, and `ReadScopeFilter` goes |
+| `R95` | Lexical `Search` refuses a caller scope that leaves a residual after `FilterSplitter.Split` | A residual needs candidate loading and widening, a new read path | The vector residual treatment once lexical matches can be loaded and judged |
+| `R96` | Couchbase declares no null placement, so a seek across a nullable member is judged by Koan | Needs a live Couchbase | Spell the order term `IFMISSING(expr, NULL)`, declare `NullPlacement.Low`, and a container test with a document that lacks the member beside one that holds null, streamed and keyset-paged |
+| `R100` | Six `RW5` changes have no spec that fails without them | The proof is a run, and the `C2` clustered rerun reads existing assertions | After the rerun: a spec per change that fails on the old code, where the rerun shows none does |
+| `R101` | A descending string seek on a nulls-low store adds an `OR IS NULL` disjunct that may weaken index range use | Needs a large table and a plan read; no change before a measure | A measured plan on a large relational table |
+| `R102` | Six fixtures still probe a container and then bind it (`Auth.Integration`, `Auth.Server`, Chroma, ElasticSearch, `AiSeveralServersSpec`, `RootTrustSpec`) | Each change is proved only with its container | Bind first and let the host's node probe it, or take the endpoint from the fixture's readiness; proved in a Docker run |
+| `R103`, `R70` | The 29 Docker suites keep `DisableTestParallelization` for a reason `T4` and `T6` removed | Removing it is proved only by a Docker rerun | Remove the attribute per suite and rerun; a suite stays serial only for a named external, singular resource |
+| `R66` | `LocalFileClassificationKeyProvider.Save` commits with `File.Move(overwrite)`, which Windows refuses while a reader holds the target | `LocalRoute.Replace` is asynchronous and `Save` runs synchronously under a lock; the fix is a synchronous Core overload (a Core change) | A synchronous `LocalRoute` replace in Core, used by the provider |
+| `R49` | `FieldPolicy.Resolve(MemberInfo)` is read for Entity members in 24 places outside the data layer beside `EntityMember.Policy` | A sweep across Web, MCP and AI readers | Each reader reads `EntityMember.Policy` through `EntityDescriptor.MemberOf` |
+| `R53` | Storage restates the case rule as `StorageNameCasing` beside Core `NameCasing` | A Storage contract change | `StorageNameCasing` becomes Core `NameCasing` under the profile's `NameGrammar` |
+| `R56` | `EntityDescriptor.Family` holds admitted variants as process-wide state | No action unless two hosts in one process need different variant sets | A spec that needs two hosts with different variant sets, then the move to `EntityCatalog` |
+
+### Greenfield Re-Entry Design
+- `F4` is built after a ruling on whether a `MissingDependency` node retries, because that ruling decides the
+  one Core classification that replaces the twenty copies.
+- The data-spine rows (`R90` to `R95`) belong to one plan: the operation and the classified scope travel in the
+  read plan and the hook context, and the ambient reads that remain go.

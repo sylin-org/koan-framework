@@ -1,5 +1,15 @@
 # Vector-adapter playbook
 
+> **Status (2026-12-09).** This playbook was written before the adapter convergence (ARCH-0151), which is now
+> implemented, and it still names contracts that are deleted. Where it and the code disagree, the code wins. Current
+> contracts: a vector store implements `IVectorStore<TKey>` and `IVectorSpaceShape`, and `IFilteredNearest<TNode>` for
+> filters spelled through `FilterWalker`; `VectorPipeline<TEntity, TKey>` owns isolation and naming, so there is no
+> `ScopedVectorRepository`, `VectorAdapterNaming`, `VectorCaps` or `IDescribesCapabilities`; an undeclared filter clause
+> is a residual Koan evaluates over widening candidates; the suite to derive is `VectorConformance<TFactory>`, not
+> `VectorAodbConformanceSpecsBase`. An HTTP-routed factory calls `HttpSource` (`Koan.Data.Core`). The design is in
+> `docs/initiatives/adapter-convergence/specs/vector.md` and `docs/engineering/adapter-standards.md`. Rewriting this
+> file onto those contracts is open (ledger, card `Z3`).
+
 Authority: the vector plane's own code (`Koan.Data.Vector.Abstractions`, `Koan.Data.Vector`), the
 shared oracle, and the assessed HTTP exemplar **Qdrant** (`src/Connectors/Data/Vector/Qdrant/`,
 proven by `Koan.Data.VectorAdapterSurface.Qdrant.Tests`). This playbook was written first from the
@@ -44,7 +54,7 @@ AOT, staging discipline) apply unchanged; this file covers only the vector seam.
 
 - The adapter implements `IVectorSearchRepository<TEntity,TKey>` (the ratified contract:
   `Save`/`Get`/`Delete`/`Search`/`Clear`/`Sync`/`VectorEnsureCreated` over `VectorScope`) plus
-  `IDescribesCapabilities`. Legacy surface (`Upsert`, `Search(VectorQueryOptions)`,
+  a capability declaration. Legacy surface (`Upsert`, `Search(VectorQueryOptions)`,
   `GetEmbeddings`, `ExportAll`, `Flush`) has default throws — Qdrant implements only `GetEmbedding`
   (by-id embedding read) and declines the rest; inherit the defaults rather than inventing semantics.
 - The **decorator does the isolation work** (`Koan.Data.Vector/ScopedVectorRepository.cs`): it
