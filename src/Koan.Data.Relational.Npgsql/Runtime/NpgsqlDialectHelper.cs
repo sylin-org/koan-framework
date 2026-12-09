@@ -258,7 +258,7 @@ public static class NpgsqlDialectHelper
             return true;
 
         builder.Database = maintenanceDatabase;
-        builder.Pooling = false;
+        NpgsqlConnector.BoundMaintenancePool(builder);
         await using var maintenance = new NpgsqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);
         await using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = $1", maintenance)
@@ -280,7 +280,7 @@ public static class NpgsqlDialectHelper
             throw new InvalidOperationException(
                 "PostgreSQL reported a missing database, but no database name is configured. Set Database in the source connection string before automatic provisioning.");
         builder.Database = maintenanceDatabase;
-        builder.Pooling = false;
+        NpgsqlConnector.BoundMaintenancePool(builder);
         await using var maintenance = new NpgsqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);
         await using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = $1", maintenance)

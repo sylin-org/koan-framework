@@ -15,7 +15,7 @@ namespace Koan.Data.Connector.MySql;
 /// <summary>
 /// Published MySQL / MariaDB <see cref="IRelationalConnector"/> (Rel §2, §5; RL12): owns normalized connection strings
 /// with found-rows semantics (<c>UseAffectedRows=false</c>), opens pooled (<see cref="ConnectionUse.Shared"/>) or
-/// unpooled (<see cref="ConnectionUse.Dedicated"/> / <see cref="ConnectionUse.ReadOnly"/>) <see cref="MySqlConnection"/>
+/// separately pooled (<see cref="ConnectionUse.Dedicated"/> / <see cref="ConnectionUse.ReadOnly"/>) <see cref="MySqlConnection"/>
 /// instances, runs registered <see cref="OnOpen"/> hooks per route, and exposes unit-key, redaction, and
 /// maintenance-probe helpers.
 /// </summary>
@@ -28,7 +28,7 @@ public sealed class MySqlRelationalConnector : IRelationalConnector
     public async ValueTask<DbConnection> Open(RelationalRoute route, ConnectionUse use, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(route);
-        var connection = CreateConnection(route.ConnectionString, unpooled: use != ConnectionUse.Shared);
+        var connection = CreateConnection(route.ConnectionString, use);
         try
         {
             await connection.OpenAsync(ct).ConfigureAwait(false);
@@ -60,12 +60,28 @@ public sealed class MySqlRelationalConnector : IRelationalConnector
     }
 
     /// <summary>Creates an un-opened <see cref="MySqlConnection"/> from a connection string or <c>mysql://</c> URI.</summary>
-    public MySqlConnection CreateConnection(string connectionString, bool unpooled = false)
+    public MySqlConnection CreateConnection(string connectionString, ConnectionUse use = ConnectionUse.Shared)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         var builder = Build(connectionString);
-        if (unpooled) builder.Pooling = false;
+        // Dedicated and read-only opens pool apart from the shared pool (a distinct ApplicationName keys a
+        // distinct MySqlConnector pool); sessions reset on return, so isolation holds without a socket per use.
+        if (use == ConnectionUse.Dedicated) builder.ApplicationName = "Koan.Dedicated";
+        else if (use == ConnectionUse.ReadOnly) builder.ApplicationName = "Koan.ReadOnly";
         return new MySqlConnection(builder.ConnectionString);
+    }
+
+    /// <summary>
+    /// Maintenance connections (probes, provisioning) pool in a small short-lived pool of their own: an unpooled
+    /// connection per probe leaves one TCP socket in TIME_WAIT per call and exhausts ephemeral ports under load.
+    /// </summary>
+    internal static void BoundMaintenancePool(MySqlConnectionStringBuilder builder)
+    {
+        builder.Pooling = true;
+        builder.MaximumPoolSize = 4;
+        builder.MinimumPoolSize = 0;
+        builder.ConnectionIdleTimeout = 5;
+        builder.ApplicationName = "Koan.Maintenance";
     }
 
     /// <summary>Quotes a MySQL identifier using backtick escaping.</summary>
@@ -195,7 +211,7 @@ public sealed class MySqlRelationalConnector : IRelationalConnector
     {
         var builder = Build(connectionString);
         builder.Database = string.Empty;
-        builder.Pooling = false;
+        BoundMaintenancePool(builder);
         return builder.ConnectionString;
     }
 
@@ -208,7 +224,7 @@ public sealed class MySqlRelationalConnector : IRelationalConnector
             return false;
 
         builder.Database = string.Empty;
-        builder.Pooling = false;
+        BoundMaintenancePool(builder);
         await using var maintenance = new MySqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new MySqlCommand(

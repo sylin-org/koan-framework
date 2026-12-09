@@ -13,7 +13,7 @@ namespace Koan.Data.Relational.Npgsql;
 /// <summary>
 /// Published PostgreSQL-wire <see cref="IRelationalConnector"/> (Rel §2, §5; RL8): owns one pooled
 /// <see cref="NpgsqlDataSource"/> per normalized route through Core's <see cref="RouteHolder{TClient}"/>, opens
-/// shared (pooled) or dedicated/read-only (unpooled) connections, runs <see cref="OnOpen"/> initializers (shared by
+/// shared (pooled) or dedicated/read-only connections (each in a pool of its own), runs <see cref="OnOpen"/> initializers (shared by
 /// PostgreSQL, CockroachDB, and PgVector), and exposes the Npgsql quoting and maintenance-probe helpers.
 /// </summary>
 public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncDisposable
@@ -54,8 +54,8 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
         NpgsqlConnection connection = use switch
         {
             ConnectionUse.Shared => await state.DataSource.OpenConnectionAsync(ct).ConfigureAwait(false),
-            ConnectionUse.Dedicated => await OpenUnpooled(state.DedicatedConnectionString, ct).ConfigureAwait(false),
-            ConnectionUse.ReadOnly => await OpenUnpooled(state.ReadOnlyConnectionString, ct).ConfigureAwait(false),
+            ConnectionUse.Dedicated => await state.Dedicated.OpenConnectionAsync(ct).ConfigureAwait(false),
+            ConnectionUse.ReadOnly => await state.ReadOnly.OpenConnectionAsync(ct).ConfigureAwait(false),
             _ => throw new ArgumentOutOfRangeException(nameof(use), use, null)
         };
 
@@ -166,7 +166,7 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
     {
         var builder = Build(connectionString);
         builder.Database = maintenanceDatabase;
-        builder.Pooling = false;
+        BoundMaintenancePool(builder);
         return builder.ConnectionString;
     }
 
@@ -285,6 +285,19 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
     private static string NormalizeConnectionString(string value)
         => Build(value).ConnectionString;
 
+    /// <summary>
+    /// Maintenance connections (probes, provisioning) pool in a small short-lived pool of their own: an unpooled
+    /// connection per probe leaves one TCP socket in TIME_WAIT per call and exhausts ephemeral ports under load.
+    /// </summary>
+    internal static void BoundMaintenancePool(NpgsqlConnectionStringBuilder builder)
+    {
+        builder.Pooling = true;
+        builder.MaxPoolSize = 4;
+        builder.MinPoolSize = 0;
+        builder.ConnectionIdleLifetime = 5;
+        builder.ApplicationName = "Koan.Maintenance";
+    }
+
     private static ValueTask<RouteState> OpenRouteState(string holderKey, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -292,25 +305,15 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
         var shared = builder.ConnectionString;
         var dataSource = new NpgsqlDataSourceBuilder(shared).Build();
 
-        var unpooledBuilder = new NpgsqlConnectionStringBuilder(shared) { Pooling = false };
-        var unpooled = unpooledBuilder.ConnectionString;
-        return ValueTask.FromResult(new RouteState(dataSource, unpooled, unpooled));
+        // Dedicated and read-only opens pool apart from the shared pool (a distinct ApplicationName keys a distinct
+        // pool); Npgsql resets session state on return, so isolation holds without a socket per transaction.
+        var dedicated = new NpgsqlDataSourceBuilder(Named(shared, "Koan.Dedicated")).Build();
+        var readOnly = new NpgsqlDataSourceBuilder(Named(shared, "Koan.ReadOnly")).Build();
+        return ValueTask.FromResult(new RouteState(dataSource, dedicated, readOnly));
     }
 
-    private static async ValueTask<NpgsqlConnection> OpenUnpooled(string connectionString, CancellationToken ct)
-    {
-        var connection = new NpgsqlConnection(connectionString);
-        try
-        {
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-            return connection;
-        }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
+    private static string Named(string connectionString, string applicationName)
+        => new NpgsqlConnectionStringBuilder(connectionString) { ApplicationName = applicationName }.ConnectionString;
 
     private static string HolderKey(RelationalRoute route) => NormalizeConnectionString(route.ConnectionString);
 
@@ -328,14 +331,25 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
 
     private sealed class RouteState(
         NpgsqlDataSource dataSource,
-        string dedicatedConnectionString,
-        string readOnlyConnectionString) : IDisposable, IAsyncDisposable
+        NpgsqlDataSource dedicated,
+        NpgsqlDataSource readOnly) : IDisposable, IAsyncDisposable
     {
         public NpgsqlDataSource DataSource { get; } = dataSource;
-        public string DedicatedConnectionString { get; } = dedicatedConnectionString;
-        public string ReadOnlyConnectionString { get; } = readOnlyConnectionString;
+        public NpgsqlDataSource Dedicated { get; } = dedicated;
+        public NpgsqlDataSource ReadOnly { get; } = readOnly;
 
-        public void Dispose() => DataSource.Dispose();
-        public ValueTask DisposeAsync() => DataSource.DisposeAsync();
+        public void Dispose()
+        {
+            DataSource.Dispose();
+            Dedicated.Dispose();
+            ReadOnly.Dispose();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await DataSource.DisposeAsync().ConfigureAwait(false);
+            await Dedicated.DisposeAsync().ConfigureAwait(false);
+            await ReadOnly.DisposeAsync().ConfigureAwait(false);
+        }
     }
 }

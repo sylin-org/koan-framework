@@ -368,7 +368,7 @@ public sealed partial class MySqlProvider :
         if (string.IsNullOrWhiteSpace(database))
             return;
         builder.Database = string.Empty;
-        builder.Pooling = false;
+        MySqlRelationalConnector.BoundMaintenancePool(builder);
         await using var maintenance = new MySqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);
         await using var create = new MySqlCommand(

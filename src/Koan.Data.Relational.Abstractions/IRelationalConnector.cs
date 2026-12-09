@@ -10,7 +10,7 @@ public enum ConnectionUse
     /// <summary>A normal pooled connection shared with the connector's route.</summary>
     Shared = 0,
 
-    /// <summary>A dedicated unpooled connection (transactions, read-only session isolation, provisioning).</summary>
+    /// <summary>A dedicated connection from a pool apart from the shared one (transactions, read-only session isolation, provisioning).</summary>
     Dedicated = 1,
 
     /// <summary>A read-only non-creating connection used for probes, catalog inspection, and external read lanes.</summary>
