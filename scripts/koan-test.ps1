@@ -137,7 +137,7 @@ try {
             $passed = 0; $failed = 0; $skipped = 0; $total = 0; $verdict = 'ERROR'
             if (Test-Path -LiteralPath $r.TrxPath) {
                 [xml]$trx = Get-Content -LiteralPath $r.TrxPath -Raw
-                $res = @($trx.TestRun.Results.UnitTestResult)
+                $res = @(if ($trx.TestRun['Results']) { $trx.TestRun['Results'].ChildNodes | Where-Object { $_.LocalName -eq 'UnitTestResult' } })  # a crashed host writes a TRX with no Results element
                 $outcomes = @($res | ForEach-Object { [string]$_.outcome })
                 $passed = @($outcomes | Where-Object { $_ -eq 'Passed' }).Count
                 $failed = @($outcomes | Where-Object { $_ -eq 'Failed' }).Count

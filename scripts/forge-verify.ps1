@@ -511,7 +511,7 @@ try {
 
                 [xml]$trx = Get-Content -LiteralPath $r.TrxPath -Raw
                 try { $r.LockStream.Dispose() } catch { }
-                $results = @($trx.TestRun.Results.UnitTestResult)
+                $results = @(if ($trx.TestRun['Results']) { $trx.TestRun['Results'].ChildNodes | Where-Object { $_.LocalName -eq 'UnitTestResult' } })  # a crashed host writes a TRX with no Results element
                 $outcomes = @($results | ForEach-Object { [string]$_.outcome })
                 $passed = @($outcomes | Where-Object { $_ -eq 'Passed' }).Count
                 $failed = @($outcomes | Where-Object { $_ -eq 'Failed' }).Count
