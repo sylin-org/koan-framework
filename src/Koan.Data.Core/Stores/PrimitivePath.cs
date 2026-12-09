@@ -158,6 +158,10 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         await _binding.VariantNode(variant).Ready(ct).ConfigureAwait(false);
     }
 
+    public CounterpartQueryTarget BindCounterpartTarget(DataOperationContext operation)
+        => (_counterpart ?? throw new NotSupportedException("The selected connector cannot execute native counterpart predicates."))
+            .BindCounterpartTarget(Container(operation));
+
     public ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct)
         => _identity is { } identity
             ? identity.IdentityIsStoreGenerated(Container(operation), ct)

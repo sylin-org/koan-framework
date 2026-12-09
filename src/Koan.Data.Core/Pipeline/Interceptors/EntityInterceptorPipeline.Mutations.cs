@@ -1055,8 +1055,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!Filter.EquivalentValue(submittedKey, current.Id) ||
             !Filter.EquivalentValue(submittedKey, payload.Id))
             throw new InvalidOperationException("Conditional replacement cannot change the submitted identity during lifecycle or write preparation.");
-        if (!Equals(routing, EntityContext.Current) ||
-            (_routeIsCurrent is not null && _routeBinding is not null && !_routeIsCurrent(_routeBinding)))
+        if (_routeIsCurrent is not null && _routeBinding is not null && !_routeIsCurrent(_routeBinding))
             throw new InvalidOperationException("Conditional replacement routing changed during preparation. Start a new operation in the intended scope.");
         ct.ThrowIfCancellationRequested();
         bool replaced;
@@ -1123,8 +1122,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var current = context?.Current ?? entity;
         if (context is not null && !EqualityComparer<TKey>.Default.Equals(current.Id, id))
             throw new InvalidOperationException("Conditional deletion lifecycle preparation cannot change the submitted identity.");
-        if (!Equals(routing, EntityContext.Current) ||
-            (_routeIsCurrent is not null && _routeBinding is not null && !_routeIsCurrent(_routeBinding)))
+        if (_routeIsCurrent is not null && _routeBinding is not null && !_routeIsCurrent(_routeBinding))
             throw new InvalidOperationException("Conditional deletion routing changed during preparation. Start a new operation in the intended scope.");
         var scope = DemandRowScope(ReadScopeFilter(operationScope.Scope));
         ct.ThrowIfCancellationRequested();

@@ -12,10 +12,7 @@ internal sealed record JobsOutboxPayload(
     string Action,
     long? AfterTicks,
     string? CorrelationId,
-    Dictionary<string, string>? CapturedCarriers,
-    string? RouteSource,
-    string? RouteAdapter,
-    string? RoutePartition);
+    Dictionary<string, string>? CapturedCarriers);
 
 internal sealed class JobsOutboxHandler(
     IJobCoordinator coordinator,
@@ -45,19 +42,6 @@ internal sealed class JobsOutboxHandler(
             carrierScope = contextCarriers.Restore(payload.CapturedCarriers, ContextIngressTrust.HostTrusted);
         }
 
-        IDisposable? routeScope = null;
-        if (!string.Equals(entry.RouteSource, payload.RouteSource, StringComparison.Ordinal) ||
-            !string.Equals(entry.RouteAdapter, payload.RouteAdapter, StringComparison.Ordinal) ||
-            !string.Equals(entry.RoutePartition, payload.RoutePartition, StringComparison.Ordinal))
-        {
-            routeScope = EntityContext.With(
-                source: payload.RouteSource ?? "",
-                adapter: payload.RouteAdapter ?? "",
-                partition: payload.RoutePartition ?? "",
-                preserveTransaction: false,
-                clearCacheBehavior: true);
-        }
-
         try
         {
             // DATA-0184: the outbox delivers at-least-once (a crash between dispatch and settle replays the entry), so the
@@ -69,8 +53,7 @@ internal sealed class JobsOutboxHandler(
         }
         finally
         {
-            try { routeScope?.Dispose(); }
-            finally { carrierScope?.Dispose(); }
+            carrierScope?.Dispose();
         }
     }
 }

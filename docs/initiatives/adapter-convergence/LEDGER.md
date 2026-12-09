@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** `M3` resumes from `git stash` (`M3 parked: ...`; its one streaming failure was the timing flake that `T6` removed). Then `C1` (with the Couchbase case-partition triage, the Docker suites' parallel switch and the probe-then-bind test fixtures). S1-Q1 is answered (cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
-> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `S1R` (one judge for seek and order, store-bounded residual batches, every refusal a fact, variant streams refused until RW4, the scheduler fails on refusal), `T6` (one host per shape, parallel runs on, O17 delivered; 95/96 Docker-free suites in 5 m 30 s), `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Next task:** card `C1` (certification of the converged tree), with the Couchbase case-partition triage, the Docker suites' parallel switch and the probe-then-bind test fixtures. Cards `RW1` to `RW7` follow `C1`; then `F1`-`F3`, `E8`, `Z2`, `Z3`, `C2` ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`), `M3` done in reduced form (card `M3`); `M5` is folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2`, `Z1`, `M3`, `T1` to `T6` and `S1R` done, `C1` next. No whole-solution proof has run since 2026-12-02; card `C1` is it.
+> **Latest slices:** `M3` (no ambient read below the entry; register `R90`, `R91`), `S1R` (one judge for seek and order, store-bounded residual batches, every refusal a fact, variant streams refused until RW4, the scheduler fails on refusal), `T6` (one host per shape, parallel runs on, O17 delivered; 95/96 Docker-free suites in 5 m 30 s), `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -96,7 +96,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, reviewed 2026-12-08: not clean, findings fixed in `S1R` | `76cd3e5ed` | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
 | S2 | The last legacy fakes | Done | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (10m37s); `Koan.Cache.Adapter.Redis.Tests` 23 passed, 1 skipped (Docker); no `IDataAdapterFactory`/`IRecordStoreFactory` in tests, samples, tools, templates |
 | Z1 | Delete the bridges | Done | `7485ef750` (core), `37c7db196` (naming), this commit (data) | build 0 errors; `Koan.Core.Tests` 599/599; `Koan.Tests.Data.Core` 1069/1069 (four bounded runs); `aot-lint` OK; `forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45); exit grep empty |
-| M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
+| M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Done | this commit | `Koan.sln` builds with 0 errors; the 96 Docker-free suites on 6 lanes, longest-first: 95/96 in 5 m 16 s (the Couchbase case-partition spec goes to `C1`); `Koan.Data.Connector.Mongo.Tests` on Docker 181/181 (3 m 47 s); read census 67 reads in 29 files, all entries |
 | T1 | Test hosts: measure one boot | Done | this commit | TEST-HOSTS.md §1: start 9.1-11.4 s on the shared SQLite file (2,858 tables), 2.0 s on a fresh file, 65-105 ms on InMemory; discovery under 0.1 s; per-class TRX moved to `T2` |
 | T2 | Test hosts: the test host shape, tables at boot per host | Done (reduced: per-host Entity set is `R92`; workers moved to `T5`) | `ea7a97053`, `649cee91c`, `128cfebfa`, `e6b006308` | Data.Core 1,073/1,073 in one run (was about 34 min); SQLite connector 3 m 47 s (was 7 m 23 s) |
 | T3 | Test hosts: discovery once per process | Done | `bb90cc612` | `AddKoan()` 47-55 ms per boot (was 65-80); Data.Core 1,073/1,073 in 1 m 13 s |
@@ -231,6 +231,8 @@ shape (ground rule 11), never a new check.
 | R87 | Z1 (2026-12-08) | `IDataRepositoryTraits` / `DataRepositoryTraits` have no implementer and no reader: the deleted reflective `DataCapabilities.FromRepository` was the only one. Its doc still calls it transitional for legacy repositories | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
 | R88 | Z1 (2026-12-08) | `IMutationOutcomeRepository<,>` has no implementer in `src`; its readers (`LegacyPath`, the reflective reader) are deleted. The store path serves `UpsertWithOutcome` for every store (`PrimitivePath` sets `MutationOutcomes`). Text that named it as a seam is corrected in `Z1` | `Koan.Data.Abstractions` | Delete in `Z3` (dead public type) |
 | R89 | Z1 (2026-12-08) | `DataCapabilities.Primitive` and `StorePathCapabilities.Primitive` are true on every bound path now that `PrimitivePath` is the only path; the flag distinguishes nothing | `Koan.Data.Abstractions` capability model | Delete in `Z3`, with the `Primitive` capability id if one is published |
+| R90 | M3 (2026-12-08) | Lifecycle hooks carry no `DataOperationContext`. A hook that writes an outbox entry (Jobs, Events, Transport) gets its route and carriers from the ambient through `KoanOutboxWriter` (`ShouldUseOutbox` through `ResolveRouteBinding`; `Enqueue` for the route and the carriers). The Jobs hook captures carriers again (`EntityLifecycleJobExtensions`). Passing the operation needs a hook context that carries it, which is design work outside the reduced card | Data lifecycle (`EntityLifecycleContext`) | Unscheduled; candidate for the next data-spine plan |
+| R91 | M3 (2026-12-08) | Entries that read the ambient a second time in one call: the two conditional members of `EntityInterceptorPipeline.Mutations` before the Guard, the on-delete cascade capture (through `SourceBindings.For` and `AdapterResolver`), the Guard in `EntityInterceptorPipeline`, `TtlPurgeService`, `Data`, `Sequence`, `TransactionCoordinator`, `DataJobLedger`, and `KoanOutboxWriter` on the Events and Transport routes. All are entries, so ARCH-0152 §3 holds; each is a second capture a plan at the entry would fold | `Koan.Data.Core` facade and commands | Unscheduled; candidate for the next data-spine plan |
 | R92 | T2b (2026-12-08) | `TablesAtBoot` readies every Entity the process discovered, not the Entities the host composed (`O8`): no per-host Entity set exists (`EntityCatalog`, `DataApplicationManifest` and `KoanRegistry` are process-wide in membership). On SQLite the boot now costs under 0.5 s and on the InMemory test default nothing | Data composition | A host-scoped Entity set, compiled at composition; then `TablesAtBoot`, `TtlPurgeService` and `LexicalIndexHealthContributor` read it |
 
 ## Owner decisions
@@ -5236,3 +5238,81 @@ Two lanes: the coordinator lane (above) and a scheduler lane. Each was reviewed 
 - The coordinator lane's `Koan.Tests.Data.Core` passed 1085/1085 three times.
 
 **Left open.** Several test fixtures still probe a free port and bind it later (Auth.Integration, Auth.Server, the Chroma and ElasticSearch factories, `AiSeveralServersSpec`, `RootTrustSpec`). Some only need a port with nothing listening, which is safe. The Auth fixtures need their URL before the host composes, so they need a pre-bound listener handed to Kestrel. They go to `C1`.
+
+### M3: no ambient read below the entry (2026-12-08; parked after the S1 review, resumed after S1R)
+
+ARCH-0152 §3, in the reduced form of card `M3`: the facade captures `EntityContext` once and nothing below it reads
+the static. The operation already reached every store call through `PrimitivePath` (`Z1`); what was left were the
+ambient reads below the entry.
+
+**Classification.** `git grep -n -F 'EntityContext.Current' -- 'src/*.cs'` gave 72 reads in 31 files before the
+fix. A workflow classified them in four read-only lanes (connectors/AI/vector/cache, pipeline/routing,
+facade/commands/transactions/outbox, Web/Jobs/Identity). Every "below" verdict and every register candidate then went
+through a separate refutation pass. Five reads survived as below:
+
+| Read | Why it is below | Fix |
+|---|---|---|
+| `MongoStore.cs:724` (`BindCounterpartTarget`) | A store resolved its collection from the ambient partition, beside the `ContainerName` the framework issues | `ICounterpartQueryRepository.BindCounterpartTarget(ContainerName container)`; the store returns the collection of the container it is given. `IStorePath` gains `BindCounterpartTarget(DataOperationContext)`; `PrimitivePath` resolves the operation's container, `DelegatingStorePath` and `CachedPath` forward. The pipeline binds through its path with the operation it already holds (`scope`, `lease.Scope`, the evidence capture) |
+| `MongoStore.cs:782` (`CollectionName`) | A mapped collection also refused when the ambient carried a partition | Deleted: the container already carries the partition, so comparing it with the base container is the whole rule |
+| `EntityInterceptorPipeline.Mutations.cs:1058` (conditional replace) | After the Guard, the store call re-read the ambient to detect a route change | Deleted. `_routeIsCurrent(_routeBinding)` still refuses a changed route; `Preparation_cannot_retarget_or_dispatch_after_cancellation(change: "route")` drives that check, not the ambient |
+| `EntityInterceptorPipeline.Mutations.cs:1126` (conditional delete) | The same, for delete | Deleted, same reason |
+| `EntityLifecycleJobExtensions.cs:95` (Jobs outbox enqueue) | An `AfterUpsert` lifecycle hook inside the pipeline read the ambient route into the outbox payload | Deleted with the payload's `RouteSource`, `RouteAdapter` and `RoutePartition`, and the handler's re-apply. The writer and the hook read the same ambient in the same call, so the handler's "differs from the entry" branch never ran; the entry's route, which `KoanOutboxProcessor` restores, is the only one. An older payload with the three fields still deserializes |
+
+Refuted as below (they are entries): `VectorModelGuard.cs:60` (reached from the public migration and diagnostics
+facades), `TransactionExtensions.cs:24`, `KoanOutboxWriter.cs:68` and `:114` (the place the outbox write operation is
+first built).
+
+**Entry, allowed (67 reads, 29 files after the fix).**
+- Facade and Entity statics: `Data.cs` (18 reads), `EntityModelExtensions.cs:1196,1278`, `Vector.cs:302`,
+  `EntityCacheEvictionCoordinator.cs:28`, `VectorModelGuard.cs:60,95,107`.
+- First capture of an operation: `DataOperationContext.cs:68`, `EntityInterceptorPipeline.cs:594` (the Guard),
+  `Mutations.cs:1028,1084` (before the Guard of the two conditional members), `EntityInterceptorPipeline.cs:361`
+  (a self-entering diagnostic probe).
+- Route decisions and carriers: `AdapterResolver.cs:47,179` (`:47` is also reached from the pre-Guard cascade
+  capture, `R91`), `RoutedSource.cs:40`, `EntityRoutingCarrier.cs:22,125`.
+- Commands, transactions, transfers, outbox: `CommandExtensions.cs:68,120`, `Sequence.cs:54,110,124`,
+  `TransactionCoordinator.cs:837`, `TransactionExtensions.cs:14` (a doc comment), `:24`,
+  `EntityTransferBuilderBase.cs:359`, `MoveTransferBuilder.cs:135`, `TransferPlace.cs:33`,
+  `KoanOutboxProcessor.cs:152`, `KoanOutboxWriter.cs:68,114`, `TtlPurgeService.cs:65` (a hosted service).
+- Web: `EndpointReadProof.cs:32,58`, `EntityEndpointService.cs:352,1659,2066`.
+- Jobs: `JobCoordinator.cs:222,242,272,306`, `DataJobLedger.cs:80,93,265`.
+- Identity (each reads `EntityContext.CurrentTransaction` inside a domain verb): `AuditChain.cs:65,70`,
+  `RoleCollection.cs:556`, `RoleReads.cs:22`.
+- Not a read: `StorageAttribute.cs:30` (doc text for `IgnoreAmbientPartition`; the policy is applied from the
+  captured operation in `PrimitivePath.ResolveVariant`).
+
+**Register.** Two rows for reads the reduced card cannot remove by passing an existing value:
+- `R90`: lifecycle hooks carry no `DataOperationContext`. A hook that writes an outbox entry (Jobs, Events,
+  Transport) reads the ambient twice in the outbox writer: `ShouldUseOutbox` decides outbox or not through
+  `ResolveRouteBinding` (`:114`), and `Enqueue` takes the route (`:68`) and the carriers (`:69`). The Jobs hook
+  captures carriers again (`EntityLifecycleJobExtensions.cs:95`).
+- `R91`: entries that read the ambient a second time in one call: `Mutations.cs:1028,1084` (before the Guard),
+  `Mutations.cs:1249` (`CaptureOnDeleteChildren`, reached from `DemandDeleteAdmissible` before the Guard, reads it
+  through `SourceBindings.For` and `AdapterResolver.cs:47`),
+  `EntityInterceptorPipeline.cs:594`, `TtlPurgeService.cs:65`, `Data.cs:1275`, `Sequence.cs:124`,
+  `TransactionCoordinator.cs:837`, `DataJobLedger.cs:80,93,265`, and `KoanOutboxWriter.cs:68` on the Events and
+  Transport routes (the facade already carried the route as a carrier). All are entries, so the rule holds; each is a
+  second capture that a future plan-at-the-entry would fold.
+
+**Tests.** The Mongo specs pass the container they bind (`MongoCounterpartQuerySpec`, `MongoInsertOnlySpec`); they
+construct `ContainerName`, so `Koan.Data.Connector.Mongo.Tests` joins the CouchDB tests in the
+`InternalsVisibleTo` list of `Koan.Data.Abstractions`. The Jobs outbox idempotency spec builds the smaller payload.
+`docs`: the Mongo `TECHNICAL.md` names the container argument and no longer speaks of an ambient partition.
+
+**Review.** A workflow read the diff through three lenses (correctness, completeness, ledger fidelity), and a
+refutation pass checked each finding: 3 of 7 survived, all fixed here. The pre-Guard cascade read joins `R91`, `R90`
+cites `:114` under `ShouldUseOutbox` instead of `Enqueue`, and the PLAN.md line is written. Also corrected: the
+adapter skill's document reference (`.agents/skills/koan-create-adapter/references/document.md`) still described the
+mapped-container rule as an ambient-partition check and named the deleted `ManagedFieldWriteScope`. Refuted, among
+others: `IsProjectionIsolated` (a self-entering diagnostic probe) and "the delete row implies coverage that only
+exists for replace" (the same `_routeIsCurrent` check guards both).
+
+**Exit.** No read classified below remains. The data-spine `PLAN.md` records M3 closed in this reduced form.
+
+**Proof.** `Koan.sln` builds with 0 errors; the 96 Docker-free suites on 6 lanes, longest-first: 95/96 in 5 m 16 s (the Couchbase case-partition spec goes to `C1`); `Koan.Data.Connector.Mongo.Tests` on Docker 181/181 (3 m 47 s); read census 67 reads in 29 files, all entries
+
+**Bridges.** None added.
+
+**Resumed after `S1R`.** M3 was parked in `git stash` while its one streaming failure was unexplained. The S1 review explained it as a timing flake: S1's 30 s per-test timeout also covered host reboots. `T6` moved the streaming boots outside each test's timed body. The stash applied cleanly on `c8e07d1a2`. The read census is unchanged since parking: 67 reads in 29 files, all of them entries. T5, T6 and S1R added no read below the entry.
+
+**Proof.** `Koan.sln` builds with 0 errors; the 96 Docker-free suites on 6 lanes, longest-first: 95/96 in 5 m 16 s (the Couchbase case-partition spec goes to `C1`); `Koan.Data.Connector.Mongo.Tests` on Docker 181/181 (3 m 47 s); read census 67 reads in 29 files, all entries

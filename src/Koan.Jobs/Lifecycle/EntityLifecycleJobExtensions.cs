@@ -92,7 +92,6 @@ public static class EntityLifecycleJobExtensions
         CancellationToken ct)
         where TJob : Entity, IKoanJob<TJob>
     {
-        var currentContext = EntityContext.Current;
         var carriers = AppHost.Current?.GetService(typeof(KoanContextCarrierRegistry)) is KoanContextCarrierRegistry registry
             && registry.Capture() is { Count: > 0 } captured
             ? new Dictionary<string, string>(captured, StringComparer.Ordinal)
@@ -104,10 +103,7 @@ public static class EntityLifecycleJobExtensions
             Action: action ?? "",
             AfterTicks: after?.Ticks,
             CorrelationId: Activity.Current?.TraceId.ToString(),
-            CapturedCarriers: carriers,
-            RouteSource: currentContext?.Source,
-            RouteAdapter: currentContext?.Adapter,
-            RoutePartition: currentContext?.Partition);
+            CapturedCarriers: carriers);
 
         var payloadJson = JsonSerializer.Serialize(payload, KoanJson.WireOptions);
         await outboxWriter.Enqueue(scope, JobsOutboxHandler.KindName, payloadJson, ct).ConfigureAwait(false);

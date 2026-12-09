@@ -22,6 +22,9 @@ internal abstract class DelegatingStorePath<TEntity, TKey>(IStorePath<TEntity, T
     public virtual Task EnsureReady(DataOperationContext operation, CancellationToken ct)
         => Inner.EnsureReady(operation, ct);
 
+    public virtual CounterpartQueryTarget BindCounterpartTarget(DataOperationContext operation)
+        => Inner.BindCounterpartTarget(operation);
+
     public virtual ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct)
         => Inner.IdentityIsStoreGenerated(operation, ct);
 

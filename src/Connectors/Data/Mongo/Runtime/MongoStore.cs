@@ -714,15 +714,14 @@ internal sealed class MongoStore<TEntity, TKey>
             exists && indexed == rows);
     }
 
-    public CounterpartQueryTarget BindCounterpartTarget()
+    public CounterpartQueryTarget BindCounterpartTarget(ContainerName container)
     {
         if (!SupportsCounterpart)
         {
             throw new NotSupportedException(
                 "MongoDB counterpart queries require ordinary managed _id storage with string, Guid, or integral keys. Explicit mappings and other key types are unsupported.");
         }
-        var collection = _naming.ResolveStorage(typeof(TEntity), EntityContext.Current?.Partition, _services);
-        return new NativeCounterpartTarget(typeof(TEntity), _route, collection);
+        return new NativeCounterpartTarget(typeof(TEntity), _route, CollectionName(container));
     }
 
     public async Task<TResult> Execute<TResult>(
@@ -778,11 +777,10 @@ internal sealed class MongoStore<TEntity, TKey>
     {
         if (_codec.MappedContainer is { } mapped)
         {
-            if (!string.Equals(container.Value, _binding.BaseContainer.Value, StringComparison.Ordinal) ||
-                !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition))
+            if (!string.Equals(container.Value, _binding.BaseContainer.Value, StringComparison.Ordinal))
             {
                 throw new MappingCompilationException(_route.Source, typeof(TEntity),
-                    "An explicit MongoDB map pins one collection and cannot accept an ambient container partition.");
+                    "An explicit MongoDB map pins one collection and cannot accept a partition container.");
             }
             return mapped.Name;
         }

@@ -17,6 +17,7 @@
     <!-- Test assemblies that build issued names and internal Data abstractions directly. -->
     <InternalsVisibleTo Include="Koan.Data.AdapterSurface.TestKit" />
     <InternalsVisibleTo Include="Koan.Data.Connector.CouchDb.Tests" />
+    <InternalsVisibleTo Include="Koan.Data.Connector.Mongo.Tests" />
     <InternalsVisibleTo Include="Koan.Tests.Data.Core" />
   </ItemGroup>
 </Project>

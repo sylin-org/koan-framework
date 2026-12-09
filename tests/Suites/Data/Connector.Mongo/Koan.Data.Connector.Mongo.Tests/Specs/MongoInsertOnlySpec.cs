@@ -109,7 +109,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
         DataCapabilities.For(repository, "mongo").FilterSupport
             .SupportsSameIdIn.Should().BeFalse();
         var native = host.Services.GetRequiredService<MongoAdapterFactory>().Create<MappedProbe, long>(host.Services, new StubBinding());
-        FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget())
+        FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget(new ContainerName(container)))
             .Should().Throw<NotSupportedException>();
         var insert = (IInsertOnlyRepository<MappedProbe, long>)repository;
         await FluentActions.Invoking(() => insert.Insert(new MappedProbe { Id = 7, Value = "replacement" }))

@@ -110,6 +110,9 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
 
     public Task EnsureReady(DataOperationContext operation, CancellationToken ct) => _inner.EnsureReady(operation, ct);
 
+    public CounterpartQueryTarget BindCounterpartTarget(DataOperationContext operation)
+        => _inner.BindCounterpartTarget(operation);
+
     public ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct)
         => _inner.IdentityIsStoreGenerated(operation, ct);
 

@@ -180,10 +180,10 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         var factory = host.Services.GetRequiredService<MongoAdapterFactory>();
         var native = factory.Create<Catalog, string>(host.Services, binding);
         var query = (IStoreQuery<Catalog, string>)native;
-        ContainerName container = null!;
+        var container = new ContainerName("catalog");
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(Filter.SameIdIn<Catalog>(item => true, "")), container))
             .Should().ThrowAsync<NotSupportedException>();
-        var target = ((ICounterpartQueryRepository)native).BindCounterpartTarget();
+        var target = ((ICounterpartQueryRepository)native).BindCounterpartTarget(container);
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
             Filter.SameIdIn<Catalog>(item => true, ""), target)), container))
             .Should().ThrowAsync<NotSupportedException>();
@@ -199,11 +199,11 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
             null,
             host.Services.GetRequiredService<ILogger<MongoSchema<Catalog, string>>>());
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
-            Filter.All(), foreignRoute.BindCounterpartTarget())), container))
+            Filter.All(), foreignRoute.BindCounterpartTarget(container))), container))
             .Should().ThrowAsync<NotSupportedException>();
         var foreignEntity = factory.Create<Invoice, Guid>(host.Services, new StubBinding());
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
-            Filter.All(), ((ICounterpartQueryRepository)foreignEntity).BindCounterpartTarget())), container))
+            Filter.All(), ((ICounterpartQueryRepository)foreignEntity).BindCounterpartTarget(new ContainerName("invoice")))), container))
             .Should().ThrowAsync<NotSupportedException>();
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
             new ClrFilter((System.Linq.Expressions.Expression<Func<Catalog, bool>>)(item => Arbitrary(item))), target)), container))
@@ -219,7 +219,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         var native = factory.Create<MutableKeyCatalog, byte[]>(host.Services, new StubBinding());
         ((IStoreQuery<MutableKeyCatalog, byte[]>)native).FilterSupport
             .SupportsSameIdIn.Should().BeFalse();
-        FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget())
+        FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget(new ContainerName("mutable")))
             .Should().Throw<NotSupportedException>().WithMessage("*keys*");
         await FluentActions.Invoking(() => Data<MutableKeyCatalog, byte[]>.QueryWithCount(QueryDefinition.All
             .Where(Filter.SameIdIn<MutableKeyCatalog>(row => true, ""))))

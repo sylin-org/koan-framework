@@ -18,13 +18,13 @@ Do not read the whole ledger or every spec. Read what the card cites.
 
 ## 2. State (2026-12-08)
 
-- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0`, `S1`, `S2` and `Z1` are committed. S1-Q1 is answered: the owner
+- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0`, `S1`, `S2`, `Z1`, `T1` to `T6`, `S1R` and `M3` are committed. S1-Q1 is answered: the owner
   accepted the [read-window sketch](docs/initiatives/data-spine/READ-WINDOW.md) (2026-12-08); its cards `RW1` to `RW7` run after `C1`. The test-host cards `T1` to `T6` ([TEST-HOSTS.md](docs/initiatives/adapter-convergence/TEST-HOSTS.md)) run before `C1` (owner, 2026-12-08).
   The owner prefers realignment over patches: a defect in a structure an `RW` card removes stays a red spec until then. .NET 10, Windows, PowerShell 7.
 - Local `dev` is far ahead of every remote. **Never push.** The owner decides when (ledger, decision `O1`).
 - ARCH-0151: every adapter card is done (record 14 of 14, vector 11 of 11, AI, auth, cache, messaging,
   storage). Phase 5 is open.
-- ARCH-0152: M1, M2 and M4 are done except the last legacy fakes. M3 and M5 are folded into the cards below.
+- ARCH-0152: M1, M2 and M4 are done; M3 is done in reduced form (card `M3`). M5 is folded into the cards below.
 - ARCH-0153: item 1 is in flight (cards `S1` to `Z1`); item 8 is card `E8`. Items 2 to 7 wait for the owner
   (decision `O3`). Do not start them.
 - No whole-solution proof has run since 2026-12-02. Card `C1` is that proof.
@@ -39,7 +39,7 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | 2 | `S1` ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Done; reviewed 2026-12-08, not clean: verified findings fixed in `S1R` (row 11a) |
 | 3 | `S2` | The last legacy fakes | Sonnet | Done (build 0 errors; Data.Core 1066/1066; Redis cache 23 + 1 skipped) |
 | 4 | `Z1` | Delete the bridges | Sonnet | Done (`7485ef750` core, `37c7db196`, data commit; exit grep empty; Data.Core 1069/1069 (four bounded runs)) |
-| 5 | `M3` | No ambient read below the entry | Sonnet | Parked in `git stash` until after `S1R`: the review found its one streaming failure is a timing flake (S1's 30 s per-test timeout covers host reboots); ledger drafts in `local/m3-parked/` |
+| 5 | `M3` | No ambient read below the entry | Sonnet | Done 2026-12-08 (five below reads removed; register `R90`, `R91`) |
 | 6 | `T1` | Test hosts: measure one boot | Sonnet | Done (TEST-HOSTS.md §1) |
 | 7 | `T2` ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | Done (reduced; `R92`, workers to `T5`) |
 | 8 | `T3` | Test hosts: discovery once per process | Sonnet | Done (`bb90cc612`) |

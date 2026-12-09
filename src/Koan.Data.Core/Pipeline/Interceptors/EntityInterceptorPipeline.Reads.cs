@@ -548,7 +548,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
         var support = _path.Capabilities.Bound.FilterSupport;
-        if (!support.SupportsSameIdIn || _path.Capabilities.Counterpart is not { } native)
+        if (!support.SupportsSameIdIn || _path.Capabilities.Counterpart is null)
             throw new NotSupportedException("The selected connector cannot execute native counterpart predicates.");
         if (_routeBinding is null || _routeIsCurrent is null)
             throw new NotSupportedException("Counterpart reads require a host-bound Data route.");
@@ -558,7 +558,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var outerPartition = scope.Partition ?? string.Empty;
         var stamps = new List<CounterpartScopeStamp>
         {
-            new(outerPartition, outer, native.BindCounterpartTarget())
+            new(outerPartition, outer, _path.BindCounterpartTarget(scope))
         };
         var full = Filter.And(query.Filter, outer.Filter)!;
         var nodes = new List<SameIdInFilter>();
@@ -584,7 +584,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                         !target.Bindings.TryGetValue(pair.Key, out var value) || !Filter.EquivalentValue(pair.Value, value)))
                     throw new NotSupportedException("A counterpart partition cannot change isolation bindings. Keep the same tenant and managed scope for both operands.");
                 if (target.Filter is not null) RequireScopeForRead(target.Filter);
-                var targetBinding = native.BindCounterpartTarget();
+                var targetBinding = _path.BindCounterpartTarget(lease.Scope);
                 stamps.Add(new(lease.Scope.Partition ?? string.Empty, target, targetBinding));
                 foreach (var node in group)
                 {
@@ -599,7 +599,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             if (FilterSplitter.Split(bound, support, typeof(TEntity)).Residual is not null)
                 throw new NotSupportedException("The complete counterpart query must be native; CLR residuals are not supported.");
             return await execute(new BoundCounterpartRead(query.Where(bound), outerPartition,
-                () => CounterpartScopeStillMatches(stamps, native)));
+                () => CounterpartScopeStillMatches(stamps)));
         }
         finally
         {
@@ -628,14 +628,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         public int GetHashCode(SameIdInFilter node) => HashCode.Combine(node.EntityType, node.Partition);
     }
 
-    private bool CounterpartScopeStillMatches(List<CounterpartScopeStamp> stamps, ICounterpartQueryRepository native)
+    private bool CounterpartScopeStillMatches(List<CounterpartScopeStamp> stamps)
     {
         foreach (var stamp in stamps)
         {
             using var context = EntityContext.With(partition: stamp.Partition);
             if (!_routeIsCurrent!(_routeBinding!)) return false;
-            var scope = CaptureCounterpartScope(Capture("entity counterpart evidence"));
-            if (!Equals(native.BindCounterpartTarget(), stamp.Target) ||
+            var evidence = Capture("entity counterpart evidence");
+            var scope = CaptureCounterpartScope(evidence);
+            if (!Equals(_path.BindCounterpartTarget(evidence), stamp.Target) ||
                 !Filter.Equivalent(scope.Filter, stamp.Scope.Filter) ||
                 scope.Bindings.Count != stamp.Scope.Bindings.Count || scope.Bindings.Any(pair =>
                     !stamp.Scope.Bindings.TryGetValue(pair.Key, out var value) || !Filter.EquivalentValue(pair.Value, value))) return false;

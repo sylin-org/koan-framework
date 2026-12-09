@@ -26,7 +26,7 @@ An explicit `MappingPlan` replaces naming conventions with compiled physical bin
 bindings. Writes use `$set` for each declared path and `$setOnInsert` for a mapped `_id`, preserving unbound fields and
 unbound siblings inside a structured document. Managed documents use the cheaper whole-document replace path.
 
-Mapped collections cannot also accept an ambient container partition. Explicit maps reject framework-managed row
+Mapped collections cannot also accept a partition container. Explicit maps reject framework-managed row
 fields because that combination cannot preserve both external ownership and hidden scope values without another
 declared physical binding.
 
@@ -150,9 +150,9 @@ migration to the string representation.
 
 ## Counterpart execution
 
-`ICounterpartQueryRepository.BindCounterpartTarget` captures the current physical collection and selected route
-without creating a client or reading candidates. Its private generic target binds Entity and key shape. Data owns
-source/isolation qualification; Mongo additionally rejects a foreign target, route, key shape, or explicit mapping.
+`ICounterpartQueryRepository.BindCounterpartTarget(container)` captures the physical collection of the container the
+operation resolved, and the selected route, without creating a client or reading candidates. Its private generic
+target binds Entity and key shape. Data owns source/isolation qualification; Mongo additionally rejects a foreign target, route, key shape, or explicit mapping.
 Only ordinary managed repositories advertise `FilterSupport.SupportsSameIdIn`.
 
 The compiler requires bound nodes and fully native inner/outer predicates and ordering. One lookup per distinct

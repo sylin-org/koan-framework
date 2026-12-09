@@ -254,6 +254,12 @@ moves.
   operation already reaches every store call explicitly through `PrimitivePath`, so what is left is the
   ambient reads below the entry (`MongoStore.cs:724,782` and a classification of the rest). M5 is `Z2`,
   `Z3` and `C2`. The amendment of ARCH-0152 §2 that M2c asked for is owner decision `O2` in the ledger.
+- **M3 - closed in reduced form (2026-12-08, card `M3`).** No operation plan type was added: the operation context
+  already reaches every store call through `PrimitivePath`. The five ambient reads below the entry are gone (two in
+  `MongoStore`, two in the pipeline's conditional replace and delete, one in the Jobs lifecycle hook); a store binds a
+  counterpart target from the container it is given. The remaining 67 reads are entries. Reads the reduced card
+  cannot remove by passing a value are register rows `R90` (lifecycle hooks carry no operation) and `R91` (second
+  captures at an entry) in the [convergence ledger](../adapter-convergence/LEDGER.md).
 
 ## Definition of done
 

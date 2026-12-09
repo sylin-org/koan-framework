@@ -52,8 +52,9 @@ cursor (Mongo has one; unannounced = fail-closed, proven by the AODB suite).
 - Collection order keys (e.g. `-Sightings.LastChangedAt`): Mongo computes them in an aggregation
   pipeline; Mango cannot — return a null term and let `RelationalCollectionOrder`… (document side:
   the framework sorter owns it; do not fabricate a receipt).
-- Mixed-space guard: a declared map pins its container; an ambient partition under it rejects.
-- Writes: honor `ManagedFieldWriteScope.Current` as a write guard on every mutating path (Mongo
+- Mixed-space guard: a declared map pins its container; any container but the base one (a partition) rejects.
+  Compare the `ContainerName` the store is given; never read `EntityContext`.
+- Writes: honor the record's managed values (`StoredRecord.Managed`) as a write guard on every mutating path (Mongo
   composes it into the write filter and classifies duplicate-key failures as cross-scope writes).
 
 ## CouchDB specifics (probed 2026-08-29, couchdb:3.5, HTTP API)

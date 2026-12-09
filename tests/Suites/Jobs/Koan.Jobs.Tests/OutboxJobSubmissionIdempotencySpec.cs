@@ -88,10 +88,7 @@ public sealed class OutboxJobSubmissionIdempotencySpec
             Action: "",
             AfterTicks: null,
             CorrelationId: null,
-            CapturedCarriers: null,
-            RouteSource: null,
-            RouteAdapter: null,
-            RoutePartition: null);
+            CapturedCarriers: null);
         var entry = new KoanOutboxEntry
         {
             Id = "outbox-replay-entry",

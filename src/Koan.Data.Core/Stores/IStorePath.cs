@@ -25,6 +25,9 @@ internal interface IStorePath<TEntity, TKey>
 
     ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct);
 
+    /// <summary>The counterpart target of the operation's container; the store must offer counterpart queries.</summary>
+    CounterpartQueryTarget BindCounterpartTarget(DataOperationContext operation);
+
     bool TryComposeAnalytics(
         DataOperationContext operation,
         AnalyticsQuestion question,
