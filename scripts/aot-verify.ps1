@@ -264,12 +264,15 @@ foreach ($connector in $Connectors) {
             continue
         }
 
-        if ($cell.Contains('Setting')) { Set-Item -Path "env:$($cell.Setting)" -Value $cell.Conn }
+        # The binary runs as an ASP.NET app with no environment set, which is Production. A cell starts against an empty
+        # container, so the store must be created: give the documented framework-wide consent (ARCH-0128) rather than
+        # pretending to be Development, so the published binary still takes the Production code path.
+        if ($cell.Contains('Setting')) { Set-Item -Path "env:$($cell.Setting)" -Value $cell.Conn; Set-Item -Path 'env:Koan__AllowMagicInProduction' -Value 'true' }
         try {
             $runLog = & $exe 2>&1
             $runExit = $LASTEXITCODE
         } finally {
-            if ($cell.Contains('Setting')) { Remove-Item -Path "env:$($cell.Setting)" -ErrorAction SilentlyContinue }
+            if ($cell.Contains('Setting')) { Remove-Item -Path "env:$($cell.Setting)" -ErrorAction SilentlyContinue; Remove-Item -Path 'env:Koan__AllowMagicInProduction' -ErrorAction SilentlyContinue }
         }
 
         $text = ($runLog | Out-String)
