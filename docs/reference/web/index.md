@@ -192,9 +192,8 @@ connector's database user can, so declare it only behind authorization you contr
 
 For custom business actions, use first-class model APIs such as `Todo.Query(...)` and
 `Todo.FirstPage(...)`. Use `Todo.AllStream(...)` or `Todo.QueryStream(...)` for background
-consumer-paced work only when the elected adapter advertises `ProviderBoundedPaging`. SQLite,
-PostgreSQL, SQL Server, CockroachDB, MongoDB, and Couchbase qualify today; InMemory, JSON, and Redis
-reject before query/yield.
+consumer-paced work. Every store streams; the store bounds each batch where it seeks, orders and pages by the
+identity, and the `koan.data.stream.execution` fact says when it did not.
 
 ## Request-context contributors
 

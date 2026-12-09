@@ -4,10 +4,10 @@ domain: data
 title: "Entity access and streaming"
 audience: [developers]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-08
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-28
+  date_last_tested: 2026-12-08
   status: verified
   scope: docs/guides/data/entity-access-and-streaming.md
 ---
@@ -107,41 +107,44 @@ await foreach (var ready in Product.QueryStream(
 }
 ```
 
-On a provider-bounded path, Koan requests one candidate page, validates the adapter's execution report, then yields it
-before requesting another. Consumer pace controls later requests; cancellation and early disposal
-prevent later pages. Streams do not request totals.
+Koan reads one batch, checks the store's report of what it did, and yields the batch before reading the next.
+Consumer pace controls later reads; cancellation and early disposal prevent them. Streams do not request totals.
 
-`batchSize` bounds the candidate list visible to Koan. It does not describe opaque driver buffers or
-make the complete operation snapshot-consistent. A residual predicate can run pointwise over each
-bounded candidate page; the provider must still own the page bound and complete total order.
+`batchSize` bounds the candidates Koan reads per store call where the store takes a batch. It does not describe
+opaque driver buffers or make the operation snapshot-consistent. Every store streams: what a store cannot do, Koan
+finishes, and the runtime fact says which side did the work.
 
-### Qualified adapters
+### How a store is streamed
 
-| Stream behavior | Adapters |
+| The store | What happens |
 |---|---|
-| Provider-bounded pages (identity seek, or numbered under a caller's order) | SQLite, PostgreSQL, SQL Server, CockroachDB, MongoDB, Couchbase |
-| Complete scan with framework ordering before the first yield | InMemory |
-| Reject before query/yield | JSON, Redis |
+| compares the identity, orders and pages (the SQL stores, MongoDB) | it seeks, orders and takes each batch; Koan applies any filter it cannot, continues after the last row the store returned, and stops on the store's short batch |
+| compares and orders the identity but does not page | each read returns every row after the seek; Koan takes the batch |
+| cannot compare the identity, or does not order it (CouchDB's Mango orders nothing) | Koan judges the seek and the order itself; each batch reads the candidates whole |
+| holds every row in memory (InMemory) | it seeks, orders and takes in memory; the fact records the read as materialised |
 
-Unsupported execution throws `QueryStreamRejectedException` with the Entity, provider, stable reason,
-and corrective action. InMemory reports its materialized execution strategy as a runtime fact. Its unordered scan
-must finish before an ordered result can be returned, so `batchSize` does not bound that eligible set.
+The seek and the order are always judged by the same side: a store that compares strings by its collation while
+Koan ordered ordinally would skip or repeat rows. A stream ordered by anything other than the identity is read once
+and ordered by Koan before the first row is yielded, so `batchSize` does not bound that read.
+
+A stream refuses with `QueryStreamRejectedException` (Entity, provider, stable reason, corrective action) only for
+invalid input or a store that misreports what it did: an oversized page, a batch holding the row it continued from,
+a report the validator rejects, a store that stops ordering mid-stream, or a sort key naming a whole object. A
+variant Entity cannot be streamed on its own yet: stream its root and keep the variant's rows.
 
 A sort key whose type is a portable scalar -- an enum, or `bool`, `byte`, `sbyte`, `short`, `ushort`,
 `int`, `long`, `decimal`, `double`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` -- compares
 the same way on every backend, because the shared adapter matrix proves that value and null-order
 contract.
 
-Any other key still streams, stably and completely, on the store it runs against. What it does not
-carry is agreement *across* backends: a string orders by collation, a nullable column by the
-provider's null placement. Koan records that as a runtime fact naming the keys involved rather than
-refusing the query -- an application that needs cross-backend agreement can see which keys to avoid,
-and one that does not gets the order it actually asked for.
+Any other key still streams, stably and completely. What it does not carry is agreement *across*
+backends: a string orders by collation, a nullable column by the provider's null placement. Koan does not
+refuse such an order. No runtime fact names those keys yet; that explanation is open work.
 
 Koan separately adds the exact Entity identifier after validating caller ordering. A `string`, `Guid`,
 `int` or `long` key is an opaque provider-stable tie-break in the store's own order of that key (text by
 collation, a native column or BSON value by its type), not a CLR or cross-provider collation promise.
-On provider-bounded paths, an Entity keyed by any other type rejects before I/O. A differently cased business member does not
+An Entity keyed by any other type streams by one read that Koan orders. A differently cased business member does not
 replace the identifier. Avoid CLR persistence models whose members differ only by
 case, such as `Id` and `id`; their storage names are not portable across the qualified adapters.
 
@@ -177,27 +180,26 @@ for you (DATA-0170).
 
 ## Consistency boundary
 
-A stream whose order leads with the Entity identifier (`AllStream()`, `QueryStream(predicate)`, or an
-explicit `Id`/`-Id` order) continues each page after the last identity it read, compared by the store
-(DATA-0151). A row present for the whole read is returned exactly once, whatever another writer inserts or
-deletes; a row inserted behind the read is not returned, and one deleted ahead of it is not. Removing each
-row as it is streamed visits every row. Each page costs the same however deep the read is, and no page
-number bounds it. It is still not a snapshot: a row updated during the read is returned as it was when its
-page was read.
+A stream whose order leads with the Entity identifier (`AllStream()`, `QueryStream(predicate)`, or `-Id`)
+continues each batch after the last identity it read (DATA-0151). A row present for the whole read is returned
+exactly once, whatever another writer inserts or deletes; a row inserted behind the read is not returned, and one
+deleted ahead of it is not. Removing each row as it is streamed visits every row. No page number bounds the read.
+It is still not a snapshot: a row updated during the read is returned as it was when its batch was read.
 
-A stream ordered by a caller's own key still uses numbered offset pages, and concurrent inserts, deletes,
-or order-key changes can cause skips or duplicates there. The provider contract represents
-`Skip`/`OFFSET` as `Int32`, so Koan rejects such a page before provider I/O when
-`(pageNumber - 1) * pageSize` exceeds `Int32.MaxValue`. Use an application-owned watermark/snapshot
-design when the business operation requires more.
+Where the store bounds each batch, each costs the same however deep the read is. Where Koan judges the seek, each
+batch is a fresh read of every candidate: the same guarantee, at a cost that grows with the set. A stream
+ordered by a caller's own key is one read: it sees the source as that read found it. Use an application-owned
+watermark/snapshot design when the business operation requires more.
 
-The selected or rejected execution appears as `koan.data.stream.execution` in the shared facts
-envelope (`/.well-known/Koan/facts` and `koan://facts`) after the first enumeration attempt.
+How the stream was read appears as `koan.data.stream.execution` in the shared facts envelope
+(`/.well-known/Koan/facts` and `koan://facts`) after the first read: `provider-bounded-paging` when the store bounded
+every batch, `materialized-bulk-read` with the reason and its correction otherwise, or the refusal.
 
 ## Guidance
 
-- Use `AllStream`/`QueryStream` for consumer-paced processing on a qualified adapter.
-- Treat a rejection as a capability mismatch; choose a qualified adapter or materialize explicitly.
+- Use `AllStream`/`QueryStream` for consumer-paced processing; read the stream fact to see whether the store
+  bounded each batch.
+- Treat a rejection as a faulty adapter or invalid input, not a missing capability.
 - Use page endpoints for APIs to control latency and memory.
 - Reserve `All()` for small sets or one-off maintenance scripts.
 - Use `QueryWithCount` only when the consumer needs a total; ordinary list queries do not ask for one.

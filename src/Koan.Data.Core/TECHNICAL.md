@@ -627,41 +627,53 @@ keeps the `Filter` nodes and their non-generic construction.
 
 ## Streaming semantics
 
-- `AllStream/QueryStream` use one Data.Core coordinator to request numbered candidate pages lazily.
-  They never invoke `QueryWithCount`; totals are not requested.
-- A repository must advertise `DataCapabilities.BoundedPaging`, enforce the requested page and
-  complete total order, and report both honestly. Otherwise enumeration throws a corrective
-  `QueryStreamRejectedException` before yielding instead of materializing the complete source.
-- Qualification is determined from the selected adapter's executable capability and receipts, never from its name
-  or storage family.
-- `batchSize` bounds the Koan-visible candidate page, not opaque driver buffers. Consumer pace controls
-  later page requests; cancellation and early disposal stop later work.
-- A sort key that `TypeClassification.IsPortableStreamSortScalar` admits -- an enum, or `bool`, `byte`,
-  `sbyte`, `short`, `ushort`, `int`, `long`, `decimal`, `double`, `DateTimeOffset`, `DateOnly`,
-  `TimeOnly`, `TimeSpan` -- compares identically on every qualified adapter. Any other key still
-  streams; `RecordProviderDefinedOrder` emits a fact naming the keys whose comparison the store defines
-  rather than Koan, so the difference is discoverable instead of fatal.
-- The one stream-sort rejection is an Entity identifier whose key type is not a provider-stable
-  `string`, `Guid`, `int` or `long`: that throws `QueryStreamRejectedException` before I/O, because the
-  tie-break it would supply has no proven shape.
-- After validating caller ordering, Koan appends the actual Entity identifier. The key is an opaque
-  provider-stable tie-break in the store's own order, not a CLR/cross-provider collation promise. A
-  different business member named `id` does not suppress it, but models declaring both `Id` and `id`
-  are not portable persistence models and are outside the qualified-adapter contract.
-- When the order leads with the identity, a `Keyset<T>` of the identity alone continues each page after the last identity the
-  previous page returned (`Id > last`, or `<` descending), always as page 1, so no offset moves under
-  concurrent writes and no page number bounds the read (DATA-0151). The seek is pushed like any filter and
-  compared by the store, which also orders the page; a provider that cannot push it falls back to numbered
-  pages, and one that returns the row the seek continued from is refused (`InvalidStreamReceipt`). The
-  selected fact says which pager ran. The verified cutover pager reads root pages the same way.
-- A stream ordered by a caller's own key still uses numbered pages. The `Int32` provider-offset contract
-  rejects such a page before I/O when `(pageNumber - 1) * pageSize` exceeds `Int32.MaxValue`. Numbered
-  paging is not snapshot-consistent, mutation-safe, resumable, or cursor-based.
+`AllStream` and `QueryStream` run one algorithm, `QueryStreamCoordinator.Execute`, over the Entity pipeline. A stream
+never asks for a total. `batchSize` bounds the candidates Koan reads per store call where the store takes a batch; it
+does not describe opaque driver buffers. Consumer pace controls later reads; cancellation and early disposal stop them.
+
+- **Identity order** (the default, `Id` or `-Id` first): each batch continues after the last identity
+  (`Id > last`, or `<` descending), always as page 1, so no offset moves under concurrent writes (DATA-0151). The seek
+  and the order are judged on one side, never split (READ-WINDOW rule 1):
+  - **The store judges** when it can compare the identity in its store (`Keyset.Pushes` over its declared
+    `FilterSupport`) and its receipt shows it applied the order. It receives the filter it can apply, the seek, the
+    order and the batch take. Koan applies the rest of the filter to each batch, continues after the last *candidate*
+    the store returned (not the last row it yielded), and ends when the store returns a short batch (READ-WINDOW
+    rule 2). A store that does not take the page returns every candidate after the seek, and Koan takes the batch.
+  - **Koan judges** when the store cannot compare the identity, or its first receipt shows it did not apply the order
+    (CouchDB's Mango over a string identity, which compares by collation). Each read then carries only the filter the
+    store can apply, with no seek, no order and no take; Koan applies the seek, the order, the filter and the batch.
+    Every batch reads the candidates whole: correct, recorded, and quadratic for a long stream.
+- **Any other order**, or an identity that is not a `string`, `Guid`, `int` or `long` (an order not proven alike
+  across stores): one read; Koan finishes the filter and the order and yields from it. `batchSize` does not bound
+  that read. A sorted stream that seeks is card `RW7` (register `R79`, open).
+- **Refusals** are for invalid input or a store that misreports what it did, each a `QueryStreamRejectedException`
+  with a `Rejected` fact: a batch size below 1 (`invalid-stream-batch-size`); a receipt `QueryReceiptValidator`
+  rejects, on any read path including a counterpart read (`provider-stream-receipt-invalid`); more rows than the page
+  the store took (`provider-stream-page-limit-exceeded`); a batch holding the row the seek continued from
+  (`provider-stream-receipt-invalid`); a store that ordered an earlier batch and not a later one, or a whole-object
+  sort key nothing can order (`provider-stream-sort-not-handled`). A variant Entity's stream is refused before it
+  reads (`unsupported-variant-stream`): stream the root and keep the variant's rows, until the read executor serves a
+  variant read through its root (card `RW4`, register `R86`). Nothing is refused because a store lacks a mechanism.
+- **The fact.** `koan.data.stream.execution` on subject `stream:{Entity}` says how the stream was read, once, and
+  again only if the answer changes. `provider-bounded-paging`: the store seeks, orders and takes every batch and does
+  not answer from memory (Koan may finish a filter). `materialized-bulk-read` otherwise; its summary names the
+  condition and its correction answers that condition: the store cannot compare the identity, did not apply the
+  order, did not take the batch, or answered from every candidate in memory; the order does not lead with the
+  identity; or the identity type is not proven.
+- **Ordering.** Koan appends the Entity identifier to every order as the tie-break (`EnsureTotalOrder`). A sort key
+  that `TypeClassification.IsPortableStreamSortScalar` admits (an enum, `bool`, `byte`, `sbyte`, `short`, `ushort`,
+  `int`, `long`, `decimal`, `double`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`) compares identically on
+  every store. Any other key still streams, in the order of whichever side judged it; no fact explains a store-defined
+  collation yet (register `R82`, open: one fact per read, card `RW3`). A business member named `id` does not replace
+  the identifier; models declaring both `Id` and `id` are outside the portable contract. A caller's explicit
+  `OrderBy(Id)` is not yet recognised as the identity order, so it is read once (register `R76`, card `RW3`).
+- Open register rows touching streams: `R79` (sorted streams read once), `R82` (store-defined order not explained),
+  `R83` (a TTL residual makes a store batch look short and ends the stream early), `R86` (variant streams).
 
 ## Edge cases and limits
 
-- Large result sets require explicit paging or a stream on a provider that earns
-  `DataCapabilities.BoundedPaging`
+- Large result sets need explicit paging or a stream; a stream is bounded per batch only where the store seeks,
+  orders and pages (the `provider-bounded-paging` fact)
 - Concurrency and batches → follow transactional batch semantics (see DATA-0007)
 - Adapter capabilities vary. `DataCapabilities.FilterSupport` describes operator semantics;
   `DataCapabilities.FilterExecution` carries `FilterExecutionProfile` (`Native`, `InMemory`, `Scan`, or

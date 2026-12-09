@@ -51,10 +51,10 @@ var allUsers = await User.All(); // If you have millions of users
 
 ### Streaming for Large Datasets
 
-Entity streams are provider-bounded only when the selected adapter advertises and realizes
-`ProviderBoundedPaging` (SQLite, PostgreSQL, SQL Server, CockroachDB, MongoDB, Couchbase). InMemory,
-JSON, and Redis reject before query/yield. `batchSize` bounds Koan's candidate page, not opaque driver
-buffers, snapshots, or mutation-safe traversal. See [Entity access and streaming](data/entity-access-and-streaming.md).
+Entity streams are provider-bounded only where the store seeks, orders and pages by the identity (the SQL stores,
+MongoDB); every other store is still streamed, with Koan finishing the work, and the `koan.data.stream.execution`
+fact says which. `batchSize` bounds Koan's candidate batch, not opaque driver buffers, snapshots, or mutation-safe
+traversal. See [Entity access and streaming](data/entity-access-and-streaming.md).
 
 ```csharp
 using Koan.Data.Core;

@@ -469,9 +469,9 @@ await foreach (var reading in SensorReading.QueryStream(
 }
 ```
 
-This requires `ProviderBoundedPaging` (SQLite, PostgreSQL, SQL Server, CockroachDB, MongoDB, or
-Couchbase). InMemory, JSON, and Redis reject before query/yield. The batch bounds Koan-visible
-candidates; it does not promise snapshot consistency, mutation safety, or opaque-driver memory.
+Every store streams. Each batch is bounded by the store where it seeks, orders and pages the identity (the SQL
+stores, MongoDB); elsewhere Koan finishes the work and the `koan.data.stream.execution` fact says the read was
+materialised. The batch does not promise snapshot consistency, mutation safety, or opaque-driver memory.
 
 **Usage Scenarios**
 
@@ -1626,11 +1626,10 @@ var similar = await MediaItem.Ai.Search("underwater footage", s => s.Top(10), ct
 ### Symptom: Out of memory during large queries
 
 **Cause:** Loading millions of records with `.All()` or `.Query()`
-**Solution:** On a qualified adapter, use provider-bounded streaming: `AllStream(batchSize: 500, ct)` or `QueryStream()`
-**Prevention:** Ask: "Could this dataset grow unbounded?" Then verify the adapter advertises
-`DataCaps.Query.ProviderBoundedPaging` (runtime id `query.paging.providerBounded`); InMemory, JSON, and
-Redis reject streaming rather than materialize
-an unbounded fallback.
+**Solution:** Stream instead: `AllStream(batchSize: 500, ct)` or `QueryStream()`
+**Prevention:** Ask: "Could this dataset grow unbounded?" Then check the `koan.data.stream.execution` fact: only
+`provider-bounded-paging` means the store bounded every batch; `materialized-bulk-read` names what the store could
+not do and how to correct it.
 
 ### Symptom: Slow pagination on large tables
 
