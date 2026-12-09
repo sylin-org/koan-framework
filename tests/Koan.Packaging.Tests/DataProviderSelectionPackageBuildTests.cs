@@ -79,7 +79,9 @@ public sealed class DataProviderSelectionPackageBuildTests
                     public string Provider { get; } = provider;
                     public bool IsAutomaticFloor { get; } = floor;
                     public IReadOnlyCollection<string> ReferenceIdentities { get; } = [reference];
-                    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = "Default")
+                    public Koan.Data.Abstractions.Stores.StoreProfile Profile { get; } = new();
+                    public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+                        IServiceProvider services, Koan.Data.Abstractions.Stores.IDataStoreBinding binding)
                         where TEntity : class, IEntity<TKey> where TKey : notnull => throw new NotSupportedException();
                     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new();
                 }
