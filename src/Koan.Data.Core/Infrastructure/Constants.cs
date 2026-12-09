@@ -45,10 +45,8 @@ public static class Constants
             public const string MissingProviderBoundedPaging = "missing-provider-bounded-paging";
             public const string MaterializedBulkRead = "materialized-bulk-read";
             public const string InvalidStreamBatchSize = "invalid-stream-batch-size";
-            public const string UnsupportedStreamSort = "unsupported-stream-sort";
-            public const string PaginationNotHandled = "provider-pagination-not-handled";
             public const string StreamSortNotHandled = "provider-stream-sort-not-handled";
-            public const string StreamOrderIsProviderDefined = "stream-order-is-provider-defined";
+            public const string UnsupportedVariantStream = "unsupported-variant-stream";
             public const string QueryFinishedInMemory = "query-finished-in-memory";
             public const string StreamPageLimitExceeded = "provider-stream-page-limit-exceeded";
             public const string InvalidStreamReceipt = "provider-stream-receipt-invalid";

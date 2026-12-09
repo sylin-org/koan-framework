@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koan.Core.Diagnostics;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core.Sorting;
@@ -10,8 +9,10 @@ using Koan.Data.Core.Sorting;
 namespace Koan.Data.Core.Querying;
 
 /// <summary>
-/// Composes one provider-bounded query page at a time into the public async sequence. This is the
-/// only Data.Core owner of streaming pagination, ordering, residual evaluation, and rejection facts.
+/// The one Entity stream algorithm. An identity-ordered stream reads one batch at a time and continues after the last
+/// identity; any other order, or an identity whose order no two stores are proven to share, is read once. Koan finishes
+/// whatever the store did not do (the filter, the order, the batch); it refuses only a store that misreports what it did.
+/// The seek and the order are always judged on one side: the store judges both, or Koan judges both.
 /// </summary>
 internal static class QueryStreamCoordinator
 {
@@ -36,283 +37,210 @@ internal static class QueryStreamCoordinator
                 Infrastructure.Constants.Diagnostics.Reasons.InvalidStreamBatchSize,
                 "Use a positive batch size, or omit it to use Koan's bounded default.", batchSize);
 
+        // A variant is a view over its root's pipeline that serves no set read of its own. Until the read executor serves
+        // a variant read through the root (RW4), the stream says so before it reads anything.
+        if (repository is not EntityInterceptorPipeline<TEntity, TKey> pipeline)
+            throw Reject<TEntity>(facts, provider,
+                Infrastructure.Constants.Diagnostics.Reasons.UnsupportedVariantStream,
+                Model.EntityDescriptor.For(typeof(TEntity)) is { IsVariant: true } variant
+                    ? $"Stream the root Entity '{variant.RootType.Name}' and keep the rows that are {typeof(TEntity).Name}; a variant stream is not served until card RW4."
+                    : $"Stream {typeof(TEntity).Name} through its Entity root; a repository outside the Entity pipeline is not streamed.",
+                batchSize);
+
         ct.ThrowIfCancellationRequested();
 
-        if (repository is EntityInterceptorPipeline<TEntity, TKey> primitive)
+        var support = pipeline.FilterSupport;
+        var ordered = EnsureTotalOrder<TEntity, TKey>(query.WithoutPagination().WithCountStrategy(null));
+        var identity = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property;
+        var leadsWithIdentity = ordered.Sort.Count > 0 && IsEntityIdentifier<TEntity, TKey>(ordered.Sort[0].Path);
+        var seek = leadsWithIdentity && IsProviderStableIdentifierType(identity.PropertyType)
+            ? Keyset<TEntity>.IdentityFirst(ordered.Sort, IsEntityIdentifier<TEntity, TKey>)
+            : null;
+
+        if (seek is null)
         {
-            var primitiveSupport = primitive.FilterSupport;
-            // A primitive scan is unordered, while Entity streams have a total order even without an explicit sort.
-            // Identity-ordered streams re-query per batch via Keyset cursor so concurrent inserts/deletes converge;
-            // custom non-identity sorts materialize the complete eligible set once before yielding.
-            var ordered = EnsureTotalOrder<TEntity, TKey>(query.WithoutPagination().WithCountStrategy(null));
-            var primitiveSeek = Keyset<TEntity>.IdentityFirst(ordered.Sort, IsEntityIdentifier<TEntity, TKey>);
-            if (primitiveSeek is not null)
+            await foreach (var item in ReadOnce(pipeline, ordered, support, provider, batchSize, facts, enterContext,
+                               leadsWithIdentity
+                                   ? $"{typeof(TEntity).Name} is keyed by {identity.PropertyType.Name}, whose order is proven alike only for string, Guid, int and long identities (DATA-0107), so Koan read the candidates once and ordered them"
+                                   : $"the order leads with '{ordered.Sort[0].Path.DotPath}', which a stream cannot yet continue from, so Koan read the candidates once and ordered them",
+                               leadsWithIdentity
+                                   ? "Key the Entity by a string, Guid, int or long to stream it in bounded batches."
+                                   : "Order by the identity to stream in bounded batches; a stream in another order continues in batches from card RW7 (R79).",
+                               ct).ConfigureAwait(false))
+                yield return item;
+            yield break;
+        }
+
+        // Who judges the comparison (seek and order). The store does when it can compare the identity and, as its receipt
+        // shows, applies the order; otherwise Koan reads the candidates without the seek and judges both itself. A store
+        // that compares in its own collation while Koan orders ordinally would skip or repeat rows, so the two never mix.
+        var koanJudges = !seek.Pushes(support);
+        var koanJudgesBecause = koanJudges
+            ? ($"{provider} cannot compare the identity in its store, so each batch read the candidates whole and Koan applied the seek, the order and the batch",
+               "Route the Entity to an adapter that compares its identity in the store to bound each batch.")
+            : default;
+        object? cursor = null;
+        (string Reason, string Because)? recorded = null;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var after = cursor is null ? null : seek.After(new KeysetKey([cursor]));
+            QueryDefinition candidateQuery;
+            Filter? remaining;
+            if (koanJudges)
             {
-                object? primitiveCursor = null;
-                var strategyRecorded = false;
-                while (true)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var window = primitiveCursor is null
-                        ? ordered
-                        : ordered.Where(Filter.And(ordered.Filter, primitiveSeek.After(new KeysetKey([primitiveCursor]))));
-                    var (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(window, primitiveSupport, typeof(TEntity));
-                    var pagedWindow = remaining is null ? window.WithPagination(1, batchSize) : window;
-                    if (remaining is null)
-                        candidateQuery = candidateQuery.WithPagination(1, batchSize);
-                    RepositoryQueryResult<TEntity> candidates;
-                    using (enterContext())
-                        candidates = await DataQueryExecution<TEntity, TKey>
-                            .QueryCandidates(repository, primitive, candidateQuery, ct).ConfigureAwait(false);
-
-                    // A store that took the page it was given must not return more than that page.
-                    if (remaining is null && candidates.PaginationHandled && candidates.Items.Count > batchSize)
-                        throw Reject<TEntity>(facts, provider,
-                            Infrastructure.Constants.Diagnostics.Reasons.StreamPageLimitExceeded,
-                            $"The provider returned more than the requested {batchSize} candidates; correct or replace the adapter.",
-                            batchSize);
-                    RefuseUnusableCandidates<TEntity>(facts, provider, candidateQuery, candidates, batchSize);
-
-                    if (!strategyRecorded)
-                    {
-                        // Said once per stream: whether the store bounds every batch or Koan does. The first batch has no
-                        // seek yet, so the store bounds the later ones only if it can also take the seek.
-                        if (primitiveSeek.Pushes(primitiveSupport) &&
-                            remaining is null && candidates.PaginationHandled && candidates.SortFullyHandled(candidateQuery) &&
-                            !candidates.MaterializedAllCandidates)
-                            Record<TEntity>(facts, provider, KoanFactState.Selected,
-                                $"Selected provider-bounded paging for {typeof(TEntity).Name} with a maximum candidate page of {batchSize}, " +
-                                "each page continuing after the last identity read.",
-                                Infrastructure.Constants.Diagnostics.Reasons.ProviderBoundedPaging, null);
-                        else
-                            RecordMaterializedBulkRead<TEntity>(facts, provider,
-                                "the store did not bound each batch itself, so Koan read its candidates and took each batch after the last identity");
-                        strategyRecorded = true;
-                    }
-
-                    var exact = FilterPushdownCoordinator.Finalize(pagedWindow, candidateQuery, remaining, candidates);
-                    var batch = remaining is null ? exact.Page : exact.Page.Take(batchSize).ToArray();
-                    if (batch.Count == 0)
-                        yield break;
-
-                    // A store that ignored the seek hands back the row the stream continued from, and the stream would
-                    // never end. When Koan applies the seek itself that row cannot survive it, so this holds either way.
-                    if (primitiveCursor is not null && batch.Any(item => Equals(item.Id, primitiveCursor)))
-                        throw Reject<TEntity>(facts, provider,
-                            Infrastructure.Constants.Diagnostics.Reasons.InvalidStreamReceipt,
-                            "The provider returned the row the stream continued from; it must apply the identity seek it received.",
-                            batchSize);
-                    foreach (var item in batch)
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        using (enterContext())
-                        {
-                            await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repository, item, ct).ConfigureAwait(false);
-                            DataQueryExecution<TEntity, TKey>.ValidateEvidence(candidates.ReadEvidence, [item]);
-                        }
-                        yield return item;
-                    }
-                    if (batch.Count < batchSize)
-                        yield break;
-                    primitiveCursor = batch[^1].Id;
-                }
+                // The store receives the filter it can apply, without the seek and without the order.
+                (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(ordered, support, typeof(TEntity));
+                candidateQuery = candidateQuery.WithSort(Array.Empty<SortSpec>());
+            }
+            else
+            {
+                // The store seeks, orders and takes the batch; Koan finishes any filter it cannot apply. A batch take may
+                // precede Koan's filter because the stream continues from the last candidate, not the last row it yields.
+                (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(
+                    ordered.Where(Filter.And(ordered.Filter, after)), support, typeof(TEntity));
+                candidateQuery = candidateQuery.WithPagination(1, batchSize);
             }
 
-            var (singleCandidateQuery, singleRemaining) = FilterPushdownCoordinator.Plan(ordered, primitiveSupport, typeof(TEntity));
-            RepositoryQueryResult<TEntity> singleCandidates;
-            using (enterContext())
-                singleCandidates = await DataQueryExecution<TEntity, TKey>
-                    .QueryCandidates(repository, primitive, singleCandidateQuery, ct).ConfigureAwait(false);
-            RefuseUnusableCandidates<TEntity>(facts, provider, singleCandidateQuery, singleCandidates, batchSize);
-            var singleExact = FilterPushdownCoordinator.Finalize(ordered, singleCandidateQuery, singleRemaining, singleCandidates);
-            RecordMaterializedBulkRead<TEntity>(facts, provider, "the unordered primitive scan must complete before it can yield in order");
-            foreach (var item in singleExact.Page)
+            var candidates = await ReadCandidates(pipeline, candidateQuery, provider, batchSize, facts, enterContext, ct)
+                .ConfigureAwait(false);
+
+            if (!koanJudges && !candidates.SortFullyHandled(candidateQuery))
+            {
+                // The first read carries no seek, so its candidates are whole and Koan's order is the only one judged; from
+                // here Koan judges the seek too. A store that ordered earlier batches has judged part of the stream, and
+                // continuing in Koan's order from its key could skip or repeat rows.
+                if (after is not null)
+                    throw Reject<TEntity>(facts, provider,
+                        Infrastructure.Constants.Diagnostics.Reasons.StreamSortNotHandled,
+                        $"{provider} applied the identity order to an earlier batch but not to this one; use an adapter that applies the order it is given on every read.",
+                        batchSize);
+                koanJudges = true;
+                koanJudgesBecause = (
+                    $"{provider} did not apply the identity order, so Koan judged the seek and the order itself over a whole read per batch",
+                    "Use an adapter that orders by the identity in its store; Koan never pairs a store's seek with its own order.");
+            }
+
+            IReadOnlyList<TEntity> batch;
+            object? last;
+            bool exhausted;
+            if (koanJudges)
+            {
+                var exact = FilterPushdownCoordinator.Finalize(
+                    ordered.Where(Filter.And(ordered.Filter, after)), candidateQuery, Filter.And(remaining, after), candidates);
+                batch = exact.Page.Take(batchSize).ToArray();
+                last = batch.Count == 0 ? null : batch[^1].Id;
+                exhausted = batch.Count < batchSize;
+                RecordStrategy<TEntity>(facts, provider, ref recorded, bounded: false, koanJudgesBecause.Item1, koanJudgesBecause.Item2, batchSize);
+            }
+            else
+            {
+                var candidateBatch = FilterPushdownCoordinator.Finalize(candidateQuery, candidateQuery, null, candidates).Page;
+                // A store that ignored the seek hands back the row the stream continued from, and the stream would never end.
+                if (cursor is not null && candidateBatch.Any(item => Equals(item.Id, cursor)))
+                    throw Reject<TEntity>(facts, provider,
+                        Infrastructure.Constants.Diagnostics.Reasons.InvalidStreamReceipt,
+                        "The provider returned the row the stream continued from; it must apply the identity seek it received.",
+                        batchSize);
+                batch = remaining is null
+                    ? candidateBatch
+                    : candidateBatch.Where(InMemoryFilterEvaluator.Compile<TEntity>(remaining)).ToArray();
+                // Taken before any row is handed out, so nothing the caller does with a row moves the seek.
+                last = candidateBatch.Count == 0 ? null : candidateBatch[^1].Id;
+                exhausted = candidateBatch.Count < batchSize;
+                if (!candidates.PaginationHandled)
+                    RecordStrategy<TEntity>(facts, provider, ref recorded, bounded: false,
+                        $"{provider} did not take the batch it was asked for, so each read returned every candidate after the last identity and Koan took the batch",
+                        "Use an adapter that applies the requested page in its store to bound each batch.", batchSize);
+                else if (candidates.MaterializedAllCandidates)
+                    RecordStrategy<TEntity>(facts, provider, ref recorded, bounded: false,
+                        $"{provider} answered each batch from every candidate it holds in memory",
+                        "A memory-resident store reads this way; route the Entity to an adapter that pages in its store when the set is large.", batchSize);
+                else
+                    RecordStrategy<TEntity>(facts, provider, ref recorded, bounded: true, remaining is null
+                        ? "each page continuing after the last identity read"
+                        : "each page continuing after the last identity read, with the filter the store cannot apply finished by Koan", null, batchSize);
+            }
+
+            foreach (var item in batch)
             {
                 ct.ThrowIfCancellationRequested();
                 using (enterContext())
                 {
-                    await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repository, item, ct).ConfigureAwait(false);
-                    DataQueryExecution<TEntity, TKey>.ValidateEvidence(singleCandidates.ReadEvidence, [item]);
+                    await DataQueryExecution<TEntity, TKey>.MaterializeVisible(pipeline, item, ct).ConfigureAwait(false);
+                    DataQueryExecution<TEntity, TKey>.ValidateEvidence(candidates.ReadEvidence, [item]);
                 }
                 yield return item;
             }
-            yield break;
+            if (exhausted || last is null)
+                yield break;
+            cursor = last;
         }
+    }
 
-        var capabilities = DataCapabilities.For(repository, provider);
-        if (!capabilities.BoundedPaging)
-            throw Reject<TEntity>(facts, provider,
-                Infrastructure.Constants.Diagnostics.Reasons.MissingProviderBoundedPaging,
-                "Route this Entity to an adapter that advertises provider-bounded paging, or materialize the query explicitly.",
-                batchSize);
-
-        if (repository is not IQueryRepository<TEntity, TKey> queryRepository)
-            throw Reject<TEntity>(facts, provider,
-                Infrastructure.Constants.Diagnostics.Reasons.MissingProviderBoundedPaging,
-                "Route this Entity to a query-capable adapter that implements provider-bounded paging.", batchSize);
-
-        query = query.WithoutPagination().WithCountStrategy(null);
-
-        // Whether this provider can order this key is the provider's answer, taken below from its receipt,
-        // not a guess made here from the CLR type. Refusing up front held every provider to what the weakest
-        // one could do: ordering a stream by a string was refused on stores that order strings perfectly well,
-        // and the caller was told to materialize — to load the whole set, which is the one thing a stream
-        // exists to avoid. Paging integrity does not depend on the key's type either; it comes from a total
-        // order, which the Entity Id tie-breaker below guarantees.
-        //
-        // What does vary by backend is what an ordering *means*: a string orders by the store's collation, a
-        // null by the store's placement. That is worth saying, and it is said — see the fact recorded
-        // below — rather than used as grounds for refusal.
-        // Captured before the Id tie-breaker is appended, so the fact below reports the keys the caller chose
-        // rather than the one Koan adds to every stream.
-        var requestedSort = query.Sort;
-        query = EnsureTotalOrder<TEntity, TKey>(query);
-        if (query.Sort.Any(spec =>
-                IsEntityIdentifier<TEntity, TKey>(spec.Path) &&
-                !IsProviderStableIdentifier<TEntity, TKey>(spec.Path)))
-            throw Reject<TEntity>(facts, provider,
-                Infrastructure.Constants.Diagnostics.Reasons.UnsupportedStreamSort,
-                "Use an Entity identifier shape with a proven provider-stable stream tie-breaker, or materialize the query explicitly.",
-                batchSize);
-
-        // Say once, per stream, which keys the store rather than Koan defines the order of. The ordering is
-        // stable and complete either way; what changes with the backend is its meaning, and a caller comparing
-        // runs across two stores deserves to find that in the facts instead of inferring it.
-        RecordProviderDefinedOrder<TEntity, TKey>(facts, provider, requestedSort);
-
-        var filterSupport = capabilities.FilterSupport;
-        var (adapterBase, residual) = FilterPushdownCoordinator.Plan(query, filterSupport, typeof(TEntity));
-        var residualPredicate = residual is null ? null : InMemoryFilterEvaluator.Compile<TEntity>(residual);
-
-        // A read ordered by the identity continues from the last identity it returned; a stream in any other order
-        // pages by number. A list read a page at a time seeks over its own order through Keyset (DATA-0170).
-        var seek = Keyset<TEntity>.IdentityFirst(query.Sort, IsEntityIdentifier<TEntity, TKey>) is { } identityFirst && identityFirst.Pushes(filterSupport)
-            ? identityFirst
-            : null;
-        object? cursor = null;
-        object? previousPageLast = null;
-        var pageNumber = 1;
-        var selectedRecorded = false;
-        while (true)
+    /// <summary>One read of every candidate, finished and ordered by Koan, for a stream that cannot continue from a key.</summary>
+    private static async IAsyncEnumerable<TEntity> ReadOnce<TEntity, TKey>(
+        EntityInterceptorPipeline<TEntity, TKey> pipeline,
+        QueryDefinition ordered,
+        FilterSupport support,
+        string provider,
+        int batchSize,
+        IKoanRuntimeFactRecorder? facts,
+        Func<IDisposable> enterContext,
+        string because,
+        string correction,
+        [EnumeratorCancellation] CancellationToken ct)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
+        var (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(ordered, support, typeof(TEntity));
+        var candidates = await ReadCandidates(pipeline, candidateQuery, provider, batchSize, facts, enterContext, ct)
+            .ConfigureAwait(false);
+        var exact = FilterPushdownCoordinator.Finalize(ordered, candidateQuery, remaining, candidates);
+        RecordMaterializedBulkRead<TEntity>(facts, provider, because, correction);
+        foreach (var item in exact.Page)
         {
             ct.ThrowIfCancellationRequested();
-            var adapterPage = (cursor is null ? adapterBase : adapterBase.Where(Filter.And(adapterBase.Filter, seek!.After(new KeysetKey([cursor])))))
-                .WithPagination(pageNumber, batchSize)
-                .WithCountStrategy(null);
-            RepositoryQueryResult<TEntity> result;
             using (enterContext())
-                result = await DataQueryExecution<TEntity, TKey>
-                    .QueryCandidates(repository, queryRepository, adapterPage, ct)
-                    .ConfigureAwait(false);
-
-            // Validate the complete candidate page before yielding from it. A provider cannot emit a
-            // trustworthy prefix and then reveal that it ignored the requested bound or total order.
-            if (!result.PaginationHandled)
-                throw Reject<TEntity>(facts, provider,
-                    Infrastructure.Constants.Diagnostics.Reasons.PaginationNotHandled,
-                    "Use an adapter that applies the requested page in the provider before materialization.", batchSize);
-            if (result.Items.Count > batchSize)
-                throw Reject<TEntity>(facts, provider,
-                    Infrastructure.Constants.Diagnostics.Reasons.StreamPageLimitExceeded,
-                    $"The provider returned more than the requested {batchSize} candidates; correct or replace the adapter.",
-                    batchSize);
-            if (!result.SortFullyHandled(adapterPage))
-                throw Reject<TEntity>(facts, provider,
-                    Infrastructure.Constants.Diagnostics.Reasons.StreamSortNotHandled,
-                    DescribeUnorderedKeys(provider, adapterPage.Sort
-                        .Where(spec => !result.SortHandled.Contains(spec))
-                        .ToArray()),
-                    batchSize);
-            try
             {
-                QueryReceiptValidator.Validate(adapterPage, result);
+                await DataQueryExecution<TEntity, TKey>.MaterializeVisible(pipeline, item, ct).ConfigureAwait(false);
+                DataQueryExecution<TEntity, TKey>.ValidateEvidence(candidates.ReadEvidence, [item]);
             }
-            catch (QueryReceiptRejectedException receipt)
-            {
-                throw Reject<TEntity>(facts, provider,
-                    Infrastructure.Constants.Diagnostics.Reasons.InvalidStreamReceipt,
-                    receipt.Correction,
-                    batchSize);
-            }
-
-            // A store that ignored the seek would hand back the row it continued from, and the stream would never end.
-            if (cursor is not null && result.Items.Any(item => Equals(item.Id, cursor)))
-                throw Reject<TEntity>(facts, provider,
-                    Infrastructure.Constants.Diagnostics.Reasons.InvalidStreamReceipt,
-                    "The provider returned the row the stream continued from; it must apply the identity seek it received.",
-                    batchSize);
-
-            if (!selectedRecorded)
-            {
-                Record<TEntity>(facts, provider, KoanFactState.Selected,
-                    $"Selected provider-bounded paging for {typeof(TEntity).Name} with a maximum candidate page of {batchSize}, " +
-                    (seek is null ? "in numbered pages." : "each page continuing after the last identity read."),
-                    Infrastructure.Constants.Diagnostics.Reasons.ProviderBoundedPaging, null);
-                selectedRecorded = true;
-            }
-
-            var candidateCount = result.Items.Count;
-            // Taken before any row is handed out, so nothing the caller does with a row moves the seek.
-            object? last = candidateCount == 0 ? null : result.Items[^1].Id;
-            foreach (var item in result.Items)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (residualPredicate is null || residualPredicate(item))
-                {
-                    using (enterContext())
-                    {
-                        await DataQueryExecution<TEntity, TKey>
-                            .MaterializeVisible(repository, item, ct)
-                            .ConfigureAwait(false);
-                        DataQueryExecution<TEntity, TKey>.ValidateEvidence(result.ReadEvidence, [item]);
-                    }
-                    yield return item;
-                }
-            }
-
-            if (candidateCount < batchSize) yield break;
-
-            if (seek is not null)
-            {
-                cursor = last;
-                continue;
-            }
-
-            // A numbered-page provider that ignores the requested page hands the same rows back forever. The
-            // receipt says it handled pagination, so trust would run to int.MaxValue; refuse when the page
-            // does not advance instead.
-            if (Equals(last, previousPageLast))
-                throw Reject<TEntity>(facts, provider,
-                    Infrastructure.Constants.Diagnostics.Reasons.InvalidStreamReceipt,
-                    "The provider returned the same page for a later page number; it must apply the requested page before materialization.",
-                    batchSize);
-            previousPageLast = last;
-
-            // Qualified adapters currently express OFFSET/Skip as Int32. The next provider request
-            // would calculate pageNumber * batchSize, so refuse before that multiplication can wrap.
-            if (pageNumber == int.MaxValue || (long)pageNumber * batchSize > int.MaxValue)
-                throw Reject<TEntity>(facts, provider,
-                    Infrastructure.Constants.Diagnostics.Reasons.StreamPageLimitExceeded,
-                    "Narrow the query; its numbered-page range exceeded the supported limit.", batchSize);
-            pageNumber++;
+            yield return item;
         }
     }
 
     /// <summary>
-    /// Refuses a candidate read the stream cannot finish: a receipt that misreports what the store did, or an order
-    /// the store did not apply over a key nothing can order. A key Koan can order it orders itself; only a whole
+    /// Reads one set of candidates and refuses what the stream cannot finish: a receipt that misreports what the store did
+    /// (whether the pipeline's counterpart read or this check finds it), a page larger than the one the store took, or an
+    /// order the store did not apply over a key nothing can order. A key Koan can order it orders itself; only a whole
     /// object, which has no ordering anywhere, is refused.
     /// </summary>
-    private static void RefuseUnusableCandidates<TEntity>(
-        IKoanRuntimeFactRecorder? facts,
+    private static async Task<RepositoryQueryResult<TEntity>> ReadCandidates<TEntity, TKey>(
+        EntityInterceptorPipeline<TEntity, TKey> pipeline,
+        QueryDefinition candidateQuery,
         string provider,
-        QueryDefinition adapterQuery,
-        RepositoryQueryResult<TEntity> result,
-        int batchSize)
+        int batchSize,
+        IKoanRuntimeFactRecorder? facts,
+        Func<IDisposable> enterContext,
+        CancellationToken ct)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
     {
+        RepositoryQueryResult<TEntity> candidates;
         try
         {
-            QueryReceiptValidator.Validate(adapterQuery, result);
+            using (enterContext())
+                candidates = await DataQueryExecution<TEntity, TKey>
+                    .QueryCandidates(pipeline, pipeline, candidateQuery, ct).ConfigureAwait(false);
+
+            // A store that took the page it was given must not return more than that page.
+            if (candidateQuery.HasPagination && candidates.PaginationHandled && candidates.Items.Count > batchSize)
+                throw Reject<TEntity>(facts, provider,
+                    Infrastructure.Constants.Diagnostics.Reasons.StreamPageLimitExceeded,
+                    $"The provider returned more than the requested {batchSize} candidates; correct or replace the adapter.",
+                    batchSize);
+            QueryReceiptValidator.Validate(candidateQuery, candidates);
         }
         catch (QueryReceiptRejectedException receipt)
         {
@@ -322,86 +250,60 @@ internal static class QueryStreamCoordinator
                 batchSize);
         }
 
-        if (result.SortFullyHandled(adapterQuery)) return;
-        var unorderable = adapterQuery.Sort
-            .Where(spec => !result.SortHandled.Contains(spec) && !TypeClassification.IsSimple(spec.Path.ValueType))
-            .ToArray();
-        if (unorderable.Length > 0)
-            throw Reject<TEntity>(facts, provider,
-                Infrastructure.Constants.Diagnostics.Reasons.StreamSortNotHandled,
-                DescribeUnorderedKeys(provider, unorderable),
-                batchSize);
-    }
-
-    /// <summary>
-    /// Explains, in the caller's terms, why the query could not be streamed in the order they asked for.
-    ///
-    /// <para>Streaming a sorted query is otherwise unremarkable — page after page of
-    /// <c>ORDER BY … LIMIT … OFFSET …</c> — so what this message owes the reader is the specific reason this
-    /// key was not among them, and it leads with that.</para>
-    ///
-    /// <para>The two reasons are not the same shape, so they do not get the same answer. A key naming a whole
-    /// object has no ordering anywhere — no store can order by it and neither can the framework, whose sorter
-    /// would fall back to comparing <c>ToString()</c> and produce a stable-looking nonsense. Recommending a
-    /// materializing read there would be recommending that nonsense, so it is not offered; the fix is to name
-    /// a value inside the object, and the message names one that exists. When instead the provider simply did
-    /// not apply an otherwise orderable key, a materializing read genuinely does finish that ordering, and
-    /// saying so beats telling the caller to sort it themselves.</para>
-    /// </summary>
-    private static string DescribeUnorderedKeys(string provider, IReadOnlyList<SortSpec> declined)
-    {
-        var unordered = declined.FirstOrDefault(static spec => !TypeClassification.IsSimple(spec.Path.ValueType));
-        if (unordered is not null)
+        if (!candidates.SortFullyHandled(candidateQuery))
         {
-            var type = unordered.Path.ValueType;
-            var example = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                .Where(static property => property.GetIndexParameters().Length == 0)
-                .FirstOrDefault(static property => TypeClassification.IsSimple(property.PropertyType));
-            var suggestion = example is null
-                ? "a single value rather than a whole object"
-                : $"{unordered.Path.DotPath}.{example.Name}";
-            return $"'{unordered.Path.DotPath}' is a {type.Name}, which has no ordering of its own — no store " +
-                   $"can order by a whole object, and neither can Koan. Order by {suggestion} instead.";
+            var unorderable = candidateQuery.Sort
+                .Where(spec => !candidates.SortHandled.Contains(spec) && !TypeClassification.IsSimple(spec.Path.ValueType))
+                .ToArray();
+            if (unorderable.Length > 0)
+                throw Reject<TEntity>(facts, provider,
+                    Infrastructure.Constants.Diagnostics.Reasons.StreamSortNotHandled,
+                    DescribeUnorderableKey(unorderable[0]),
+                    batchSize);
         }
-
-        var names = string.Join("', '", declined.Select(static spec => spec.Path.DotPath));
-        return $"'{provider}' did not apply the order '{names}', most often because it does not keep that value " +
-               "somewhere it can compare. A stream is read one provider page at a time, so the provider has to " +
-               "be the one that orders it — Koan never holds the whole result, and sorting a single page would " +
-               "not put the sequence in order. Order by a value this provider can apply, route the Entity to " +
-               "one that can, or read the query with All() or Page(), where Koan finishes the ordering itself " +
-               "at the cost of materializing the result.";
+        return candidates;
     }
 
     /// <summary>
-    /// Records which of the caller's order keys the store, rather than Koan, defines the ordering of.
-    ///
-    /// <para>Every key here still produces a stable, complete stream on the store it runs against. What it
-    /// does not carry is a promise that the same key yields the same sequence somewhere else: a string orders
-    /// by collation, a nullable column by the provider's null placement. Koan explains that instead of
-    /// refusing it, so an application that genuinely needs cross-backend agreement can see which keys to
-    /// avoid, and one that does not gets to stream by the key it actually wanted.</para>
+    /// Explains, in the caller's terms, why a key cannot order a stream. A key naming a whole object has no ordering
+    /// anywhere: no store can order by it and neither can Koan, whose sorter would compare <c>ToString()</c> and produce
+    /// a stable-looking nonsense. A materializing read is therefore not offered; the message names a value inside the
+    /// object that exists.
     /// </summary>
-    private static void RecordProviderDefinedOrder<TEntity, TKey>(
+    private static string DescribeUnorderableKey(SortSpec unordered)
+    {
+        var type = unordered.Path.ValueType;
+        var example = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Where(static property => property.GetIndexParameters().Length == 0)
+            .FirstOrDefault(static property => TypeClassification.IsSimple(property.PropertyType));
+        var suggestion = example is null
+            ? "a single value rather than a whole object"
+            : $"{unordered.Path.DotPath}.{example.Name}";
+        return $"'{unordered.Path.DotPath}' is a {type.Name}, which has no ordering of its own — no store " +
+               $"can order by a whole object, and neither can Koan. Order by {suggestion} instead.";
+    }
+
+    /// <summary>Says how the stream is read, once, and again only when the answer changes (a store that stops ordering).</summary>
+    private static void RecordStrategy<TEntity>(
         IKoanRuntimeFactRecorder? facts,
         string provider,
-        IReadOnlyList<SortSpec> sort)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        ref (string Reason, string Because)? recorded,
+        bool bounded,
+        string because,
+        string? correction,
+        int batchSize)
     {
-        if (facts is null) return;
-        var storeDefined = sort
-            .Where(static spec => !TypeClassification.IsPortableStreamSortScalar(spec.Path.ValueType))
-            .Select(static spec => spec.Path.DotPath)
-            .ToArray();
-        if (storeDefined.Length == 0) return;
-
-        Record<TEntity>(facts, provider, KoanFactState.Selected,
-            "Streaming " + typeof(TEntity).Name + " ordered by " + string.Join(", ", storeDefined) +
-            ", whose comparison " + provider + " defines rather than Koan.",
-            Infrastructure.Constants.Diagnostics.Reasons.StreamOrderIsProviderDefined,
-            "The sequence is stable and complete on this store. Order by a number, enum, date or time if the " +
-            "same sequence must hold on a different backend.");
+        var reason = bounded
+            ? Infrastructure.Constants.Diagnostics.Reasons.ProviderBoundedPaging
+            : Infrastructure.Constants.Diagnostics.Reasons.MaterializedBulkRead;
+        if (recorded is { } previous && previous.Reason == reason && previous.Because == because) return;
+        recorded = (reason, because);
+        if (bounded)
+            Record<TEntity>(facts, provider, KoanFactState.Selected,
+                $"Selected provider-bounded paging for {typeof(TEntity).Name} with a maximum candidate page of {batchSize}, {because}.",
+                reason, null);
+        else
+            RecordMaterializedBulkRead<TEntity>(facts, provider, because, correction!);
     }
 
     internal static QueryDefinition EnsureTotalOrder<TEntity, TKey>(QueryDefinition query)
@@ -420,19 +322,9 @@ internal static class QueryStreamCoordinator
         return hasId ? query : query.ThenBy<TEntity, TKey>(entity => entity.Id);
     }
 
-    private static bool IsProviderStableIdentifier<TEntity, TKey>(MemberPath path)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
-    {
-        if (!IsEntityIdentifier<TEntity, TKey>(path)) return false;
-
-        return IsProviderStableIdentifierType(path.ValueType);
-    }
-
-    // This floor is intentionally separate from caller-sort admission. A stream ordered by the identity
-    // seeks on it in the store (Keyset), so the identity needs only an order the store applies the same
-    // way to ORDER BY and to a comparison. That holds for any key the store keeps as one scalar; it is proven
-    // for these on SQLite, PostgreSQL and MongoDB. No other key shape is inferred merely because business
+    // A stream ordered by the identity seeks on it in the store (Keyset), so the identity needs an order the store applies
+    // the same way to ORDER BY and to a comparison. That is proven for these on SQLite, PostgreSQL and MongoDB; a stream
+    // over any other identity is read once and ordered by Koan. No other key shape is inferred merely because business
     // fields of that CLR type have portable ordering.
     internal static bool IsProviderStableIdentifierType(Type type)
         => type == typeof(string) || type == typeof(Guid) || type == typeof(int) || type == typeof(long);
@@ -450,18 +342,19 @@ internal static class QueryStreamCoordinator
     }
 
     /// <summary>
-    /// Record that a bulk consumer read this Entity with an explicitly materialized query because the
-    /// provider advertises no bounded paging (DATA-0113). It is a selected strategy, not a rejection —
-    /// but it is recorded on the same fact code as streaming so "how was this read?" has one answer.
+    /// Record that this Entity was read by materializing its candidates, with the condition that made it so and the
+    /// correction that condition calls for. It is a selected strategy, not a rejection, recorded on the same fact code as
+    /// streaming so "how was this read?" has one answer (DATA-0113).
     /// </summary>
     internal static void RecordMaterializedBulkRead<TEntity>(
         IKoanRuntimeFactRecorder? facts,
         string provider,
-        string because)
+        string because,
+        string correction)
         => Record<TEntity>(facts, provider, KoanFactState.Selected,
             $"Materialized bulk read for {typeof(TEntity).Name} because {because}.",
             Infrastructure.Constants.Diagnostics.Reasons.MaterializedBulkRead,
-            "Stream it instead by routing an Entity keyed by a string, Guid, int or long to an adapter that advertises provider-bounded paging.");
+            correction);
 
     private static QueryStreamRejectedException Reject<TEntity>(
         IKoanRuntimeFactRecorder? facts,

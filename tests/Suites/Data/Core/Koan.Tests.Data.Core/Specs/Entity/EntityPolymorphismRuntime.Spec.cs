@@ -341,6 +341,41 @@ public sealed class EntityPolymorphismRuntimeSpec
         calls.Should().Equal("write:Anime", "read:Anime");
     }
 
+    /// <summary>
+    /// A variant serves no set read of its own, and its stream is refused before anything is read, with one reason and the
+    /// root to stream instead, until the read executor serves a variant read through its root (RW4, R86).
+    /// </summary>
+    [Fact]
+    public async Task A_variant_stream_is_refused_before_it_reads_and_names_the_root_to_stream()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Koan:Data:Sources:Default:Adapter"] = NonIsolatingFakeAdapterFactory.ProviderId
+            })
+            .Build();
+        var registrations = new ServiceCollection();
+        registrations.AddSingleton<IConfiguration>(configuration);
+        registrations.AddKoanDataCore();
+        registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
+
+        using var services = registrations.BuildServiceProvider();
+        var variant = services.GetRequiredService<IDataService>().GetRepository<Anime, string>();
+
+        var stream = () => Koan.Data.Core.Querying.QueryStreamCoordinator.Execute<Anime, string>(
+            variant, QueryDefinition.All, NonIsolatingFakeAdapterFactory.ProviderId, 2, facts: null,
+            static () => new Nothing(), TestContext.Current.CancellationToken).GetAsyncEnumerator().MoveNextAsync().AsTask();
+
+        var refusal = (await stream.Should().ThrowAsync<Koan.Data.Core.Querying.QueryStreamRejectedException>()).Which;
+        refusal.ReasonCode.Should().Be(Koan.Data.Core.Infrastructure.Constants.Diagnostics.Reasons.UnsupportedVariantStream);
+        refusal.Correction.Should().Contain(nameof(Media)).And.Contain(nameof(Anime));
+    }
+
+    private sealed class Nothing : IDisposable
+    {
+        public void Dispose() { }
+    }
+
     private static JsonObject Write(object entity)
         => JsonSerializer.SerializeToNode(entity, CreateOptions())!.AsObject();
 

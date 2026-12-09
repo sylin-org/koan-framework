@@ -1204,17 +1204,16 @@ public static partial class Data<TEntity, TKey>
     ///
     /// <para>A provider that advertises <c>ProviderBoundedPaging</c> is streamed, so a bulk operation over a
     /// large table stays provider-bounded exactly as DATA-0107 requires. A provider that does not is read with
-    /// one explicitly materialized query — the alternative being that the operation simply does not work on
-    /// the Data pillar's own floor adapter, which is not a boundary worth defending. The three adapters this
-    /// reaches keep their whole set resident or local, so the materialized read costs what every other read
-    /// on them already costs.</para>
+    /// one explicitly materialized query: the stream would serve it too, but each of its batches would read every
+    /// candidate after the last identity, so one read is the cheaper whole read. The adapters this reaches keep
+    /// their whole set resident or local, so the materialized read costs what every other read on them already
+    /// costs.</para>
     ///
     /// <para>A bounded provider is materialized too when the Entity's key is not a proven stream tie-breaker
     /// (<see cref="QueryStreamCoordinator.IsProviderStableIdentifierType"/>: string, Guid, int and long keys). The
-    /// stream would refuse such a key before any I/O, so without this an Entity with any other key could not be
-    /// transferred or backed up on any bounded provider (NK-016). The streamed read continues each page after the
-    /// last identity it returned, so a row present for the whole read is read exactly once even while other
-    /// writers change the source (NK-205, NK-306).</para>
+    /// stream would also read such a key once and order it in Koan; reading it here lets the caller be told why
+    /// (NK-016). The streamed read continues each page after the last identity it returned, so a row present for
+    /// the whole read is read exactly once even while other writers change the source (NK-205, NK-306).</para>
     ///
     /// <para>The choice is never silent: it records a <c>koan.data.stream.execution</c> fact either way, and
     /// <paramref name="onMaterialized"/> lets a caller add its own user-facing notice. This lives here, not in
@@ -1246,7 +1245,8 @@ public static partial class Data<TEntity, TKey>
               $"is keyed by {typeof(TKey).Name} (DATA-0107)"
             : "the routed provider does not advertise provider-bounded paging (DATA-0107)";
         onMaterialized?.Invoke(reason);
-        QueryStreamCoordinator.RecordMaterializedBulkRead<TEntity>(facts, provider, reason);
+        QueryStreamCoordinator.RecordMaterializedBulkRead<TEntity>(facts, provider, reason,
+            "Stream it instead by routing an Entity keyed by a string, Guid, int or long to an adapter that advertises provider-bounded paging.");
 
         var materialized = predicate is null
             ? await All(ct).ConfigureAwait(false)
