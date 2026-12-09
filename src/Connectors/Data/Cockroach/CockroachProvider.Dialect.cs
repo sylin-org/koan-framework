@@ -41,6 +41,8 @@ public sealed partial class CockroachProvider :
     public string RollbackTo(string name) => NpgsqlDialectHelper.RollbackSavepoint(name);
     public string? Release(string name) => NpgsqlDialectHelper.ReleaseSavepoint(name);
 
+    public object? Bind(object? value, Type physicalType) => NpgsqlDialectHelper.Bind(value);
+
     // IRelationalSetParameter
     public bool CanBind(Type elementType) => NpgsqlDialectHelper.CanBind(elementType);
     public string? MemberOf(SqlOperand column, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind) =>

@@ -138,7 +138,8 @@ public sealed partial class SqlServerProvider :
         return $"({column.Sql} COLLATE {Constants.IdentityCollation} LIKE {bind(pattern)})";
     }
 
-    public object? Bind(object? value, Type physicalType) => SqlServerDateTime.Exact(value);
+    public object? Bind(object? value, Type physicalType) =>
+        SqlServerDateTime.Exact(Koan.Data.Relational.Mapping.RelationalUnsignedBinding.Widen(value));
 
     public bool CanIndexKey(Type physicalType)
     {

@@ -89,6 +89,9 @@ public static class NpgsqlDialectHelper
             ? RelationalDocumentText.DateTimeOperand(readSql) + " COLLATE \"C\""
             : readSql;
 
+    /// <summary>Npgsql has no parameter type for unsigned integers; they bind widened, as a filter on the member does.</summary>
+    public static object? Bind(object? value) => Koan.Data.Relational.Mapping.RelationalUnsignedBinding.Widen(value);
+
     public static object? DocumentComparand(object? value, Type physicalType) =>
         RelationalDocumentText.Comparand(value);
 
