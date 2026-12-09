@@ -28,7 +28,8 @@
   Forces execution through `dotnet test` / VSTest instead of running xUnit v3 executables directly.
 
 .PARAMETER NoBuild
-  Trusts existing test outputs. The caller owns their freshness and configuration.
+  Trusts existing test outputs. The caller owns their freshness and configuration. Without it, forge builds each
+  selected project once, serially, before any run, so parallel runs never rebuild a shared dependency at once.
 
 .PARAMETER DeadlineSeconds
   Per-adapter wall-clock timeout in seconds before the runner kills the test process tree
@@ -283,6 +284,21 @@ try {
     if ($selected.Count -eq 0) {
         Write-Error 'No adapter conformance project matched the selection.'
         exit 3
+    }
+
+    # Build once, serially, before any run. Parallel `dotnet test` runs each build their shared dependencies; two at once
+    # collide writing the same deps file (MSB4018). After this the runs reuse the build as `-NoBuild` would.
+    if (-not $NoBuild) {
+        $buildProjects = @($selected | Where-Object { $_.Project } | ForEach-Object { $_.Project } | Sort-Object -Unique)
+        foreach ($buildProject in $buildProjects) {
+            Write-Host "forge: build $buildProject" -ForegroundColor DarkGray
+            & dotnet build $buildProject --configuration $Configuration -m -v q -nologo | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "forge: build failed for $buildProject"
+                exit 3
+            }
+        }
+        $NoBuild = [switch]::Present
     }
 
     $sharedLayout = $null
