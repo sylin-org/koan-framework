@@ -10,6 +10,7 @@ public sealed class UnsignedParameterBindingSpec
     [Fact]
     public void Unsigned_integers_bind_as_the_signed_value_the_store_holds()
     {
+        RelationalUnsignedBinding.Widen((sbyte)-5).Should().Be((short)-5).And.BeOfType<short>();
         RelationalUnsignedBinding.Widen((ushort)65535).Should().Be(65535).And.BeOfType<int>();
         RelationalUnsignedBinding.Widen(uint.MaxValue).Should().Be(4294967295L).And.BeOfType<long>();
         RelationalUnsignedBinding.Widen(5UL).Should().Be(5L).And.BeOfType<long>();
