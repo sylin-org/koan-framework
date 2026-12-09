@@ -38,14 +38,14 @@
         "tests/Suites/Data",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/EffectiveStoragePolicySpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/StoragePolicyActivationSpec.cs",
-        "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/DataSourceStorageKeysSpec.cs",
+        "tests/Suites/Data/Core/Koan.Tests.Data.Core.Unit/Specs/Storage/DataSourceStorageKeysSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/ReadOnlyChokepointSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/ReadOnlyCascadeSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/ReadOnlyTtlPurgeSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/StorageFactsSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/FrameworkEntityInventorySpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Schema/SchemaInvestigationFallbackSpec.cs",
-        "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Schema/MappingValueConversionReadSpec.cs"
+        "tests/Suites/Data/Core/Koan.Tests.Data.Core.Unit/Specs/Schema/MappingValueConversionReadSpec.cs"
       ]
     },
     {
@@ -305,14 +305,14 @@
         "tests/Suites/Data",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/EffectiveStoragePolicySpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/StoragePolicyActivationSpec.cs",
-        "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/DataSourceStorageKeysSpec.cs",
+        "tests/Suites/Data/Core/Koan.Tests.Data.Core.Unit/Specs/Storage/DataSourceStorageKeysSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/ReadOnlyChokepointSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/ReadOnlyCascadeSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/ReadOnlyTtlPurgeSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/StorageFactsSpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/FrameworkEntityInventorySpec.cs",
         "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Schema/SchemaInvestigationFallbackSpec.cs",
-        "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Schema/MappingValueConversionReadSpec.cs"
+        "tests/Suites/Data/Core/Koan.Tests.Data.Core.Unit/Specs/Schema/MappingValueConversionReadSpec.cs"
       ]
     },
     {
