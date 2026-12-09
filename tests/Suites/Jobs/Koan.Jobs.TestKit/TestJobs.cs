@@ -669,6 +669,36 @@ public sealed class ExclusiveJob : Entity, IKoanJob<ExclusiveJob>
     public static void Reset() => Flow.Reset();
 }
 
+/// <summary>
+/// Default per-entity serialization like <see cref="ExclusiveJob"/>, but each run waits (bounded) until a second run is in
+/// flight, so "these two may overlap" is observed by construction rather than by two short delays happening to coincide.
+/// If the runs are serialized, the first one waits out the bound alone and <see cref="Peak"/> stays 1.
+/// </summary>
+public sealed class RendezvousJob : Entity, IKoanJob<RendezvousJob>
+{
+    public const string ActionA = "a";
+    private sealed class State
+    {
+        public int Current;
+        public int Peak;
+        public readonly TaskCompletionSource Paired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private static readonly FlowState<State> Flow = new();
+    public static int Peak => Volatile.Read(ref Flow.Value.Peak);
+
+    public static async Task Execute(RendezvousJob job, JobContext ctx, CancellationToken ct)
+    {
+        var state = Flow.Value;
+        var current = Interlocked.Increment(ref state.Current);
+        Probe.Max(ref state.Peak, current);
+        if (current >= 2) state.Paired.TrySetResult();
+        try { await state.Paired.Task.WaitAsync(TimeSpan.FromSeconds(5), ct).ContinueWith(static _ => { }, TaskScheduler.Default); }
+        finally { Interlocked.Decrement(ref state.Current); }
+    }
+
+    public static void Reset() => Flow.Reset();
+}
+
 /// <summary>Same shape as <see cref="ExclusiveJob"/> but opts out of per-entity serialization via [ParallelSafe].</summary>
 [ParallelSafe]
 public sealed class ParallelJob : Entity, IKoanJob<ParallelJob>

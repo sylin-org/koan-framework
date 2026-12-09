@@ -1800,14 +1800,14 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task different_entities_run_concurrently()
     {
-        ExclusiveJob.Reset();
+        RendezvousJob.Reset();
         await using var host = await LeaseHost();
-        var e1 = new ExclusiveJob();
-        var e2 = new ExclusiveJob();
-        await e1.Job.Submit(ExclusiveJob.ActionA);
-        await e2.Job.Submit(ExclusiveJob.ActionA);   // same action/lane, different entities
+        var e1 = new RendezvousJob();
+        var e2 = new RendezvousJob();
+        await e1.Job.Submit(RendezvousJob.ActionA);
+        await e2.Job.Submit(RendezvousJob.ActionA);   // same action/lane, different entities
         await host.Drain();
-        ExclusiveJob.Peak.Should().Be(2, "serialization is per-entity, not global — different entities still parallelize");
+        RendezvousJob.Peak.Should().Be(2, "serialization is per-entity, not global — different entities still parallelize");
     }
 
     // --- runtime-resolved gate keys (§18) ---
