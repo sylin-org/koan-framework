@@ -18,7 +18,8 @@ internal sealed record TransferPlace(
     string Container,
     DataRouteBinding? Binding,
     IAdapterFactory Factory,
-    string Partition = "")
+    string Partition = "",
+    string? BaseContainer = null)
 {
     /// <summary>The place as a transfer result reports it.</summary>
     public TransferEndpoint Endpoint => new(Source, Provider, Container);
@@ -35,7 +36,13 @@ internal sealed record TransferPlace(
             typeof(TEntity),
             partition.Length == 0 ? null : partition,
             services);
-        return new TransferPlace(decision.Adapter, decision.Source, store, container, decision.Binding, decision.Factory, partition);
+        // The container without its partition: a store whose grammar rewrites a name (a hash suffix over the exact
+        // partition text) issues two case spellings of one partition names that differ beyond case.
+        var baseContainer = partition.Length == 0
+            ? container
+            : decision.Factory.ResolveStorage(typeof(TEntity), null, services);
+        return new TransferPlace(
+            decision.Adapter, decision.Source, store, container, decision.Binding, decision.Factory, partition, baseContainer);
     }
 
     /// <summary>
@@ -53,8 +60,7 @@ internal sealed record TransferPlace(
         switch (await StoreMarkers.Compare(Factory, Source, other.Factory, other.Source, services, ct).ConfigureAwait(false))
         {
             case StoreKinship.Same:
-                return !string.Equals(Container, other.Container, StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(NormalizePartition(Partition), NormalizePartition(other.Partition), StringComparison.OrdinalIgnoreCase);
+                return !SharesContainerWith(other);
             case StoreKinship.Different:
                 return true;
         }
@@ -75,9 +81,19 @@ internal sealed record TransferPlace(
     /// </summary>
     public bool IsSameAs(TransferPlace other)
         => string.Equals(Provider, other.Provider, StringComparison.OrdinalIgnoreCase)
-           && string.Equals(Container, other.Container, StringComparison.OrdinalIgnoreCase)
-           && string.Equals(NormalizePartition(Partition), NormalizePartition(other.Partition), StringComparison.OrdinalIgnoreCase)
+           && SharesContainerWith(other)
            && (Store is null || other.Store is null || string.Equals(Store, other.Store, StringComparison.Ordinal));
+
+    /// <summary>
+    /// True when both places name one container in a store: partitions equal without case, and either the issued
+    /// containers or the partition-free containers equal without case. The second leg holds the rule on every adapter
+    /// (DATA-0125): a store whose grammar rewrites a name with a hash of its exact text (Couchbase's collection
+    /// characters) issues two case spellings of one partition names that differ beyond case.
+    /// </summary>
+    private bool SharesContainerWith(TransferPlace other)
+        => string.Equals(NormalizePartition(Partition), NormalizePartition(other.Partition), StringComparison.OrdinalIgnoreCase)
+           && (string.Equals(Container, other.Container, StringComparison.OrdinalIgnoreCase)
+               || (BaseContainer is not null && string.Equals(BaseContainer, other.BaseContainer, StringComparison.OrdinalIgnoreCase)));
 
     private static string NormalizePartition(string? partition)
         => string.IsNullOrWhiteSpace(partition) ? string.Empty : partition.Trim();
