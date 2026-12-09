@@ -17,7 +17,6 @@ using Xunit;
 
 namespace Koan.Tests.AI.Unit.Specs.Work;
 
-[Trait("Category", "Unit")]
 public sealed class DurableStepSpec
 {
     public sealed record ExtractedOrder(string OrderId, List<string> Items, decimal Amount);

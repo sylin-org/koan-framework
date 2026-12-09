@@ -22,16 +22,15 @@ public sealed class ElasticSearchTestFactory : IVectorAdapterTestFactory
     {
         try
         {
-            var port = GrabFreePort();
-            _container = new ContainerBuilder("docker.elastic.co/elasticsearch/elasticsearch:9.4.3")
+            (_container, var port) = await PinnedPort.Start(pinned =>
+                new ContainerBuilder("docker.elastic.co/elasticsearch/elasticsearch:9.4.3")
                 .WithEnvironment("discovery.type", "single-node")
                 .WithEnvironment("xpack.security.enabled", "false")
                 .WithEnvironment("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
-                .WithPortBinding(port, 9200)
+                .WithPortBinding(pinned, 9200)
                 .WithWaitStrategy(Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(request => request.ForPort(9200).ForPath("/_cluster/health")))
-                .Build();
-            await _container.StartAsync().ConfigureAwait(false);
+                .Build());
             Endpoint = $"http://localhost:{_container.GetMappedPublicPort(9200)}";
             _http = CreateClient(Endpoint);
             IsAvailable = true;
@@ -109,11 +108,4 @@ public sealed class ElasticSearchTestFactory : IVectorAdapterTestFactory
         Timeout = TimeSpan.FromSeconds(5)
     };
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }

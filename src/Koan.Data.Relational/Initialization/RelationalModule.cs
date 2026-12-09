@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Core.Modules;
 using Koan.Data.Relational.Infrastructure;
 using Koan.Data.Relational.Orchestration;
 using Koan.Data.Relational.Transactions;
@@ -14,6 +15,7 @@ public sealed class RelationalModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
+        services.AddKoanOptions<RelationalOptions>(ConfigurationConstants.Section);
         services.TryAddSingleton<IRelationalSchemaOrchestrator, RelationalSchemaOrchestrator>();
         services.TryAddSingleton<RelationalTransactionManager>();
     }

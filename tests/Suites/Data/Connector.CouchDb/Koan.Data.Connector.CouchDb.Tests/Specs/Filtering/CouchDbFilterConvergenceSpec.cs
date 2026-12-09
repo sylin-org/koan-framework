@@ -10,15 +10,6 @@ namespace Koan.Data.Connector.CouchDb.Tests.Specs.Filtering;
 public sealed class CouchDbFilterConvergenceSpec(CouchDbFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<CouchDbFixture>(fixture, output)
 {
-    [Fact(DisplayName = "CouchDb: every filter converges with the in-memory oracle")]
-    public async Task Adapter_converges_with_oracle_across_the_corpus()
-    {
-        RequireBackingStore();
-        await using var host = await Boot();
-        using var _ = Lease(NewPartition("converge"));
-        await FilterConvergence.AssertConverges();
-    }
-
     [Fact(DisplayName = "CouchDb: declared scalar and collection filters are answered by the store")]
     public async Task Declared_filters_never_fall_back()
     {

@@ -9,7 +9,6 @@ namespace Koan.Tests.AI.Unit.Specs.Routing;
 /// Tests for AiRecipeProvider: configuration-driven capability-to-model bindings.
 /// </summary>
 [Trait("ADR", "AI-0032")]
-[Trait("Category", "Unit")]
 public sealed class AiRecipeProviderSpec
 {
     [Fact]

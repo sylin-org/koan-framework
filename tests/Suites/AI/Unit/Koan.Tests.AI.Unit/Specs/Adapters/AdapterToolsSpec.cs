@@ -14,7 +14,6 @@ namespace Koan.Tests.AI.Unit.Specs.Adapters;
 /// The layer's adapter tools that AI6 lands with Anthropic as their first user: Ai§5 T6 (<see cref="VendorOptionsOverlay"/>),
 /// T7 (<see cref="AiMedia"/>), and Ai§3 Model (<see cref="AiModelCatalog.Resolve"/>).
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AdapterToolsSpec
 {
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];

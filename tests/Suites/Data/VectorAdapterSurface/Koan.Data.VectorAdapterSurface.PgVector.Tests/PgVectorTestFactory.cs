@@ -20,14 +20,13 @@ public sealed class PgVectorTestFactory : IVectorAdapterTestFactory
     {
         try
         {
-            var port = GrabFreePort();
-            _container = new PostgreSqlBuilder("pgvector/pgvector:pg16")
+            (_container, var port) = await PinnedPort.Start(pinned =>
+                new PostgreSqlBuilder("pgvector/pgvector:pg16")
                 .WithDatabase("koan")
                 .WithUsername("postgres")
                 .WithPassword("postgres")
-                .WithPortBinding(port, 5432)
-                .Build();
-            await _container.StartAsync().ConfigureAwait(false);
+                .WithPortBinding(pinned, 5432)
+                .Build());
             var connection = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
             {
                 Pooling = false
@@ -139,11 +138,4 @@ public sealed class PgVectorTestFactory : IVectorAdapterTestFactory
 
     private static string Quote(string identifier) => $"\"{identifier.Replace("\"", "\"\"")}\"";
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }

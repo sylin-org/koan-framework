@@ -1009,7 +1009,8 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         }
     }
 
-    /// <summary>More rows than one statement carries, so the conflict falls in a later statement than the rows before it.</summary>
+    /// <summary>More rows than one statement carries, so the conflict falls in a later statement than the rows before it. The
+    /// statement's parameter limit is declared small (<c>Koan:Data:Relational:MaxParameters</c>), so 35 rows are past it.</summary>
     [Fact]
     public async Task A_failed_bulk_save_across_statements_inside_a_hold_leaves_nothing_of_itself_and_the_hold_goes_on()
     {
@@ -1017,8 +1018,10 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("failed-bulk");
         try
         {
-            await using var host = await Boot(Settings(path));
-            var claims = Enumerable.Range(0, 5000).Select(index => new Claim { Code = $"bulk-{index}" }).ToList();
+            var settings = Settings(path);
+            settings["Koan:Data:Relational:MaxParameters"] = "10";
+            await using var host = await Boot(settings);
+            var claims = Enumerable.Range(0, 35).Select(index => new Claim { Code = $"bulk-{index}" }).ToList();
             claims.Add(new Claim { Code = "bulk-0" });
             var after = new Claim { Code = "after" };
 

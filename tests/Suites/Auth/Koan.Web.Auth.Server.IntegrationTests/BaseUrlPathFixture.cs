@@ -36,8 +36,6 @@ public sealed class BaseUrlPathFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = GrabFreePort();
-
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -50,7 +48,7 @@ public sealed class BaseUrlPathFixture : IAsyncLifetime, IKoanHostFixture
             }))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(ListenUrl);
+                web.UseUrls(Loopback.Any);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -68,6 +66,7 @@ public sealed class BaseUrlPathFixture : IAsyncLifetime, IKoanHostFixture
             .Build();
 
         await _host.StartAsync();
+        Port = Loopback.PortOf(_host);
     }
 
     /// <summary>A fresh non-redirecting client that surfaces Set-Cookie headers instead of storing them.</summary>
@@ -100,13 +99,5 @@ public sealed class BaseUrlPathFixture : IAsyncLifetime, IKoanHostFixture
             await _host.StopAsync();
             _host.Dispose();
         }
-    }
-
-    private static int GrabFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
-        finally { l.Stop(); }
     }
 }

@@ -56,6 +56,7 @@ public sealed class RelationalBoundModel<TEntity, TKey>
     private const string UnreadableKey = "(unreadable key)";
 
     private readonly IRelationalDialect _dialect;
+    private readonly int? _maxParameters;
     private readonly RelationalStructuredValueCodec _structured;
     private readonly ImmutableArray<DataScopeField> _scopeFields;
     private readonly MappingBindingPlan[] _readBindings;
@@ -70,7 +71,8 @@ public sealed class RelationalBoundModel<TEntity, TKey>
         DataScopePlan scope,
         IRelationalDialect dialect,
         RelationalColumnsBinding? columns = null,
-        RelationalRowTransform<TEntity>? rowTransform = null)
+        RelationalRowTransform<TEntity>? rowTransform = null,
+        int? maxParameters = null)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(scope);
@@ -78,6 +80,7 @@ public sealed class RelationalBoundModel<TEntity, TKey>
 
         Mapping = mapping;
         _dialect = dialect;
+        _maxParameters = maxParameters;
         Columns = columns;
         RowTransform = rowTransform;
         Commands = new RelationalCommandPlanner(mapping);
@@ -174,8 +177,8 @@ public sealed class RelationalBoundModel<TEntity, TKey>
         string? rowQualifier,
         IReadOnlySet<int>? loweredSetOrdinals,
         HashSet<int>? unmovable) => Columns is null
-        ? new(_dialect, Mapping, ManagedPath, _dialect.EncodeScalar, columns: null, rowQualifier, loweredSetOrdinals, unmovable)
-        : new SqlFilterSpelling(_dialect, Mapping, ManagedPath, static v => v, Columns, rowQualifier, loweredSetOrdinals, unmovable);
+        ? new(_dialect, Mapping, ManagedPath, _dialect.EncodeScalar, columns: null, rowQualifier, loweredSetOrdinals, unmovable, _maxParameters)
+        : new SqlFilterSpelling(_dialect, Mapping, ManagedPath, static v => v, Columns, rowQualifier, loweredSetOrdinals, unmovable, _maxParameters);
 
     public object? Parameter(RelationalValue value, IReadOnlyDictionary<string, object?>? managed = null) =>
         value.Binding.Shape == MappingValueShape.Object
@@ -825,7 +828,8 @@ public sealed class RelationalBindingPlan<TEntity, TKey>
         RelationalSchemaPolicy baseSchemaPolicy,
         DataScopePlan scopePlan,
         MappingPlan? declaredMapping,
-        bool jsonTextColumnsQueryable)
+        bool jsonTextColumnsQueryable,
+        int? maxParametersOption = null)
     {
         Binding = binding ?? throw new ArgumentNullException(nameof(binding));
         Dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
@@ -833,6 +837,7 @@ public sealed class RelationalBindingPlan<TEntity, TKey>
         ScopePlan = scopePlan ?? throw new ArgumentNullException(nameof(scopePlan));
         DeclaredMapping = declaredMapping;
         JsonTextColumnsQueryable = jsonTextColumnsQueryable;
+        MaxParameters = RelationalOptions.Effective(dialect.Store.MaxParameters, maxParametersOption);
 
         HoldLock = dialect as IRelationalHoldLock;
         Savepoints = dialect as IRelationalSavepoints;
@@ -864,12 +869,15 @@ public sealed class RelationalBindingPlan<TEntity, TKey>
             var mapping = declaredMapping ?? RelationalManagedMapping.Compile<TEntity>(
                 binding.Source,
                 DefaultStorageAddress(binding.BaseContainer));
-            _bound = new RelationalBoundModel<TEntity, TKey>(mapping, scopePlan, dialect);
+            _bound = new RelationalBoundModel<TEntity, TKey>(mapping, scopePlan, dialect, maxParameters: MaxParameters);
         }
     }
 
     public IDataStoreBinding Binding { get; }
     public IRelationalDialect Dialect { get; }
+
+    /// <summary>The most parameters one statement of this binding may bind: the dialect's declared limit, lowered by <see cref="RelationalOptions.MaxParameters"/>; null when unbounded.</summary>
+    public int? MaxParameters { get; }
     public IRelationalHoldLock? HoldLock { get; }
     public IRelationalSavepoints? Savepoints { get; }
     public IRelationalSetParameter? SetParameter { get; }
@@ -989,7 +997,7 @@ public sealed class RelationalBindingPlan<TEntity, TKey>
                 ? RelationalRowTransform<TEntity>.From(converter, resolution.Mapping!.Id)
                 : null;
             var model = new RelationalBoundModel<TEntity, TKey>(
-                resolution.Mapping!, ScopePlan, Dialect, resolution.Binding, transform);
+                resolution.Mapping!, ScopePlan, Dialect, resolution.Binding, transform, MaxParameters);
             RelationalFacts.RecordColumnsBound(services, typeof(TEntity), Binding.Source, LayoutDecision, resolution);
             Volatile.Write(ref _bound, model);
             return model;

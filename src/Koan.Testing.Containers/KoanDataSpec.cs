@@ -84,6 +84,22 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
         return BootTyped(Fixture.SettingsForBoot(), declare);
     }
 
+    /// <summary>
+    /// Boot a real Koan host whose composition runs <paramref name="declare"/> through the typed application builder, with
+    /// <paramref name="extraSettings"/> merged OVER the fixture's settings (later keys win): a spec that declares a bound
+    /// small (<c>Koan:Data:Relational:MaxParameters</c>) and also declares an explicit Data map.
+    /// </summary>
+    protected Task<BoundHost> Boot(
+        IEnumerable<System.Collections.Generic.KeyValuePair<string, string?>> extraSettings,
+        Action<KoanApplicationBuilder> declare)
+    {
+        ArgumentNullException.ThrowIfNull(declare);
+        var settings = new System.Collections.Generic.Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var kv in Fixture.SettingsForBoot()) settings[kv.Key] = kv.Value;
+        foreach (var kv in extraSettings) settings[kv.Key] = kv.Value;
+        return BootTyped(settings, declare);
+    }
+
     private async Task<BoundHost> BootTyped(
         IEnumerable<System.Collections.Generic.KeyValuePair<string, string?>> settings,
         Action<KoanApplicationBuilder> declare)

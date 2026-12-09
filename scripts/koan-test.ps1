@@ -3,12 +3,12 @@
   Unified tiered test runner for Koan core suites and adapter conformance matrices.
 
 .DESCRIPTION
-  Builds the solution once (unless -NoBuild) and executes one of three tiers without redundant
-  MSBuild invocations:
-  - fast:   Core unit suites (Koan.Core.Tests, Koan.Testing.Tests, Koan.Tests.Data.Core) directly
-            in parallel alongside Docker-free adapter conformance (verify tier).
-  - verify: All adapter conformance suites (without 70k-row Scale stress) via weighted Docker slots.
-  - scale:  70k-row Scale conformance specs ([Trait("Tier", "Scale")]) via weighted Docker slots.
+  Builds the solution once (unless -NoBuild) and executes one of the runs below, each selecting by the
+  KoanTier trait (a test project declares <KoanTestTier>; see docs/initiatives/test-tiers/PROPOSAL.md):
+  - fast:   the Unit and Composition tiers of the core suites (Koan.Core.Tests, Koan.Testing.Tests,
+            Koan.Tests.Data.Core) directly in parallel alongside Docker-free Contract conformance.
+  - verify: the Contract tier of every adapter conformance suite via weighted Docker slots.
+  - scale:  the Saturation tier via weighted Docker slots. On demand only.
   - all:    Runs fast, verify, and scale sequentially from the same build.
 
 .EXAMPLE
@@ -96,12 +96,12 @@ try {
             if ($exePath -and (Test-Path -LiteralPath $exePath)) {
                 $psi.FileName = $exePath
                 $isDirect = $true
-                $cliArgs = @('-trx', $trxPath, '-noLogo', '-noColor', '-reporter', 'quiet')
+                $cliArgs = @('-trx', $trxPath, '-noLogo', '-noColor', '-reporter', 'quiet', '-trait', 'KoanTier=Unit', '-trait', 'KoanTier=Composition')
             }
             else {
                 $psi.FileName = $dotnetExe
                 $isDirect = $false
-                $cliArgs = @('test', $proj, '--configuration', $Configuration, '--no-build', '--logger', "trx;LogFileName=$name.trx", '--results-directory', $resultsRoot)
+                $cliArgs = @('test', $proj, '--configuration', $Configuration, '--no-build', '--filter', 'KoanTier=Unit|KoanTier=Composition', '--logger', "trx;LogFileName=$name.trx", '--results-directory', $resultsRoot)
             }
             foreach ($a in $cliArgs) { $psi.ArgumentList.Add($a) }
 

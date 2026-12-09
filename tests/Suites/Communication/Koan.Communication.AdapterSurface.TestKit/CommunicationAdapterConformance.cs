@@ -1,3 +1,4 @@
+using Koan.Communication.AdapterSurface.Support;
 using Koan.Communication.Runtime;
 
 namespace Koan.Communication.AdapterSurface;
@@ -41,17 +42,7 @@ public abstract partial class CommunicationAdapterConformance : Koan.Testing.Ada
         CancellationToken ct,
         Action<IServiceCollection>? configure = null)
         where TState : class
-        => Prepare(KoanIntegrationHost.Configure()
-                .WithEnvironment("Test")
-                .WithSetting("Koan:Application:Code", $"kit-{Guid.CreateVersion7():n}"))
-            .ConfigureServices(services =>
-            {
-                services.AddSingleton(state);
-                services.AddKoan();
-                Compose(services);
-                configure?.Invoke(services);
-            })
-            .Start(ct);
+        => CommunicationHosting.Start(Prepare, Compose, state, ct, configure);
 
     /// <summary>Whether the adapter on <paramref name="lane"/> reports handler settlement to the publisher.</summary>
     protected static bool Observable(IntegrationHost host, CommunicationLane lane = CommunicationLane.Transport)
@@ -59,11 +50,7 @@ public abstract partial class CommunicationAdapterConformance : Koan.Testing.Ada
 
     /// <summary>Skips the fact unless the adapter under test carries <paramref name="lane"/> (messaging spec 9).</summary>
     protected void RequireLane(IntegrationHost host, CommunicationLane lane)
-    {
-        var carrier = host.Services.GetRequiredService<CommunicationRouter>().For(lane).Adapter.Profile.Id;
-        if (carrier != AdapterId)
-            Assert.Skip($"'{AdapterId}' does not carry {lane}; '{carrier}' does.");
-    }
+        => CommunicationHosting.RequireLane(host, AdapterId, lane);
 
     /// <summary>The longest a fact waits for a handler-side effect; a remote broker is slower than process memory.</summary>
     protected static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);

@@ -8,7 +8,6 @@ using Xunit;
 namespace Koan.Packaging.Tests;
 
 [Collection(ExecutableApplicationProbeCollection.Name)]
-[Trait("Category", "PackagingBuild")]
 public sealed class SemanticActivationManifestBuildTests
 {
     private const string RootBundlePackageId = "Sylin.Koan.Test.Activation.RootBundle";

@@ -4,6 +4,7 @@
     C7 moved the contract into the core conformance class (AdapterConformance); a discovery adapter leaves this list when its family rebuild makes it a node and its own test project derives the class (register R21).
   -->
   <PropertyGroup>
+    <KoanTestTier>Unit</KoanTestTier>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>

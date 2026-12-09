@@ -115,16 +115,6 @@ public class Phase3_AsyncQueueTests
         options.Enabled.Should().BeFalse();
     }
 
-    [Fact]
-    public void TestAsyncDocument_HasAsyncConfiguration()
-    {
-        // Arrange & Act
-        var metadata = EmbeddingMetadata.Resolve<TestAsyncDocument>();
-
-        // Assert
-        metadata.Async.Should().BeTrue();
-    }
-
 
     [Fact]
     public void EmbeddingWorker_Constructor_AcceptsRequiredDependencies()

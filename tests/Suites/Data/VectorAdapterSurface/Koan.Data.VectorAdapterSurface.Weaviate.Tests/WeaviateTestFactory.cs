@@ -23,8 +23,8 @@ public sealed class WeaviateTestFactory : IVectorAdapterTestFactory
     {
         try
         {
-            var port = GrabFreePort();
-            _container = new ContainerBuilder("cr.weaviate.io/semitechnologies/weaviate:1.37.6")
+            (_container, var port) = await PinnedPort.Start(pinned =>
+                new ContainerBuilder("cr.weaviate.io/semitechnologies/weaviate:1.37.6")
                 .WithEnvironment("AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED", "true")
                 .WithEnvironment("AUTOSCHEMA_ENABLED", "false")
                 .WithEnvironment("ASYNC_INDEXING", "false")
@@ -32,11 +32,10 @@ public sealed class WeaviateTestFactory : IVectorAdapterTestFactory
                 .WithEnvironment("PERSISTENCE_DATA_PATH", "/var/lib/weaviate")
                 .WithEnvironment("CLUSTER_HOSTNAME", "node1")
                 .WithEnvironment("RAFT_BOOTSTRAP_EXPECT", "1")
-                .WithPortBinding(port, 8080)
+                .WithPortBinding(pinned, 8080)
                 .WithWaitStrategy(Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(request => request.ForPort(8080).ForPath("/v1/.well-known/ready")))
-                .Build();
-            await _container.StartAsync().ConfigureAwait(false);
+                .Build());
             Endpoint = $"http://localhost:{_container.GetMappedPublicPort(8080)}";
             _http = Client(Endpoint);
             IsAvailable = true;
@@ -127,11 +126,4 @@ public sealed class WeaviateTestFactory : IVectorAdapterTestFactory
         Timeout = TimeSpan.FromSeconds(10)
     };
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }

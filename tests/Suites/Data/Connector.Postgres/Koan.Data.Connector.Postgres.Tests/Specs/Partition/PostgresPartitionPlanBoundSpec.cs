@@ -1,20 +1,22 @@
 namespace Koan.Data.Connector.Postgres.Tests.Specs.Partition;
 
 /// <summary>
-/// A PostgreSQL repository keeps one compiled plan per partition table, bounded by Koan:Data:Mapping:PlanEntries (256).
-/// A plan is recomputable, so a full cache drops the least recently used plan instead of refusing the new partition:
-/// the 257th partition is written and read, and the first one, whose plan was dropped, is planned again.
+/// A PostgreSQL repository keeps one compiled plan per partition table, bounded by Koan:Data:Mapping:PlanEntries (256 by
+/// default; this spec declares it 4). A plan is recomputable, so a full cache drops the least recently used plan instead of
+/// refusing the new partition: the fifth partition is written and read, and the first one, whose plan was dropped, is
+/// planned again.
 /// </summary>
 public sealed class PostgresPartitionPlanBoundSpec(PostgresFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<PostgresFixture>(fixture, output)
 {
-    private const int Partitions = 257;
+    private const int PlanEntries = 4;
+    private const int Partitions = PlanEntries + 1;
 
     [Fact(DisplayName = "Postgres: more partitions than the plan bound all read and write")]
     public async Task More_partitions_than_the_plan_bound_all_read_and_write()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        await using var host = await Boot([new("Koan:Data:Mapping:PlanEntries", PlanEntries.ToString())]);
         var prefix = NewPartition("plans");
 
         for (var i = 0; i < Partitions; i++)

@@ -27,7 +27,6 @@ using Microsoft.Extensions.Options;
 
 namespace Koan.Tests.AI.Unit;
 
-[Trait("Category", "Unit")]
 public sealed class UniversalProvidersSwitchboardSpec : IDisposable
 {
     private readonly List<string> _tempDirs = [];

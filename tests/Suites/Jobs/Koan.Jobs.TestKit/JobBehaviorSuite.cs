@@ -1848,10 +1848,15 @@ public abstract class JobBehaviorSuite
 
     // --- high-throughput / bulk (§19): the same guarantees on every tier ---
     // Seeded through the LEDGER (not JobRecord.Save) so the in-memory tier — whose ledger is a dictionary, not the
-    // data store — stays consistent. Volume is enough to exercise a real index, small enough to stay fast on containers.
+    // data store — stays consistent. The shape of a read (a filter on the store, the FIFO head, the page bound) is proven
+    // on a few dozen rows plus one row past the retention page; the same shapes at real backlog sizes are the Saturation
+    // tier's (TEST-0004).
 
-    /// <summary>Backlog size for the §19 push-down specs; override per tier if a store needs a lighter touch.</summary>
-    protected virtual int ScaleVolume => 2000;
+    /// <summary>Backlog size for the §19 push-down specs: enough rows that a scan would be a choice, few enough to stay fast on containers.</summary>
+    protected virtual int ScaleVolume => 60;
+
+    /// <summary>One row more than the retention sweep reads in a page, so the sweep must page to purge a backlog completely.</summary>
+    private const int JustPastOneRetentionPage = 501;
 
     [Fact]
     public async Task query_returns_only_the_matching_status_among_a_backlog()
@@ -1957,8 +1962,8 @@ public abstract class JobBehaviorSuite
         (await host.Ledger.Query(new JobQuery(WorkType: wt), default)).Should().HaveCount(5);
 
         // A backlog larger than one page is purged completely by the sweep, a page at a time.
-        await host.Ledger.AppendMany(Seed(wt, ScaleVolume / 2, JobStatus.Completed, now.AddDays(-20), "backlog"), default);
-        (await host.Archive()).Should().Be(ScaleVolume / 2);
+        await host.Ledger.AppendMany(Seed(wt, JustPastOneRetentionPage, JobStatus.Completed, now.AddDays(-20), "backlog"), default);
+        (await host.Archive()).Should().Be(JustPastOneRetentionPage);
     }
 
     [Fact]

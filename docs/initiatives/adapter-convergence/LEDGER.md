@@ -23,6 +23,8 @@ Update it in the same commit as the work it describes, or immediately after reco
 > **State:** Phases 0 to 4 COMPLETE. Phase 5 is implemented: `Z0`, `S1`, `S2`, `Z1`, `M3`, `T1` to `T6`, `S1R`, `C1`, `RW1` to `RW7`, `F1`, `F2`, `ZG`, `F3`, `E8`, `Z2` done and merged on local `dev`; `Z3` done. Every card from `RW2` on ran in batch mode (implement, compile, cluster, then test once, owner instruction 2026-12-09): their proofs are owed to the `C2` pass, and each entry lists what that pass must prove. `C1` found and fixed four regressions. Open owner question: whether `F4` runs.
 > **Latest slices:** `Z2` and `Z3` (measure and records), `F3` (proposal only), `E8` (failure by code in the two vector adapters), `ZG` (explicit intent resolved by the node graph), `F1` and `F2` (the HTTP source tool on six factories), `RW7` (sorted streams seek by declared null placement), `RW6` (the second planner deleted), `RW5` (consumers on the one read), `RW4` (one read executor), `RW3` (the read plan), `RW2` (the window as a contract axis), `RW1` (acceptance specs), `C1` (whole-tree certification), `M3`, `S1R`, `T6` to `T1`, `Z1`, `S2`, `S1`, `Z0`.
 
+> **Paused:** card `C2` is paused 2026-12-09 for test tiers at owner instruction (see the `TT` entry); the certification resumes on the tiered run.
+
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
 ## Status
@@ -6054,3 +6056,12 @@ Firebird test projects.
 database and an unknown table read as absent; a wrong password and a stopped server reach the caller); the Communication
 `PayloadTooLarge` specs for events, transport and the framework signal route; the relational unique-conflict and insert-only
 kits on DuckDB.
+
+### TT · Test tiers — C2 paused (2026-12-09)
+
+`C2` is paused at owner instruction so the certification can run on tiers instead of the 54-minute whole-suite run, where
+16% of the tests cost 89% of the time. The tiers, the `KoanTier` filter, the saturation split, the surface audit and the
+record are in [TEST-0004](../../decisions/TEST-0004-test-tiers.md) and
+[the test-tiers initiative](../test-tiers/PROPOSAL.md). The certification resumes on the tiered run: Unit, Composition,
+Contract and Delivery, with Saturation and Live on demand only. The "Clustered pass must prove" lists above still stand;
+the specs they name run in their Contract projects.

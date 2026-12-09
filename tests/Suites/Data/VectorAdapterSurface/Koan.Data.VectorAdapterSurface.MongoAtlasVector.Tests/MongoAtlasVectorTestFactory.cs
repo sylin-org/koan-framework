@@ -31,14 +31,13 @@ public sealed class MongoAtlasVectorTestFactory : IVectorAdapterTestFactory
     {
         try
         {
-            var port = GrabFreePort();
-            _container = new ContainerBuilder(Image)
-                .WithPortBinding(port, 27017)
+            (_container, var port) = await PinnedPort.Start(pinned =>
+                new ContainerBuilder(Image)
+                .WithPortBinding(pinned, 27017)
                 .WithWaitStrategy(Wait.ForUnixContainer().UntilContainerIsHealthy(
                     5,
                     wait => wait.WithTimeout(TimeSpan.FromMinutes(5))))
-                .Build();
-            await _container.StartAsync().ConfigureAwait(false);
+                .Build());
             var mapped = _container.GetMappedPublicPort(27017);
             if (mapped != port)
                 throw new InvalidOperationException(
@@ -257,11 +256,4 @@ public sealed class MongoAtlasVectorTestFactory : IVectorAdapterTestFactory
     private static string Connection(int port) =>
         $"mongodb://localhost:{port}/?directConnection=true&serverSelectionTimeoutMS=5000";
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }

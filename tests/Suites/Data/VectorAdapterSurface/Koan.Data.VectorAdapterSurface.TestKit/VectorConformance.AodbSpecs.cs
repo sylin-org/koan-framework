@@ -436,7 +436,6 @@ public abstract partial class VectorConformance<TFactory>
     // ==================== Isolation co-definition (G-09) ====================
 
     [Fact(DisplayName = "G-09/row/Adapter: vector row scope isolates")]
-    [Trait("Category", "Integration")]
     public async Task Shared_tenant_overlay_isolates()
     {
         RequireBackingStore();
@@ -453,7 +452,6 @@ public abstract partial class VectorConformance<TFactory>
     }
 
     [Fact(DisplayName = "G-09/container/Adapter: each vector partition resolves to an isolated container")]
-    [Trait("Category", "Integration")]
     public async Task Container_partition_isolates()
     {
         RequireBackingStore();
@@ -483,7 +481,6 @@ public abstract partial class VectorConformance<TFactory>
     }
 
     [Fact(DisplayName = "G-09/database/Adapter: each vector shard resolves to an isolated source")]
-    [Trait("Category", "Integration")]
     public async Task Database_shard_isolates()
     {
         RequireBackingStore();

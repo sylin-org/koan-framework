@@ -20,7 +20,6 @@ namespace Koan.Tests.AI.Unit.Specs.Client;
 /// Tests for the static Client facade: Chat, Embed, Stream, OCR, Scope, and With.
 /// </summary>
 [Trait("ADR", "AI-0021")]
-[Trait("Category", "Unit")]
 public sealed class ClientTests
 {
     // ========================================================================

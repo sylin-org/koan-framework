@@ -28,6 +28,7 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
     private readonly List<SetLowering> _sets = [];
     private readonly IReadOnlySet<int>? _loweredSetOrdinals;
     private readonly HashSet<int> _unmovable;
+    private readonly int? _maxParameters;
 
     /// <summary>Creates a relational spelling over a compiled mapping plan.</summary>
     public SqlFilterSpelling(
@@ -48,7 +49,8 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         RelationalColumnsBinding? columns,
         string? rowQualifier,
         IReadOnlySet<int>? loweredSetOrdinals = null,
-        HashSet<int>? unmovable = null)
+        HashSet<int>? unmovable = null,
+        int? maxParameters = null)
     {
         _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
         _json = dialect as IRelationalJsonPaths;
@@ -60,8 +62,9 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         _rowQualifier = rowQualifier;
         _loweredSetOrdinals = loweredSetOrdinals;
         _unmovable = unmovable ?? [];
+        _maxParameters = maxParameters ?? dialect.Store.MaxParameters;
 
-        var support = RelationalDialectExtensions.FilterSupportOf(dialect);
+        var support = RelationalDialectExtensions.FilterSupportOf(dialect, _maxParameters);
         Support = columns is not null
             ? support with
             {
@@ -93,7 +96,7 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
             if (walked.Residual is not null)
                 return (walked, spelling);
 
-            var maxParams = spelling._dialect.Store.MaxParameters ?? int.MaxValue;
+            var maxParams = spelling._maxParameters ?? int.MaxValue;
             var bound = maxParams == int.MaxValue
                 ? int.MaxValue
                 : Math.Max(0, maxParams - reservedParameters);
@@ -140,7 +143,7 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
     public void VerifyParameterLimit(int reservedParameters = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(reservedParameters);
-        var maxParams = _dialect.Store.MaxParameters ?? int.MaxValue;
+        var maxParams = _maxParameters ?? int.MaxValue;
         var bound = maxParams == int.MaxValue
             ? int.MaxValue
             : Math.Max(0, maxParams - reservedParameters);

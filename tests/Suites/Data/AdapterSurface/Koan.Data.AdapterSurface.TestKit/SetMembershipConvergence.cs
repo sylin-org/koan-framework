@@ -88,6 +88,7 @@ public sealed class SetMemberOffsets : Entity<Guid>
 /// </summary>
 public static class SetMembershipConvergence
 {
+    // Saturation sizes; the Contract tier runs the same questions just past the declared parameter limit (DeclaredBounds).
     public const int Medium = 2_502;
     public const int Large = 70_000;
     public const int Pair = 1_501;
@@ -99,6 +100,8 @@ public static class SetMembershipConvergence
     /// <summary>Bit and tinyint lists cannot pass the statement's bound alone, so statements holding many of them do.</summary>
     public const int ManyFlagSets = 1_050;
     public const int ManyTinySets = 9;
+    private const int FewFlagSets = DeclaredBounds.ParameterLimit / 2 + 1;
+    private const int FewTinySets = 2;
 
     private static readonly int[] Count32s = [10, -1, int.MaxValue, int.MinValue + 1, 0, 123_456];
     private static readonly short[] Smalls = [10, -1, short.MaxValue, short.MinValue, 0, 1_234];
@@ -319,14 +322,16 @@ public static class SetMembershipConvergence
         {
             // A bit list never passes the statement's bound alone; many of them together do, and some move to one value.
             var bothFlags = new List<bool> { true, false };
-            var flags = Combine(Enumerable.Repeat(0, ManyFlagSets).Select(_ => In(flag, bothFlags)).ToList());
-            await context.Expect($"{shape}:{ManyFlagSets}-flag-sets", flags, all);
+            var flagSets = includeLarge ? ManyFlagSets : FewFlagSets;
+            var flags = Combine(Enumerable.Repeat(0, flagSets).Select(_ => In(flag, bothFlags)).ToList());
+            await context.Expect($"{shape}:{flagSets}-flag-sets", flags, all);
 
             // One statement holding two sets, each within SQL Server's parameters alone and past them together.
-            var nameSet = Padded(Names, static i => $"pad-{i}", Pair);
-            var ratioSet = Padded(Ratios, static i => 1_000_000.5 + i, Pair);
+            var pair = includeLarge ? Pair : DeclaredBounds.PairPastTheParameterLimit;
+            var nameSet = Padded(Names, static i => $"pad-{i}", pair);
+            var ratioSet = Padded(Ratios, static i => 1_000_000.5 + i, pair);
             var both = Combine(In(name, nameSet), In(ratio, ratioSet));
-            await context.Expect($"{shape}:two-sets-of-{Pair}", both, names.Intersect(ratios).ToHashSet());
+            await context.Expect($"{shape}:two-sets-of-{pair}", both, names.Intersect(ratios).ToHashSet());
         }
     }
 
@@ -363,8 +368,9 @@ public static class SetMembershipConvergence
         {
             // A tinyint list never passes the statement's bound alone; nine whole-domain lists together do.
             var everyTiny = Padded(Tinies, static i => (byte)i, 256);
-            var many = Combine(Enumerable.Repeat(0, ManyTinySets).Select(_ => In(tiny, everyTiny)).ToList());
-            await context.Expect($"{shape}:{ManyTinySets}-tinyint-sets", many, tinies);
+            var tinySets = includeLarge ? ManyTinySets : FewTinySets;
+            var many = Combine(Enumerable.Repeat(0, tinySets).Select(_ => In(tiny, everyTiny)).ToList());
+            await context.Expect($"{shape}:{tinySets}-tinyint-sets", many, tinies);
         }
     }
 
@@ -394,7 +400,8 @@ public static class SetMembershipConvergence
                 ? (sizes is null ? LargeSizes : sizes.Where(static s => s == Large).ToArray())
                 : includeLarge
                     ? (sizes ?? FullSizes)
-                    : (sizes is null ? CompactSizes : sizes.Where(static s => s < Large).ToArray());
+                    : (sizes is null ? CompactSizes : sizes.Where(static s => s < Large).ToArray())
+                        .Select(static s => s == Medium ? DeclaredBounds.JustPastTheParameterLimit : s).ToArray();
             if (effectiveSizes.Length == 0) return [];
 
             var label = $"{shape}:{((MemberExpression)property.Body).Member.Name}";

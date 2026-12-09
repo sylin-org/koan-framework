@@ -156,11 +156,16 @@ For normal development validation, invoke the smallest owning suite project:
 dotnet test tests/Suites/Data/Core/Koan.Tests.Data.Core/Koan.Tests.Data.Core.csproj
 ```
 
-Use three execution rings: affected facts/project for ordinary changes, a named bounded consumer matrix
-for cross-package or architectural claims, and the complete solution/green ratchet only for an
-explicitly requested whole-framework milestone. Ordinary PRs, package promotions, and publication are
-not certification boundaries. A red certification run is evidence to isolate; do not rerun the whole
-solution after each focused repair or for unrelated work.
+Select what to run by test tier, the one filter vocabulary (`KoanTier=Unit|Composition|Contract|Delivery|Saturation|Live`,
+[TEST-0004](../docs/decisions/TEST-0004-test-tiers.md)). A test project declares `<KoanTestTier>` in its csproj and every
+test in the assembly inherits it; a project that references `Koan.Testing.Containers` is `Contract` by default and any
+other is `Composition`. Ordinary changes run the owning project, the PR gate runs every Unit and Composition project
+(`scripts/green-ratchet.ps1 -CoreOnly`), an adapter change adds that adapter's Contract project (forge `verify`), and the
+complete solution/green ratchet (Unit, Composition, Contract and Delivery) runs only for an explicitly requested
+whole-framework milestone. Saturation (forge `scale`) and Live (`scripts/verify-ai-live.ps1`) run on demand only. Ordinary
+PRs, package promotions, and publication are not certification boundaries. A red certification run is evidence to
+isolate; do not rerun the whole solution after each focused repair or for unrelated work. See
+[test authoring](../docs/engineering/test-authoring.md) for choosing a tier.
 
 ```pwsh
 # Certification boundary only

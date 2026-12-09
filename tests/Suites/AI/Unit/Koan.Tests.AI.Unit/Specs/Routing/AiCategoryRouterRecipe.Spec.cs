@@ -23,7 +23,6 @@ namespace Koan.Tests.AI.Unit.Specs.Routing;
 /// The recipe provider sits at level 3: scope (2) > recipe (3) > advisor (4) > config (5).
 /// </summary>
 [Trait("ADR", "AI-0032")]
-[Trait("Category", "Unit")]
 public sealed class AiCategoryRouterRecipeSpec
 {
     [Fact]

@@ -44,17 +44,16 @@ public sealed class MilvusTestFactory : IVectorAdapterTestFactory
                 .Build();
             await _etcd.StartAsync().ConfigureAwait(false);
 
-            var hostPort = GrabFreePort();
-            _milvus = new ContainerBuilder("milvusdb/milvus:v2.6.20")
+            (_milvus, var hostPort) = await PinnedPort.Start(pinned =>
+                new ContainerBuilder("milvusdb/milvus:v2.6.20")
                 .WithNetwork(_network)
                 .WithNetworkAliases("milvus")
                 .WithEnvironment("ETCD_ENDPOINTS", "etcd:2379")
                 .WithEnvironment("COMMON_STORAGETYPE", "local")
                 .WithCommand("milvus", "run", "standalone")
-                .WithPortBinding(hostPort, 19530)
+                .WithPortBinding(pinned, 19530)
                 .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Proxy successfully started"))
-                .Build();
-            await _milvus.StartAsync().ConfigureAwait(false);
+                .Build());
             Endpoint = $"http://localhost:{hostPort}";
             _http = Client(Endpoint);
             await AwaitReady().ConfigureAwait(false);
@@ -159,11 +158,4 @@ public sealed class MilvusTestFactory : IVectorAdapterTestFactory
         Timeout = TimeSpan.FromSeconds(30)
     };
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }

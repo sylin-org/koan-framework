@@ -7,7 +7,6 @@ namespace Koan.Testing.Containers.Tests;
 public sealed class ContainerNativeLifecycleSpec
 {
     [Fact]
-    [Trait("KoanLane", "native")]
     public async Task Postgres_fixture_supports_two_complete_owned_lifecycles()
     {
         for (var iteration = 0; iteration < 2; iteration++)

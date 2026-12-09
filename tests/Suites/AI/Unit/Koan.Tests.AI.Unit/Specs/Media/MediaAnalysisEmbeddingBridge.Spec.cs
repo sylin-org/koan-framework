@@ -8,7 +8,6 @@ namespace Koan.Tests.AI.Unit.Specs.Media;
 /// from media analysis result properties in deterministic order.
 /// </summary>
 [Trait("ADR", "AI-0027")]
-[Trait("Category", "Unit")]
 public sealed class MediaAnalysisEmbeddingBridgeSpec
 {
     [Fact]

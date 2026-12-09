@@ -261,7 +261,8 @@ public abstract class AdapterPartitionSpecsBase<TFactory> : IClassFixture<TFacto
         SkipIfPartitionsUnsupported();
         SkipIfUnavailable();
 
-        const int perPartition = 25;
+        // Concurrent writes interleave across partitions as well at five each as at twenty-five (TEST-0004: the minimum that proves the claim).
+        const int perPartition = 5;
         var partitions = KnownPartitions;
 
         var posts = new List<Task>();

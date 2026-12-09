@@ -35,6 +35,7 @@ public sealed class ListMemberDoc : Entity
 /// </summary>
 public static class CollectionSetConvergence
 {
+    // Saturation sizes; the Contract tier runs the same questions just past the declared parameter limit (DeclaredBounds).
     public const int Medium = 2_502;
     public const int Large = 70_000;
 
@@ -111,7 +112,7 @@ public static class CollectionSetConvergence
                 ? sizes.Where(static s => s >= Large).ToArray()
                 : includeLarge
                     ? sizes
-                    : sizes.Where(static s => s < Large).ToArray();
+                    : sizes.Where(static s => s < Large).Select(static s => s == Medium ? DeclaredBounds.JustPastTheParameterLimit : s).ToArray();
             if (effectiveSizes.Length == 0) return;
 
             // The per-member reference: Has for each value a row holds.

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- TEST-0004: the packaging compilers and policies, run in process on in-memory and temp-directory inputs. The
+         tests that launch a nested dotnet build, pack or msbuild stay in Koan.Packaging.Tests (Delivery). -->
+    <KoanTestTier>Composition</KoanTestTier>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <KoanTestFlow>false</KoanTestFlow>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../tools/Koan.Packaging/Koan.Packaging.csproj" />
+  </ItemGroup>
+</Project>

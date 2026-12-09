@@ -19,7 +19,6 @@ namespace Koan.Tests.AI.Unit.Specs.Initialization;
 /// source's node, so a node that cannot serve fails the call with its own reason before the adapter is reached; a
 /// runtime selection changes only the record, never a node; a source whose node does not serve cannot be selected.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiSourceRecordSpec
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

@@ -10,7 +10,6 @@ namespace Koan.Tests.AI.Unit.Specs.Telemetry;
 /// </summary>
 [Trait("ADR", "AI-0020")]
 [Trait("Phase", "4")]
-[Trait("Category", "Unit")]
 public sealed class EmbeddingTelemetrySpec : IDisposable
 {
     private readonly EmbeddingTelemetry _telemetry;
@@ -311,7 +310,6 @@ public sealed class EmbeddingTelemetrySpec : IDisposable
 /// </summary>
 [Trait("ADR", "AI-0020")]
 [Trait("Phase", "4")]
-[Trait("Category", "Unit")]
 public sealed class EmbeddingCostEstimatorSpec
 {
     /// <summary>

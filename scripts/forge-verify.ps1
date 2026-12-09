@@ -5,7 +5,8 @@
 .DESCRIPTION
   Discovers each concrete conformance class under tests/Suites/Data by its base type
   (DataAdapterConformance<*> or RelationalConformance<*> for record stores,
-   VectorConformance<*> for vector stores),
+   VectorConformance<*> for vector stores) and each concrete saturation class by DataAdapterSaturation<*>
+  (the adapter's Saturation project, TEST-0004),
   schedules selected suites with weighted Docker-slot concurrency (heaviest first) across isolated
   per-adapter results directories, and reports test outcomes from TRX. When -NoBuild is used and an
   adapter project builds an xUnit v3 executable, Forge runs the binary directly (skipping MSBuild
@@ -15,10 +16,13 @@
   Exit code: 0 = all passed; 1 = a test failed; 2 = one or more tests skipped; 3 = runner error.
 
 .PARAMETER Tier
-  Selects conformance tier:
-  - verify (default): fast mandatory conformance without 70k-row Scale stress specs.
-  - scale: only [Trait("Tier", "Scale")] stress specs.
-  - all: every conformance method on the class.
+  Selects the test tier by its KoanTier trait (every test project declares <KoanTestTier>):
+  - verify (default): the conformance classes, the shared kits and connector mechanics, whatever their tier except
+    Saturation. An in-process adapter (Sqlite, InMemory, Json, DuckDb, SqliteVec) declares Composition and is found
+    here by its class, not by its tier.
+  - scale: the Saturation tier only, on demand: each adapter's Saturation project (DataAdapterSaturation<*>), and the
+    jobs, identity and communication Saturation projects (every test of a Koan.<...>.Saturation project).
+  - all: the conformance and saturation classes both, every method, whatever its tier.
 
 .PARAMETER UseDotnetTest
   Forces execution through `dotnet test` / VSTest instead of running xUnit v3 executables directly.
@@ -53,7 +57,7 @@
 [CmdletBinding()]
 param(
     [string]$Adapter,
-    [ValidateSet('', 'record', 'vector')][string]$Plane = '',
+    [ValidateSet('', 'record', 'vector', 'jobs', 'identity', 'communication')][string]$Plane = '',
     [switch]$All,
     [switch]$DockerFree,
     [ValidateSet('verify', 'scale', 'all')][string]$Tier = 'verify',
@@ -92,6 +96,8 @@ try {
         'record/Json',
         'record/Sqlite',
         'record/DuckDb',
+        'jobs/Sqlite',
+        'identity/Sqlite',
         'vector/InMemory',
         'vector/SqliteVec'
     )
@@ -119,7 +125,7 @@ try {
     function Get-AdapterName([string]$ProjectPath, [string]$FallbackClass) {
         if ($ProjectPath) {
             $fileName = [IO.Path]::GetFileName($ProjectPath)
-            if ($fileName -match '^Koan\.Data\.(?:Connector|VectorAdapterSurface)\.([A-Za-z0-9_]+)\.Tests\.csproj$') {
+            if ($fileName -match '^Koan\.Data\.(?:Connector|VectorAdapterSurface)\.([A-Za-z0-9_]+)\.(?:Tests|Saturation)\.csproj$') {
                 return $Matches[1]
             }
         }
@@ -182,7 +188,7 @@ try {
             Sort-Object FullName |
             ForEach-Object {
                 $raw = Get-Content -LiteralPath $_.FullName -Raw
-                if ($raw -notmatch 'DataAdapterConformance<' -and $raw -notmatch 'RelationalConformance<' -and $raw -notmatch 'VectorConformance<') {
+                if ($raw -notmatch 'DataAdapterConformance<' -and $raw -notmatch 'RelationalConformance<' -and $raw -notmatch 'VectorConformance<' -and $raw -notmatch 'DataAdapterSaturation<') {
                     return
                 }
                 if ($raw -match '\babstract\s+class\b') {
@@ -190,7 +196,7 @@ try {
                 }
                 $classMatch = [regex]::Match(
                     $raw,
-                    '(?ms)\bclass\s+([A-Za-z0-9_]+)\s*(?:\([^)]*\))?\s*:\s*(DataAdapterConformance<|RelationalConformance<|VectorConformance<)'
+                    '(?ms)\bclass\s+([A-Za-z0-9_]+)\s*(?:\([^)]*\))?\s*:\s*(DataAdapterConformance<|RelationalConformance<|VectorConformance<|DataAdapterSaturation<)'
                 )
                 if (-not $classMatch.Success) {
                     return
@@ -199,6 +205,7 @@ try {
                 $className = $classMatch.Groups[1].Value
                 $typeName = if ($nsMatch.Success) { "$($nsMatch.Groups[1].Value).$className" } else { $className }
                 $isVector = $classMatch.Groups[2].Value.StartsWith('Vector', [StringComparison]::Ordinal)
+                $isSaturation = $classMatch.Groups[2].Value.StartsWith('DataAdapterSaturation', [StringComparison]::Ordinal)
                 $targetPlane = if ($isVector) { 'vector' } else { 'record' }
                 $project = Find-Project $_
                 $name = Get-AdapterName $project $className
@@ -210,6 +217,7 @@ try {
                     Plane         = $targetPlane
                     Key           = $key
                     TypeName      = $typeName
+                    Saturation    = $isSaturation
                     Project       = $project
                     RawWeight     = $rawWeight
                     RequiredSlots = $effectiveSlots
@@ -217,7 +225,44 @@ try {
             }
     )
 
-    $selected = @($targets)
+    # TEST-0004: the jobs, identity and communication Saturation projects hold no shared kit class to find by base type;
+    # the whole project is the saturation run, so each is one target with no class filter.
+    $otherSaturation = @(
+        foreach ($area in @(
+                @{ Plane = 'jobs'; Root = 'tests/Suites/Jobs' },
+                @{ Plane = 'identity'; Root = 'tests/Suites/Integration/Identity' },
+                @{ Plane = 'communication'; Root = 'tests/Suites/Communication' })) {
+            $areaRoot = Join-Path $repoRoot $area.Root
+            if (-not (Test-Path -LiteralPath $areaRoot)) { continue }
+            Get-ChildItem -LiteralPath $areaRoot -Recurse -Filter '*.Saturation.csproj' -File |
+                Where-Object { $_.FullName -notmatch '[\\/](?:bin|obj)[\\/]' } |
+                Sort-Object FullName |
+                ForEach-Object {
+                    $adapterName = ($_.BaseName -replace '\.Saturation$', '') -replace '^.*\.', ''
+                    $key = "$($area.Plane)/$adapterName"
+                    $rawWeight = Get-RawWeight $key
+                    [pscustomobject]@{
+                        Adapter       = $adapterName
+                        Plane         = $area.Plane
+                        Key           = $key
+                        TypeName      = $null
+                        Saturation    = $true
+                        Project       = $_.FullName
+                        RawWeight     = $rawWeight
+                        RequiredSlots = $(if ($rawWeight -eq 0) { 0 } else { [Math]::Min($rawWeight, $DockerSlots) })
+                    }
+                }
+        })
+    $targets = @($targets) + $otherSaturation
+
+    # TEST-0004: verify runs the conformance classes (Contract), scale the saturation classes, all both.
+    $selected = @($targets | Where-Object {
+            switch ($Tier) {
+                'scale' { $_.Saturation }
+                'all' { $true }
+                default { -not $_.Saturation }
+            }
+        })
     if ($DockerFree) {
         $selected = @($selected | Where-Object { $_.Key -in $dockerFreeTargets })
     }
@@ -289,7 +334,8 @@ try {
 
     function Start-TargetRun($workItem) {
         $target = $workItem.Target
-        $targetResultsDir = Join-Path $resultsRoot "$($target.Plane)-$($target.Adapter)"
+        $kind = if ($target.Saturation) { '-saturation' } else { '' }
+        $targetResultsDir = Join-Path $resultsRoot "$($target.Plane)-$($target.Adapter)$kind"
         if (Test-Path -LiteralPath $targetResultsDir) {
             Remove-Item -LiteralPath $targetResultsDir -Recurse -Force -ErrorAction SilentlyContinue
         }
@@ -300,7 +346,7 @@ try {
             [IO.FileAccess]::ReadWrite,
             [IO.FileShare]::Read)
 
-        $trxName = "$($target.Plane)-$($target.Adapter).trx"
+        $trxName = "$($target.Plane)-$($target.Adapter)$kind.trx"
         $trxPath = Join-Path $targetResultsDir $trxName
 
         $psi = [System.Diagnostics.ProcessStartInfo]::new()
@@ -314,29 +360,31 @@ try {
         if ($isDirect) {
             $psi.FileName = $workItem.DirectExe
             $cliArgs = @(
-                '-class', $target.TypeName,
                 '-trx', $trxPath,
                 '-longRunning', ([Math]::Min(30, $effectiveTestTimeout)).ToString(),
                 '-noLogo',
                 '-noColor',
                 '-reporter', 'quiet'
             )
+            if ($target.TypeName) { $cliArgs += @('-class', $target.TypeName) }
             if ($Tier -eq 'verify') {
-                $cliArgs += @('-trait-', 'Tier=Scale')
+                $cliArgs += @('-notrait', 'KoanTier=Saturation')
             }
             elseif ($Tier -eq 'scale') {
-                $cliArgs += @('-trait', 'Tier=Scale')
+                $cliArgs += @('-trait', 'KoanTier=Saturation')
             }
         }
         else {
             $psi.FileName = $dotnetExe
-            $vstestFilter = "FullyQualifiedName~$($target.TypeName)."
+            $filterParts = @()
+            if ($target.TypeName) { $filterParts += "FullyQualifiedName~$($target.TypeName)." }
             if ($Tier -eq 'verify') {
-                $vstestFilter += '&Tier!=Scale'
+                $filterParts += 'KoanTier!=Saturation'
             }
             elseif ($Tier -eq 'scale') {
-                $vstestFilter += '&Tier=Scale'
+                $filterParts += 'KoanTier=Saturation'
             }
+            $vstestFilter = $filterParts -join '&'
             $cliArgs = @(
                 'test',
                 $target.Project,

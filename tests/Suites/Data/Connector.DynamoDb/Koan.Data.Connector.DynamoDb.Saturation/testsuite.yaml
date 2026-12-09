@@ -1,0 +1,5 @@
+suite: Koan.Data.Connector.DynamoDb.Saturation
+lane: saturation
+scope: connector
+module: Data.Connector.DynamoDb
+description: Volume specs for the DynamoDb data connector at real size; run on demand by forge-verify -Tier scale, never by a default run.

@@ -1,0 +1,5 @@
+suite: Koan.Data.Connector.Sqlite.Saturation
+lane: saturation
+scope: connector
+module: Data.Connector.Sqlite
+description: Volume specs for the Sqlite data connector at real size; run on demand by forge-verify -Tier scale, never by a default run.

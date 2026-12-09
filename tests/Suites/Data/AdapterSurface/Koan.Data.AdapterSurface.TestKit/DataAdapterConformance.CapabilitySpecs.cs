@@ -39,18 +39,6 @@ public abstract partial class DataAdapterConformance<TFixture>
             await AssertBulkFallbackParity();
     }
 
-    [Fact]
-    [Trait("Tier", "Scale")]
-    public async Task LargeIdentitySets_reads_and_removes_beyond_parameter_limits()
-    {
-        RequireBackingStore();
-        await using (await Boot(LargeIdentitySets.Declare))
-        {
-            await LargeIdentitySets.AssertUnscoped();
-            await LargeIdentitySets.AssertScoped();
-        }
-    }
-
     private async Task AssertBulkFallbackParity()
     {
         var ids = Enumerable.Range(0, 25).Select(static i => $"parity-{i:D2}").ToArray();
@@ -86,14 +74,6 @@ public abstract partial class DataAdapterConformance<TFixture>
 
     [Fact]
     public async Task SetMembershipConvergence_matches_member_by_member_eq()
-        => await RunSetMembershipConvergence(includeLarge: false, onlyLarge: false);
-
-    [Fact]
-    [Trait("Tier", "Scale")]
-    public async Task SetMembershipConvergence_scale_large_sets()
-        => await RunSetMembershipConvergence(includeLarge: true, onlyLarge: true);
-
-    private async Task RunSetMembershipConvergence(bool includeLarge, bool onlyLarge)
     {
         RequireBackingStore();
         bool includeColumns;
@@ -108,78 +88,70 @@ public abstract partial class DataAdapterConformance<TFixture>
         if (includeColumns)
         {
             // Typed-column Map<T> entries pin explicit physical table names and refuse ambient partitions.
-            await using var host = await Boot(SetMembershipConvergence.Declare);
+            await using var host = await Boot(DeclaredBounds.SmallLimit, SetMembershipConvergence.Declare);
             await SetMembershipConvergence.AssertConverges(
                 host.Services,
                 offsetColumns: true,
                 clockColumns: true,
                 includeColumns: true,
                 requirePushdown: false,
-                includeLarge: includeLarge,
-                onlyLarge: onlyLarge);
+                includeLarge: false,
+                onlyLarge: false);
         }
         else
         {
-            var host = await SharedHost();
-            using var hostScope = host.Enter();
-            using var lease = Lease(NewPartition(onlyLarge ? "set-membership-scale" : "set-membership"));
+            // A statement's parameter limit is declared small, so sets just past it prove what sets of thousands would.
+            await using var host = await Boot(DeclaredBounds.SmallLimit);
+            using var lease = Lease(NewPartition("set-membership"));
             await SetMembershipConvergence.AssertConverges(
                 host.Services,
                 includeColumns: false,
                 requirePushdown: false,
-                includeLarge: includeLarge,
-                onlyLarge: onlyLarge);
+                includeLarge: false,
+                onlyLarge: false);
         }
 
         {
-            await using var hiddenHost = await Boot(HideOptionalStoreCapabilities);
-            using var lease = Lease(NewPartition(onlyLarge ? "set-membership-scale-hidden" : "set-membership-hidden"));
+            await using var hiddenHost = await Boot(DeclaredBounds.SmallLimit, HideOptionalStoreCapabilities);
+            using var lease = Lease(NewPartition("set-membership-hidden"));
             await SetMembershipConvergence.AssertConverges(
                 hiddenHost.Services,
                 includeColumns: false,
                 requirePushdown: false,
-                includeLarge: includeLarge,
-                onlyLarge: onlyLarge);
+                includeLarge: false,
+                onlyLarge: false);
         }
     }
 
     [Fact]
     public async Task CollectionSetConvergence_matches_per_member_has()
-        => await RunCollectionSetConvergence(includeLarge: false, onlyLarge: false);
-
-    [Fact]
-    [Trait("Tier", "Scale")]
-    public async Task CollectionSetConvergence_scale_large_sets()
-        => await RunCollectionSetConvergence(includeLarge: true, onlyLarge: true);
-
-    private async Task RunCollectionSetConvergence(bool includeLarge, bool onlyLarge)
     {
         RequireBackingStore();
 
-        var host = await SharedHost();
-        using (host.Enter())
-        using (Lease(NewPartition(onlyLarge ? "collection-set-scale" : "collection-set")))
+        // A statement's parameter limit is declared small, so lists just past it prove what lists of thousands would.
+        await using (var host = await Boot(DeclaredBounds.SmallLimit))
+        using (Lease(NewPartition("collection-set")))
         {
             foreach (var note in await CollectionSetConvergence.AssertConverges(
                          host.Services,
                          doublesCompareExactly: true,
                          requirePushdown: false,
-                         includeLarge: includeLarge,
-                         onlyLarge: onlyLarge))
+                         includeLarge: false,
+                         onlyLarge: false))
             {
                 Output.WriteLine(note);
             }
         }
 
         {
-            await using var hiddenHost = await Boot(HideOptionalStoreCapabilities);
-            using var lease = Lease(NewPartition(onlyLarge ? "collection-set-scale-hidden" : "collection-set-hidden"));
+            await using var hiddenHost = await Boot(DeclaredBounds.SmallLimit, HideOptionalStoreCapabilities);
+            using var lease = Lease(NewPartition("collection-set-hidden"));
             foreach (var note in await CollectionSetConvergence.AssertConverges(
                          hiddenHost.Services,
                          doublesCompareExactly: true,
                          requirePushdown: false,
-                         includeLarge: includeLarge,
-                         onlyLarge: onlyLarge))
+                         includeLarge: false,
+                         onlyLarge: false))
             {
                 Output.WriteLine(note);
             }

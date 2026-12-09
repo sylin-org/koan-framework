@@ -19,7 +19,6 @@ namespace Koan.Tests.AI.Unit.Specs.Media;
 /// Uses FakePipeline via Ai.With() to intercept AI calls.
 /// </summary>
 [Trait("ADR", "AI-0027")]
-[Trait("Category", "Unit")]
 public sealed class MediaAnalysisExecutorSpec
 {
     private static readonly byte[] TestContent = [0xFF, 0xD8, 0xFF, 0xE0]; // JPEG magic bytes

@@ -7,7 +7,6 @@ public sealed class CouchbaseCrudSpec(CouchbaseFixture fixture, ITestOutputHelpe
     : KoanDataSpec<CouchbaseFixture>(fixture, output)
 {
     [Fact]
-    [Trait("Category", "Integration")]
     public async Task Upsert_query_count_and_remove_flow()
     {
         RequireBackingStore();

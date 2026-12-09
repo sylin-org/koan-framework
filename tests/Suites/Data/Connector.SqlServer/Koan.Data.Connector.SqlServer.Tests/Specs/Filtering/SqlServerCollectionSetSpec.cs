@@ -1,21 +1,23 @@
 using System.Text.Json;
+using Koan.Data.AdapterSurface.TestKit;
 
 namespace Koan.Data.Connector.SqlServer.Tests.Specs.Filtering;
 
 /// <summary>
-/// DATA-0162: a list against a JSON array column (HasAny, HasAll, HasNone) binds as one JSON text, so 2,050 or 70,000 values answer as two do.
+/// DATA-0162: a list against a JSON array column (HasAny, HasAll, HasNone) binds as one JSON text, so a list past the statement's
+/// parameter limit answers as two values do. The limit is declared small (<c>Koan:Data:Relational:MaxParameters</c>), so a list of a
+/// dozen is past it; the same claim at 2,050 and 70,000 values is the Saturation project's (TEST-0004).
 /// </summary>
 public sealed class SqlServerCollectionSetSpec(SqlServerFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<SqlServerFixture>(fixture, output)
 {
     [Theory(DisplayName = "SQL Server: HasAny, HasAll and HasNone over a large list answer as over a small one")]
     [InlineData(2)]
-    [InlineData(2_050)]
-    [InlineData(70_000)]
+    [InlineData(DeclaredBounds.JustPastTheParameterLimit)]
     public async Task Collection_lists_of_any_size(int size)
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        await using var host = await Boot(DeclaredBounds.SmallLimit);
         using var _ = Lease(NewPartition("tags"));
         await new TaggedRow { Id = "r1", Tags = ["alpha", "beta"] }.Save();
         await new TaggedRow { Id = "r2", Tags = ["gamma"] }.Save();

@@ -14,7 +14,6 @@ namespace Koan.Tests.AI.Unit.Specs.Embedding;
 /// Validates entity-aware AI operations: content extraction, embedding, chat context injection, and OCR byte extraction.
 /// </summary>
 [Trait("ADR", "AI-0021")]
-[Trait("Category", "Unit")]
 public sealed class EntityAiSpec
 {
     // ========================================================================

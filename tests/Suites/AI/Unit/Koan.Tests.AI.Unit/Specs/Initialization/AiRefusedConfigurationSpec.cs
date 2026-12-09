@@ -18,7 +18,6 @@ namespace Koan.Tests.AI.Unit.Specs.Initialization;
 /// with the correction, an entry naming no known source is a rejected fact with the same correction, and the other
 /// sources are unaffected.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiRefusedConfigurationSpec
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

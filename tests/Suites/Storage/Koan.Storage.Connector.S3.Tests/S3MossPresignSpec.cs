@@ -7,6 +7,7 @@ using Koan.Storage.Connector.S3.Tests.Oracle;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Storage.Connector.S3.Tests;
@@ -44,11 +45,9 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _oracle = await S3WireOracle.Start();
-        _mossPort = FreePort();
-
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [] });
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, _mossPort));
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0));
         _moss = builder.Build();
         _moss.Run(async context =>
         {
@@ -60,6 +59,8 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
             await context.Response.WriteAsync("{\"url\":\"" + DelegatedUrl + "\"}", context.RequestAborted);
         });
         await _moss.StartAsync();
+        _mossPort = new Uri(_moss.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features
+            .Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!.Addresses.First()).Port;
     }
 
     public async ValueTask DisposeAsync()

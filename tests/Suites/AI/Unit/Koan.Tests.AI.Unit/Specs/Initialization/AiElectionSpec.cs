@@ -20,7 +20,6 @@ namespace Koan.Tests.AI.Unit.Specs.Initialization;
 /// verb refuses that verb: the host starts, the fact is rejected with a correction, and a call to the verb fails with
 /// the same words. A key that names no verb, and a removed key, are refused facts that elect nothing.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiElectionSpec : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "koan-election-" + Guid.NewGuid().ToString("N"));

@@ -46,7 +46,7 @@ public sealed record RelationalFailureSamples(
 /// <see cref="HeldTransaction_commits_rolls_back_or_fails_closed"/>, and
 /// <see cref="LexicalSearch_indexes_ranks_and_updates_when_claimed"/>.
 /// </summary>
-public abstract class RelationalConformance<TFixture>(TFixture fixture, ITestOutputHelper output)
+public abstract partial class RelationalConformance<TFixture>(TFixture fixture, ITestOutputHelper output)
     : DataAdapterConformance<TFixture>(fixture, output)
     where TFixture : KoanContainerFixture
 {

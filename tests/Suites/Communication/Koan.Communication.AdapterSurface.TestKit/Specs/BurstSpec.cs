@@ -10,11 +10,14 @@ namespace Koan.Communication.AdapterSurface;
 /// </summary>
 public abstract partial class CommunicationAdapterConformance
 {
-    private const int Rows = 20_000;
-    private const int PageSize = 100;
+    private const int Rows = 250;
 
+    /// <summary>
+    /// A burst past one page reaches a handler in full and in order, however the pages interleave. The size is just past
+    /// the page the burst is raised in; twenty thousand rows is the Saturation project's run.
+    /// </summary>
     [Fact]
-    public async Task A_twenty_thousand_row_burst_reaches_a_handler_that_does_nothing_in_full_and_in_order()
+    public async Task A_burst_past_a_page_reaches_a_handler_in_full_and_in_order()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new BurstState();
@@ -22,23 +25,7 @@ public abstract partial class CommunicationAdapterConformance
         RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
-        var settlements = await RaiseInPages<Burst>(ct);
-
-        settlements.Sum(static settlement => settlement.Delivered).Should().Be(Rows);
-        settlements.Sum(static settlement => settlement.Failed).Should().Be(0);
-        state.Received.Should().Equal(Enumerable.Range(0, Rows));
-    }
-
-    [Fact]
-    public async Task A_twenty_thousand_row_burst_reaches_a_one_millisecond_handler_in_full_and_in_order()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var state = new BurstState();
-        await using var host = await Start(state, ct);
-        RequireLane(host, CommunicationLane.Events);
-        using var hostScope = AppHost.PushScope(host.Services);
-
-        var settlements = await RaiseInPages<SlowBurst>(ct);
+        var settlements = await BurstRaiser.RaiseInPages<Burst>(Rows, ct);
 
         settlements.Sum(static settlement => settlement.Delivered).Should().Be(Rows);
         settlements.Sum(static settlement => settlement.Failed).Should().Be(0);
@@ -74,30 +61,6 @@ public abstract partial class CommunicationAdapterConformance
         {
             state.Gate.Set();
         }
-    }
-
-    private static BurstOrder[] Page(int start)
-        => Enumerable.Range(start, PageSize).Select(static value => new BurstOrder { Value = value }).ToArray();
-
-    private static async Task BurstWaitUntil(Func<bool> condition, CancellationToken ct)
-    {
-        using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        bound.CancelAfter(TimeSpan.FromSeconds(30));
-        while (!condition())
-            await Task.Delay(TimeSpan.FromMilliseconds(20), bound.Token);
-    }
-
-    private static async Task<EventSettlement[]> RaiseInPages<TEvent>(CancellationToken ct)
-        where TEvent : class
-    {
-        var acceptances = new List<EventAcceptance>(Rows / PageSize);
-        for (var start = 0; start < Rows; start += PageSize)
-        {
-            acceptances.Add(await Page(start).Events.Raise<TEvent>(ct));
-        }
-
-        return await Task.WhenAll(acceptances.Select(acceptance => acceptance.WaitForSettlement(ct)))
-            .WaitAsync(TimeSpan.FromMinutes(2), ct);
     }
 
     private static async Task Swallow(Task stopping)

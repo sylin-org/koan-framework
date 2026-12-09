@@ -13,7 +13,6 @@ public sealed class CouchbaseConditionalReplaceSpec(CouchbaseFixture fixture, IT
     : KoanDataSpec<CouchbaseFixture>(fixture, output)
 {
     [Fact]
-    [Trait("Category", "Integration")]
     public async Task ConditionalReplace_applies_on_guard_and_is_noop_when_stale()
     {
         RequireBackingStore();

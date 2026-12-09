@@ -1,0 +1,5 @@
+suite: Koan.Data.Connector.CouchDb.Saturation
+lane: saturation
+scope: connector
+module: Data.Connector.CouchDb
+description: Volume specs for the CouchDb data connector at real size; run on demand by forge-verify -Tier scale, never by a default run.

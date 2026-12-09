@@ -29,30 +29,33 @@ public sealed class FailureLandingUnderPathSpec
     [InlineData("/me/sign-in", "/me/me/sign-in?error=access_denied")]
     public async Task A_failure_landing_gets_the_base_once(string failure, string expected)
     {
-        var port = GrabFreePort();
-        var listen = $"http://127.0.0.1:{port}";
-        using var host = Host.CreateDefaultBuilder()
-            .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Koan:BackgroundServices:Enabled"] = "false",
-                ["ConnectionStrings:Redis"] = "localhost:0",
-                ["Logging:LogLevel:Default"] = "Warning",
-                ["Koan:Web:ApplicationUrl"] = listen + "/me",
-            }))
-            .ConfigureWebHostDefaults(web =>
-            {
-                web.UseUrls(listen);
-                web.UseEnvironment("Development");
-                web.ConfigureServices(s =>
+        var (started, port) = await Loopback.StartNamingItsAddress(named =>
+        {
+            var listen = $"http://127.0.0.1:{named}";
+            return Host.CreateDefaultBuilder()
+                .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    s.AddDataProtection().UseEphemeralDataProtectionProvider();
-                    s.AddKoan();
-                    s.AddKoanWeb();
-                });
-                web.Configure(_ => { });
-            })
-            .Build();
-        await host.StartAsync(Ct);
+                    ["Koan:BackgroundServices:Enabled"] = "false",
+                    ["ConnectionStrings:Redis"] = "localhost:0",
+                    ["Logging:LogLevel:Default"] = "Warning",
+                    ["Koan:Web:ApplicationUrl"] = listen + "/me",
+                }))
+                .ConfigureWebHostDefaults(web =>
+                {
+                    web.UseUrls(listen);
+                    web.UseEnvironment("Development");
+                    web.ConfigureServices(s =>
+                    {
+                        s.AddDataProtection().UseEphemeralDataProtectionProvider();
+                        s.AddKoan();
+                        s.AddKoanWeb();
+                    });
+                    web.Configure(_ => { });
+                })
+                .Build();
+        }, Ct);
+        using var host = started;
+        var listen = $"http://127.0.0.1:{port}";
         try
         {
             using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true, CookieContainer = new CookieContainer() })
@@ -76,10 +79,4 @@ public sealed class FailureLandingUnderPathSpec
 
     private static System.Threading.CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static int GrabFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }

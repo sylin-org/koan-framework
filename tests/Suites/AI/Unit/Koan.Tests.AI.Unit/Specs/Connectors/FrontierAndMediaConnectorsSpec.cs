@@ -20,7 +20,6 @@ using Xunit;
 
 namespace Koan.Tests.AI.Unit.Specs.Connectors;
 
-[Trait("Category", "Unit")]
 public sealed class FrontierAndMediaConnectorsSpec
 {
     [Fact]

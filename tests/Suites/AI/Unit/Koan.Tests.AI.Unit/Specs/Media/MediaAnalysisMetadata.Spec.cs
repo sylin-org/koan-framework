@@ -8,7 +8,6 @@ namespace Koan.Tests.AI.Unit.Specs.Media;
 /// convention-based property mapping, explicit property overrides, and caching.
 /// </summary>
 [Trait("ADR", "AI-0027")]
-[Trait("Category", "Unit")]
 public sealed class MediaAnalysisMetadataSpec
 {
     [Fact]

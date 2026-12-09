@@ -19,7 +19,6 @@ namespace Koan.Tests.AI.Unit.Specs.Cli;
 /// their own sign-in. When nothing names a home, the host's home variable setting is used, then the process's profile
 /// folder; the process environment is never written or read for it.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiCliHomeSpec : IDisposable
 {
     private const string SignInFile = ".stub-cli/auth.json";

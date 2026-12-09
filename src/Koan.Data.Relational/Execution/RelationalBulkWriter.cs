@@ -83,7 +83,7 @@ internal static class RelationalBulkWriter
 
         var managedCount = records[0].Record.Managed?.Count ?? 0;
         var colsPerRow = Math.Max(1, route.StandardWrite.Columns.Count + managedCount);
-        var maxParams = dialect.Store.MaxParameters ?? FallbackMaxParameters;
+        var maxParams = route.BindingPlan.MaxParameters ?? FallbackMaxParameters;
         var budget = Math.Max(1, maxParams > ParameterHeadroom * 2 ? maxParams - ParameterHeadroom : maxParams / 2);
         if (guardParams is { Count: > 0 })
             budget = Math.Max(1, budget - guardParams.Count);

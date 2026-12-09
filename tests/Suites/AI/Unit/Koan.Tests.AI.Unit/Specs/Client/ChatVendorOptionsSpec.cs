@@ -20,7 +20,6 @@ namespace Koan.Tests.AI.Unit.Specs.Client;
 /// Revert proof: remove the <c>VendorOptions = ToVendorElements(options.VendorOptions)</c> line from
 /// <c>Ai.BuildChatRequest</c> and both specs fail (the captured request carries no vendor options).
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class ChatVendorOptionsSpec
 {
     private const string ReasoningEffortKey = "reasoning_effort";

@@ -60,40 +60,33 @@ public sealed class LoginRedirectUnderPathSpec
 
     private static async Task<App> Start(string applicationUrl)
     {
-        var port = GrabFreePort();
-        var listen = $"http://127.0.0.1:{port}";
-        var host = Host.CreateDefaultBuilder()
-            .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Koan:BackgroundServices:Enabled"] = "false",
-                ["ConnectionStrings:Redis"] = "localhost:0",
-                ["Logging:LogLevel:Default"] = "Warning",
-                ["Koan:Web:ApplicationUrl"] = applicationUrl,
-            }))
-            .ConfigureWebHostDefaults(web =>
-            {
-                web.UseUrls(listen);
-                web.UseEnvironment("Development");
-                web.ConfigureServices(s =>
+        var (host, port) = await Loopback.StartNamingItsAddress(named =>
+        {
+            var listen = $"http://127.0.0.1:{named}";
+            return Host.CreateDefaultBuilder()
+                .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    s.AddDataProtection().UseEphemeralDataProtectionProvider();
-                    s.AddKoan();
-                    s.AddKoanWeb();
-                    s.AddKoanControllersFrom<ResourceEdgeController>();
-                });
-                web.Configure(_ => { });
-            })
-            .Build();
-        try { await host.StartAsync(Ct); }
-        catch { host.Dispose(); throw; }
-        return new App(host, listen);
-    }
-
-    private static int GrabFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+                    ["Koan:BackgroundServices:Enabled"] = "false",
+                    ["ConnectionStrings:Redis"] = "localhost:0",
+                    ["Logging:LogLevel:Default"] = "Warning",
+                    ["Koan:Web:ApplicationUrl"] = applicationUrl,
+                }))
+                .ConfigureWebHostDefaults(web =>
+                {
+                    web.UseUrls(listen);
+                    web.UseEnvironment("Development");
+                    web.ConfigureServices(s =>
+                    {
+                        s.AddDataProtection().UseEphemeralDataProtectionProvider();
+                        s.AddKoan();
+                        s.AddKoanWeb();
+                        s.AddKoanControllersFrom<ResourceEdgeController>();
+                    });
+                    web.Configure(_ => { });
+                })
+                .Build();
+        }, Ct);
+        return new App(host, $"http://127.0.0.1:{port}");
     }
 
     private sealed class App(IHost host, string listen) : IAsyncDisposable

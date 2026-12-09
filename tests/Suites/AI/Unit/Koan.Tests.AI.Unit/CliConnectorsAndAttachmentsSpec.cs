@@ -24,7 +24,6 @@ using Koan.AI.Testing;
 
 namespace Koan.Tests.AI.Unit;
 
-[Trait("Category", "Unit")]
 public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
 {
     private readonly List<string> _tempDirs = [];

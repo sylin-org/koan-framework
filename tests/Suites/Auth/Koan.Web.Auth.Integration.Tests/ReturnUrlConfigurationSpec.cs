@@ -89,42 +89,35 @@ public sealed class ReturnUrlConfigurationSpec
 
     private static async Task<App> Start(Dictionary<string, string?> settings, string pathBase = "")
     {
-        var port = GrabFreePort();
-        var listen = $"http://127.0.0.1:{port}";
-        var configuration = new Dictionary<string, string?>
+        var (host, port) = await Loopback.StartNamingItsAddress(named =>
         {
-            ["ConnectionStrings:Redis"] = "localhost:0",
-            ["Koan:BackgroundServices:Enabled"] = "false",
-            ["Logging:LogLevel:Default"] = "Warning",
-        };
-        if (pathBase.Length > 0) configuration["Koan:Web:ApplicationUrl"] = listen + pathBase;
-        foreach (var (key, value) in settings) configuration[key] = value;
-
-        var host = Host.CreateDefaultBuilder()
-            .ConfigureAppConfiguration(b => b.AddInMemoryCollection(configuration))
-            .ConfigureWebHostDefaults(web =>
+            var listen = $"http://127.0.0.1:{named}";
+            var configuration = new Dictionary<string, string?>
             {
-                web.UseUrls(listen);
-                web.UseEnvironment("Development");
-                web.ConfigureServices(s =>
-                {
-                    s.AddDataProtection().UseEphemeralDataProtectionProvider();
-                    s.AddKoan();
-                    s.AddKoanWeb();
-                });
-                web.Configure(_ => { });
-            })
-            .Build();
-        try { await host.StartAsync(TestContext.Current.CancellationToken); }
-        catch { host.Dispose(); throw; }
-        return new App(host, listen);
-    }
+                ["ConnectionStrings:Redis"] = "localhost:0",
+                ["Koan:BackgroundServices:Enabled"] = "false",
+                ["Logging:LogLevel:Default"] = "Warning",
+            };
+            if (pathBase.Length > 0) configuration["Koan:Web:ApplicationUrl"] = listen + pathBase;
+            foreach (var (key, value) in settings) configuration[key] = value;
 
-    private static int GrabFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+            return Host.CreateDefaultBuilder()
+                .ConfigureAppConfiguration(b => b.AddInMemoryCollection(configuration))
+                .ConfigureWebHostDefaults(web =>
+                {
+                    web.UseUrls(listen);
+                    web.UseEnvironment("Development");
+                    web.ConfigureServices(s =>
+                    {
+                        s.AddDataProtection().UseEphemeralDataProtectionProvider();
+                        s.AddKoan();
+                        s.AddKoanWeb();
+                    });
+                    web.Configure(_ => { });
+                })
+                .Build();
+        }, TestContext.Current.CancellationToken);
+        return new App(host, $"http://127.0.0.1:{port}");
     }
 
     private sealed class App(IHost host, string listen) : IAsyncDisposable

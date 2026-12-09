@@ -1,0 +1,5 @@
+suite: Koan.Data.Connector.MySql.Saturation
+lane: saturation
+scope: connector
+module: Data.Connector.MySql
+description: Volume specs for the MySql data connector at real size; run on demand by forge-verify -Tier scale, never by a default run.

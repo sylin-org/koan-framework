@@ -4,7 +4,6 @@ using Koan.AI.Contracts.Models;
 namespace Koan.Tests.AI.Unit.Specs.Adapters;
 
 /// <summary>Ai§5 T8: a conversation as one labelled prompt, for a transport that takes text rather than messages.</summary>
-[Trait("Category", "Unit")]
 public sealed class AiTranscriptSpec
 {
     [Fact]

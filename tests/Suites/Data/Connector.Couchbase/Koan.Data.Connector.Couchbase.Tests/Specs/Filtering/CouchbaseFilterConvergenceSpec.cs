@@ -15,7 +15,6 @@ public sealed class CouchbaseFilterConvergenceSpec(CouchbaseFixture fixture, ITe
     : KoanDataSpec<CouchbaseFixture>(fixture, output)
 {
     [Fact(DisplayName = "Couchbase: every filter converges with the in-memory oracle")]
-    [Trait("Category", "Integration")]
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();

@@ -40,8 +40,6 @@ public abstract class BasePathFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = GrabFreePort();
-
         var configuration = new Dictionary<string, string?>
         {
             ["Koan:Environment"] = "Development",
@@ -56,7 +54,7 @@ public abstract class BasePathFixture : IAsyncLifetime, IKoanHostFixture
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(configuration))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(ListenUrl);
+                web.UseUrls(Loopback.Any);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -69,6 +67,7 @@ public abstract class BasePathFixture : IAsyncLifetime, IKoanHostFixture
             .Build();
 
         await _host.StartAsync();
+        Port = Loopback.PortOf(_host);
     }
 
     /// <summary>A fresh non-redirecting client with its own cookie jar, a person's browser.</summary>
@@ -90,14 +89,6 @@ public abstract class BasePathFixture : IAsyncLifetime, IKoanHostFixture
             await _host.StopAsync();
             _host.Dispose();
         }
-    }
-
-    private static int GrabFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
-        finally { l.Stop(); }
     }
 }
 

@@ -22,7 +22,6 @@ namespace Koan.Tests.AI.Unit.Specs.Routing;
 /// Tests for AiCategoryRouter: category-aware routing, OCR Via delegation, and scope integration.
 /// </summary>
 [Trait("ADR", "AI-0021")]
-[Trait("Category", "Unit")]
 public sealed class AiCategoryRouterTests
 {
     private static AiCategoryRouter CreateRouter(AiTestSources sources, AiOptions? options = null)

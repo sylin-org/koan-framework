@@ -479,18 +479,18 @@ public class IntegrationTestFixture : IAsyncLifetime
 dotnet test --filter "FullyQualifiedName~.Tests.Phase1|Phase2|Phase3"
 
 # Integration tests with test containers
-dotnet test --filter "Category=Integration"
+dotnet test --filter "KoanTier=Contract"
 ```
 
 ### CI/CD Pipeline
 ```yaml
 - name: Unit Tests
-  run: dotnet test --filter "Category!=Integration"
+  run: dotnet test --filter "KoanTier!=Contract"
 
 - name: Integration Tests
   run: |
     docker-compose -f docker-compose.test.yml up -d
-    dotnet test --filter "Category=Integration"
+    dotnet test --filter "KoanTier=Contract"
     docker-compose -f docker-compose.test.yml down
 ```
 

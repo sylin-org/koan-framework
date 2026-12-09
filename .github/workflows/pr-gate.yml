@@ -2,9 +2,9 @@
 # PR gate — fast repository-coherence and Docker-free core test validation on pull requests.
 #
 # A dev PR proves that the repository compiles, its product/API/docs/tooling projections agree,
-# and the Docker-free core, pillar, and sample test slice passes on ubuntu-latest; the NativeAOT
+# and the Unit and Composition tiers (KoanTier, TEST-0004) pass on ubuntu-latest; the NativeAOT
 # Sqlite floor cell publishes and runs on windows-2022 in parallel (ARCH-0150).
-# Whole-repository container certification runs in dedicated workflows and release verification.
+# Whole-repository certification (Unit + Composition + Contract + Delivery) runs in dedicated workflows and release verification.
 #
 # A dev-ancestor tag is release-eligible; the release workflow rebuilds and verifies the exact
 # package inventory and package-only consumer on the tagged SHA before publication.
@@ -47,7 +47,7 @@ jobs:
         run: pwsh scripts/update-agent-skills.ps1 -Check
 
 
-      - name: Repository coherence (build + lockfile + Docker-free core tests + docs/tooling lint)
+      - name: Repository coherence (build + lockfile + Unit and Composition tiers + docs/tooling lint)
         shell: pwsh
         run: |
           ./scripts/green-ratchet.ps1 -Configuration Release -Base "origin/${{ github.event.pull_request.base.ref }}" -CoreOnly

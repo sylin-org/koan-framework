@@ -26,6 +26,7 @@ using Koan.Data.Relational.Mapping;
 using Koan.Data.Relational.Orchestration;
 using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Relational.Execution;
 
@@ -101,7 +102,8 @@ public sealed partial class RelationalStore<TEntity, TKey> :
             context.SchemaPolicy,
             scopePlan,
             declaredMapping,
-            context.JsonTextColumnsQueryable));
+            context.JsonTextColumnsQueryable,
+            services.GetService<IOptions<RelationalOptions>>()?.Value.MaxParameters));
 
         OptimizationInfo = _bindingPlan.Descriptor.StorageOptimization;
         Capabilities = CapabilityBinding.Build(this, builder =>
@@ -130,7 +132,7 @@ public sealed partial class RelationalStore<TEntity, TKey> :
     {
         get
         {
-            var support = RelationalDialectExtensions.FilterSupportOf(Dialect);
+            var support = RelationalDialectExtensions.FilterSupportOf(Dialect, _bindingPlan.MaxParameters);
             return _bindingPlan.EffectiveLayout == StorageLayout.Columns
                 ? support with
                 {
@@ -729,7 +731,7 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         }
 
         var width = Math.Max(1, route.Bound.IdentityRoots.Count);
-        var storeMax = Dialect.Store.MaxParameters is { } limit
+        var storeMax = _bindingPlan.MaxParameters is { } limit
             ? Math.Max(1, (limit - reservedParameters) / width)
             : int.MaxValue;
         var cap = route.Bound.IdentityRoots.Count > 1 ? 500 : 1000;

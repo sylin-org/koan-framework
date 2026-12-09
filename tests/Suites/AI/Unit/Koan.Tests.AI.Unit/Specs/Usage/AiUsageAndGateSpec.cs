@@ -15,7 +15,6 @@ namespace Koan.Tests.AI.Unit.Specs.Usage;
 /// stream included; a source that reports no usage says so instead of reporting zero; a failed call's receipt carries
 /// its failure kind; a source's gate admits <c>MaxConcurrent</c> calls, and a stream holds its place until it ends.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiUsageAndGateSpec
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

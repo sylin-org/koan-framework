@@ -1,0 +1,5 @@
+suite: Koan.Data.Connector.Redis.Saturation
+lane: saturation
+scope: connector
+module: Data.Connector.Redis
+description: Volume specs for the Redis data connector at real size; run on demand by forge-verify -Tier scale, never by a default run.

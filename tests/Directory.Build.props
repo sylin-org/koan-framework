@@ -43,4 +43,28 @@
     <Message Importance="low" Text="Cleaning Koan test output at $(_BaseTestOut)" />
     <RemoveDir Directories="$(_BaseTestOut)" ContinueOnError="true" />
   </Target>
+
+  <!-- TEST-0004 tiers: a test project declares <KoanTestTier> (Unit|Composition|Contract|Delivery|Saturation|Live).
+       Every test in the assembly inherits it as the xunit trait KoanTier=<tier>, the one filter vocabulary of the
+       ratchet, forge-verify, koan-test and the PR gate. Undeclared, the tier follows the project's references:
+       Contract when Koan.Testing.Containers is reachable (directly or through a TestKit), otherwise Composition. -->
+  <Target Name="KoanTestTier_Resolve" BeforeTargets="GetAssemblyAttributes" Condition="'$(IsTestProject)' == 'true'">
+    <PropertyGroup Condition="'$(KoanTestTier)' == '' And Exists('$(ProjectAssetsFile)')">
+      <_KoanAssets>$([System.IO.File]::ReadAllText('$(ProjectAssetsFile)'))</_KoanAssets>
+      <KoanTestTier Condition="$(_KoanAssets.Contains('Koan.Testing.Containers/'))">Contract</KoanTestTier>
+    </PropertyGroup>
+    <PropertyGroup>
+      <KoanTestTier Condition="'$(KoanTestTier)' == ''">Composition</KoanTestTier>
+      <_KoanAssets></_KoanAssets>
+    </PropertyGroup>
+    <Error Condition="!$([System.String]::Copy(';Unit;Composition;Contract;Delivery;Saturation;Live;').Contains(';$(KoanTestTier);'))"
+           Text="KoanTestTier '$(KoanTestTier)' in $(MSBuildProjectName) is not one of Unit, Composition, Contract, Delivery, Saturation, Live." />
+    <ItemGroup>
+      <AssemblyAttribute Include="Xunit.TraitAttribute">
+        <_Parameter1>KoanTier</_Parameter1>
+        <_Parameter2>$(KoanTestTier)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
 </Project>

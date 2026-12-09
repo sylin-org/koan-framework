@@ -11,7 +11,8 @@ namespace Koan.Storage.Connector.Local.Tests;
 
 /// <summary>
 /// Comprehensive tests for LocalStorageProvider
-/// Tests path traversal protection, atomic writes, range reads, etc. (the layout itself: LocalContentAddressedSpec)
+/// What the shared kit does not reach on the provider itself: path traversal protection, atomic writes, server-side copy,
+/// a stable etag and empty-container listing. CRUD, range, head and prefix listing are LocalStorageConformance; the layout is LocalContentAddressedSpec.
 /// </summary>
 public class LocalStorageProviderTests : IDisposable
 {
@@ -41,93 +42,6 @@ public class LocalStorageProviderTests : IDisposable
         }
         catch { /* Ignore cleanup errors */ }
     }
-
-    #region Basic CRUD Operations
-
-    [Fact(DisplayName = "LOCAL-001: Should write and read file successfully")]
-    public async Task Should_Write_And_Read_File()
-    {
-        // Arrange
-        var container = Container("test-container");
-        var key = Key("test-file.txt");
-        const string content = "Hello, Koan Storage!";
-
-        // Act - Write
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
-        {
-            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
-        }
-
-        // Act - Read
-        string readContent;
-        await using (var stream = await _provider.OpenRead(container, key))
-        using (var reader = new StreamReader(stream))
-        {
-            readContent = await reader.ReadToEndAsync();
-        }
-
-        // Assert
-        readContent.Should().Be(content);
-    }
-
-    [Fact(DisplayName = "LOCAL-002: Should check file existence correctly")]
-    public async Task Should_Check_Existence()
-    {
-        // Arrange
-        var container = Container("existence-test");
-        var existingKey = Key("exists.txt");
-        var missingKey = Key("missing.txt");
-
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("test")))
-        {
-            await _provider.Write(container, existingKey, new HashedContent(stream), "text/plain");
-        }
-
-        // Act
-        var exists = await _provider.Head(container, existingKey) is not null;
-        var missing = await _provider.Head(container, missingKey) is not null;
-
-        // Assert
-        exists.Should().BeTrue();
-        missing.Should().BeFalse();
-    }
-
-    [Fact(DisplayName = "LOCAL-003: Should delete file successfully")]
-    public async Task Should_Delete_File()
-    {
-        // Arrange
-        var container = Container("delete-test");
-        var key = Key("to-delete.txt");
-
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("delete me")))
-        {
-            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
-        }
-
-        // Act
-        var deleted = await _provider.Delete(container, key);
-        var existsAfter = await _provider.Head(container, key) is not null;
-
-        // Assert
-        deleted.Should().BeTrue();
-        existsAfter.Should().BeFalse();
-    }
-
-    [Fact(DisplayName = "LOCAL-004: Should return false when deleting non-existent file")]
-    public async Task Should_Return_False_When_Deleting_Nonexistent()
-    {
-        // Arrange
-        var container = Container("delete-test");
-        var key = Key("does-not-exist.txt");
-
-        // Act
-        var deleted = await _provider.Delete(container, key);
-
-        // Assert
-        deleted.Should().BeFalse();
-    }
-
-    #endregion
 
     #region Path Traversal Protection
 
@@ -286,126 +200,7 @@ public class LocalStorageProviderTests : IDisposable
 
     #endregion
 
-    #region Range Reads
-
-    [Fact(DisplayName = "RANGE-001: Should read byte range correctly")]
-    public async Task Should_Read_Byte_Range()
-    {
-        // Arrange
-        var container = Container("range-test");
-        var key = Key("range-file.txt");
-        const string content = "0123456789ABCDEF"; // 16 bytes
-
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
-        {
-            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
-        }
-
-        // Act - Read bytes 5-10 (inclusive)
-        var (rangeStream, length) = await _provider.OpenReadRange(container, key, from: 5, to: 10);
-
-        // Assert
-        length.Should().Be(6); // 6 bytes: positions 5,6,7,8,9,10
-
-        await using (rangeStream)
-        using (var reader = new StreamReader(rangeStream))
-        {
-            var rangeContent = await reader.ReadToEndAsync();
-            rangeContent.Should().Be("56789A");
-        }
-    }
-
-    [Fact(DisplayName = "RANGE-002: Should handle range from start")]
-    public async Task Should_Read_From_Start()
-    {
-        // Arrange
-        var container = Container("range-test");
-        var key = Key("start-range.txt");
-        const string content = "Hello, World!";
-
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
-        {
-            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
-        }
-
-        // Act - Read first 5 bytes
-        var (rangeStream, length) = await _provider.OpenReadRange(container, key, from: 0, to: 4);
-
-        // Assert
-        await using (rangeStream)
-        using (var reader = new StreamReader(rangeStream))
-        {
-            var rangeContent = await reader.ReadToEndAsync();
-            rangeContent.Should().Be("Hello");
-        }
-    }
-
-    [Fact(DisplayName = "RANGE-003: Should handle range to end")]
-    public async Task Should_Read_To_End()
-    {
-        // Arrange
-        var container = Container("range-test");
-        var key = Key("end-range.txt");
-        const string content = "Hello, World!";
-
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
-        {
-            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
-        }
-
-        // Act - Read from byte 7 to end
-        var (rangeStream, length) = await _provider.OpenReadRange(container, key, from: 7, to: null);
-
-        // Assert
-        await using (rangeStream)
-        using (var reader = new StreamReader(rangeStream))
-        {
-            var rangeContent = await reader.ReadToEndAsync();
-            rangeContent.Should().Be("World!");
-        }
-    }
-
-    #endregion
-
     #region Stat Operations
-
-    [Fact(DisplayName = "STAT-001: Should return object stat with correct length")]
-    public async Task Should_Return_Stat_With_Length()
-    {
-        // Arrange
-        var container = Container("stat-test");
-        var key = Key("stat-file.txt");
-        const string content = "1234567890"; // 10 bytes
-
-        await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
-        {
-            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
-        }
-
-        // Act
-        var statOps = _provider;
-        var stat = await statOps.Head(container, key);
-
-        // Assert
-        stat.Should().NotBeNull();
-        stat!.Length.Should().Be(10);
-        stat.ETag.Should().NotBeNullOrEmpty();
-    }
-
-    [Fact(DisplayName = "STAT-002: Should return null for non-existent file")]
-    public async Task Should_Return_Null_Stat_For_Missing_File()
-    {
-        // Arrange
-        var container = Container("stat-test");
-        var key = Key("missing.txt");
-
-        // Act
-        var statOps = _provider;
-        var stat = await statOps.Head(container, key);
-
-        // Assert
-        stat.Should().BeNull();
-    }
 
     [Fact(DisplayName = "STAT-003: Should generate stable ETag")]
     public async Task Should_Generate_Stable_ETag()
@@ -489,60 +284,6 @@ public class LocalStorageProviderTests : IDisposable
     #endregion
 
     #region List Operations
-
-    [Fact(DisplayName = "LIST-001: Should list all objects in container")]
-    public async Task Should_List_All_Objects()
-    {
-        // Arrange
-        var container = Container("list-test");
-        var keys = new[] { "file1.txt", "file2.txt", "file3.txt" };
-
-        foreach (var name in keys)
-        {
-            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes($"content of {name}"));
-            await _provider.Write(container, Key(name), new HashedContent(stream), "text/plain");
-        }
-
-        // Act
-        var listOps = (IListOperations)_provider;
-        var objects = await listOps.ListObjects(container).ToListAsync();
-
-        // Assert
-        objects.Should().HaveCount(3);
-        objects.Select(o => o.Key).Should().BeEquivalentTo(keys);
-    }
-
-    [Fact(DisplayName = "LIST-002: Should filter by prefix")]
-    public async Task Should_Filter_By_Prefix()
-    {
-        // Arrange
-        var container = Container("prefix-test");
-        var allKeys = new[]
-        {
-            "2025/01/file1.txt",
-            "2025/01/file2.txt",
-            "2025/02/file3.txt",
-            "2024/12/file4.txt"
-        };
-
-        foreach (var name in allKeys)
-        {
-            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("test"));
-            await _provider.Write(container, Key(name), new HashedContent(stream), "text/plain");
-        }
-
-        // Act - List with prefix
-        var listOps = (IListOperations)_provider;
-        var filtered = await listOps.ListObjects(container, prefix: "2025/01/").ToListAsync();
-
-        // Assert
-        filtered.Should().HaveCount(2);
-        filtered.Select(o => o.Key).Should().BeEquivalentTo(new[]
-        {
-            "2025/01/file1.txt",
-            "2025/01/file2.txt"
-        });
-    }
 
     [Fact(DisplayName = "LIST-003: Should return empty list for empty container")]
     public async Task Should_Return_Empty_List_For_Empty_Container()

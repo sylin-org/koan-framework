@@ -34,8 +34,6 @@ public sealed class McpAuthRampFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = GrabFreePort();
-
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -46,7 +44,7 @@ public sealed class McpAuthRampFixture : IAsyncLifetime, IKoanHostFixture
             }))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(BaseUrl);
+                web.UseUrls(Loopback.Any);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -66,6 +64,7 @@ public sealed class McpAuthRampFixture : IAsyncLifetime, IKoanHostFixture
             .Build();
 
         await _host.StartAsync();
+        Port = Loopback.PortOf(_host);
     }
 
     /// <summary>A fresh cookie-aware, non-auto-redirecting client.</summary>
@@ -87,13 +86,5 @@ public sealed class McpAuthRampFixture : IAsyncLifetime, IKoanHostFixture
             await _host.StopAsync();
             _host.Dispose();
         }
-    }
-
-    private static int GrabFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
-        finally { l.Stop(); }
     }
 }

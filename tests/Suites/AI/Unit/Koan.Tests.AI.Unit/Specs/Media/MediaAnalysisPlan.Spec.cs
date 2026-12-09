@@ -11,7 +11,6 @@ namespace Koan.Tests.AI.Unit.Specs.Media;
 /// </summary>
 /// <remarks>The fixtures are private, outside Entity discovery, so each composition holds exactly what it declared.</remarks>
 [Trait("ADR", "AI-0027")]
-[Trait("Category", "Unit")]
 public sealed class MediaAnalysisPlanSpec
 {
     [Fact]

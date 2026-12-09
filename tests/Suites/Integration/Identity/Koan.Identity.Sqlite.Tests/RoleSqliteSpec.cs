@@ -88,52 +88,10 @@ public sealed class RoleSqliteSpec
     }
 
     /// <summary>
-    /// A role holds any number of members: each join writes its own row and leaves the role's document as it was,
-    /// every member's bag compiles and evaluates, and the members read back a page at a time, each once.
+    /// A role holds any number of members, read a page at a time, each once. Proven just past the page bound: 23 members
+    /// at a page of 10 are three pages (the Saturation project runs the same claim at five thousand).
     /// </summary>
-    [Fact] public async Task Five_thousand_members_join_one_role_each_by_one_row_and_each_is_evaluated()
-    {
-        const int members = 5000;
-        var path = Path.Combine(Path.GetTempPath(), $"koan-role-crowd-{Guid.CreateVersion7():n}.db");
-        try
-        {
-            await using var host = await Start(path, fast: true);
-            using var app = AppHost.PushScope(host.Services);
-            var roles = host.Services.GetRequiredService<RoleCollection>();
-            const string key = "role:crowd";
-            const string resource = "tangent:crowd";
-            var role = await roles.Define(key, "Crowd", ["global:post"]);
-            await roles.Overwrite(resource, OverwriteSubjectKind.Role, key, ["global:pin"], []);
-
-            for (var i = 0; i < members; i++)
-                (await roles.Add(key, Person(i))).Id.Should().Be(RoleMember.KeyFor(key, Person(i)));
-
-            (await roles.Get(key))!.UpdatedAt.Should().Be(role.UpdatedAt, "a join writes its membership row, never the role");
-            (await RoleMember.Count.Where(row => row.RoleKey == key, CountStrategy.Exact)).Should().Be(members);
-
-            for (var i = 0; i < members; i++)
-            {
-                var bag = await roles.Bag(Person(i), true);
-                bag.InRole(key).Should().BeTrue();
-                var here = bag.On(resource, await roles.OverwritesFor(bag, resource), DateTimeOffset.UtcNow);
-                here.Holds("global:post").Should().BeTrue();
-                here.Holds("global:pin").Should().BeTrue();
-            }
-
-            var read = new List<string>();
-            for (string? after = null; ;)
-            {
-                var page = await roles.Members(key, after, take: 100);
-                read.AddRange(page.Items.Select(member => member.PersonId));
-                if ((after = page.Next) is null) break;
-            }
-
-            read.Should().Equal(Enumerable.Range(0, members).Select(Person), "each member once, in person order");
-        }
-        finally { Delete(path); }
-
-        static string Person(int i) => $"person:crowd:{i:D5}";
-    }
+    [Fact] public Task Members_join_one_role_each_by_one_row_and_each_is_evaluated() => RoleCrowds.MembersJoinOneRole(members: 23, pageSize: 10);
 
     /// <summary>
     /// SQLite plans the person read and the role-then-person page with the indexes Koan declares for them. The
@@ -191,65 +149,12 @@ public sealed class RoleSqliteSpec
     }
 
     /// <summary>
-    /// Nothing bounds how many overwrites an application holds: two thousand resources each with an everyone
-    /// overwrite evaluate as Discord orders them through caches far smaller than the set, and one resource holding
-    /// more people's overwrites than a page evaluates each person by their own row.
+    /// Nothing bounds how many overwrites an application holds. Proven just past the cache (70 resources against a cache of
+    /// 64) and past the page (30), with 300 people on one resource; the Saturation project runs the same claim at two
+    /// thousand resources.
     /// </summary>
-    [Fact] public async Task Two_thousand_resources_each_with_an_everyone_overwrite_evaluate_correctly_and_no_subject_is_bounded()
-    {
-        const int resources = 2000;
-        var path = Path.Combine(Path.GetTempPath(), $"koan-overwrite-many-{Guid.CreateVersion7():n}.db");
-        try
-        {
-            await using var host = await Start(path, fast: true, new()
-            {
-                ["Koan:Identity:Roles:MaxCachedResources"] = "64",
-                ["Koan:Identity:Roles:MaxCachedPersonOverwrites"] = "64",
-            });
-            using var app = AppHost.PushScope(host.Services);
-            var roles = host.Services.GetRequiredService<RoleCollection>();
-            host.Services.GetRequiredService<IOptions<RoleOptions>>().Value.MaxCachedResources.Should().Be(64);
-            await roles.Define("role:reader", "Reader", ["global:view", "global:post"]);
-            await roles.Add("role:reader", "person:reader");
-            for (var i = 0; i < resources; i++)
-                await roles.Overwrite(Resource(i), OverwriteSubjectKind.Role, RoleTokens.Everyone, i % 2 == 0 ? [] : ["global:pin"], i % 2 == 0 ? ["global:post"] : []);
-
-            var bag = await roles.Bag("person:reader", true);
-            var visitor = await roles.Bag(null, false);
-            for (var i = 0; i < resources; i++)
-            {
-                var here = bag.On(Resource(i), await roles.OverwritesFor(bag, Resource(i)), DateTimeOffset.UtcNow);
-                here.Holds("global:view").Should().BeTrue();
-                here.Holds("global:post").Should().Be(i % 2 != 0, "the everyone overwrite denies it on every other resource");
-                here.Holds("global:pin").Should().Be(i % 2 != 0);
-                if (i % 2 == 0) here.Explain("global:post").ContributingFacts.Single().Subject.Should().Be(RoleTokens.Everyone);
-                visitor.On(Resource(i), await roles.OverwritesFor(visitor, Resource(i)), DateTimeOffset.UtcNow).Holds("global:pin").Should().Be(i % 2 != 0);
-            }
-
-            var everyone = new List<string>();
-            for (string? after = null; ;)
-            {
-                var page = await roles.OverwritesOf(OverwriteSubjectKind.Role, RoleTokens.Everyone, after, take: 100);
-                everyone.AddRange(page.Items.Select(row => row.ResourceId));
-                if ((after = page.Next) is null) break;
-            }
-
-            everyone.Should().Equal(Enumerable.Range(0, resources).Select(Resource), "everyone holds one overwrite per resource, read a page at a time");
-
-            const string crowded = "tangent:crowded";
-            for (var i = 0; i < 300; i++) await roles.Overwrite(crowded, OverwriteSubjectKind.Person, Visitor(i), [], ["global:view"]);
-            var denied = new RoleBag(Visitor(150), true, ["role:reader"], ["global:view"]);
-            var rows = await roles.OverwritesFor(denied, crowded);
-            rows.Should().ContainSingle("a person's own overwrite is read by key, never with everyone else's").Which.SubjectId.Should().Be(Visitor(150));
-            denied.On(crowded, rows, DateTimeOffset.UtcNow).Holds("global:view").Should().BeFalse();
-            var stranger = new RoleBag("person:stranger", true, ["role:reader"], ["global:view"]);
-            stranger.On(crowded, await roles.OverwritesFor(stranger, crowded), DateTimeOffset.UtcNow).Holds("global:view").Should().BeTrue();
-        }
-        finally { Delete(path); }
-
-        static string Resource(int i) => $"tangent:{i:D4}";
-        static string Visitor(int i) => $"person:crowded:{i:D3}";
-    }
+    [Fact] public Task Many_resources_each_with_an_everyone_overwrite_evaluate_correctly_and_no_subject_is_bounded()
+        => RoleCrowds.ManyResourcesEachWithAnEveryoneOverwrite(resources: 70, cache: 64, pageSize: 30, crowdedPeople: 300);
 
     /// <summary>SEC-0031 on a real store: positions past 9 order, shift and page as numbers, never as text.</summary>
     [Fact] public async Task Sqlite_orders_moves_and_closes_role_positions_as_numbers()
@@ -312,28 +217,9 @@ public sealed class RoleSqliteSpec
         return details;
     }
 
-    internal static void Delete(string path)
-    {
-        SqliteConnection.ClearAllPools();
-        foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
-    }
+    internal static void Delete(string path) => RoleSqliteHost.Delete(path);
 
-    /// <summary>A host on a SQLite file. <paramref name="fast"/> pools connections and syncs at checkpoints rather than
-    /// every commit, for the specs that write thousands of rows; <see cref="Delete"/> clears the pool first.
-    /// <paramref name="declare"/> runs while the host composes, the only window in which a role handler is accepted.</summary>
+    /// <summary>A host on a SQLite file (see <see cref="RoleSqliteHost.Start"/>).</summary>
     internal static Task<IntegrationHost> Start(string path, bool fast = false, Dictionary<string, string?>? settings = null, Action? declare = null)
-    {
-        var all = new Dictionary<string, string?>
-        {
-            ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
-            ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Pooling={fast}",
-        };
-        if (fast) all["Koan:Data:Sqlite:Synchronous"] = nameof(Koan.Data.Connector.Sqlite.SqliteSynchronous.Normal);
-        foreach (var (key, value) in settings ?? []) all[key] = value;
-        return KoanIntegrationHost.Configure().WithSettings(all).ConfigureServices(services =>
-        {
-            if (declare is null) services.AddKoan(); else services.AddKoan(declare);
-        }).Start();
-    }
+        => RoleSqliteHost.Start(path, fast, settings, declare);
 }

@@ -730,6 +730,8 @@
       href: TEST-0002-test-parity-migration-roadmap.md
     - name: TEST-0003 Introduce KoanWebTestHost with TestServer, authenticated principal clients, FakeTimeProvider clock control, and multi-key EntityConformanceSpecs<TEntity, TKey>
       href: TEST-0003-koan-web-test-host-controllable-clock-and-multikey-conformance.md
+    - name: TEST-0004 Test tiers
+      href: TEST-0004-test-tiers.md
 - name: Developer Experience (DX)
   items:
     - name: DX-0028 Service project naming and conventions

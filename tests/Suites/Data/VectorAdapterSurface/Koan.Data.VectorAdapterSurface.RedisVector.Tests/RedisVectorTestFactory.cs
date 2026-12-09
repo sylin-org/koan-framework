@@ -27,12 +27,11 @@ public sealed class RedisVectorTestFactory : IVectorAdapterTestFactory
     {
         try
         {
-            var port = GrabFreePort();
-            _container = new RedisBuilder(Image)
-                .WithPortBinding(port, 6379)
+            (_container, var port) = await PinnedPort.Start(pinned =>
+                new RedisBuilder(Image)
+                .WithPortBinding(pinned, 6379)
                 .WithEnvironment("REDIS_ARGS", "--appendonly yes --appendfsync always")
-                .Build();
-            await _container.StartAsync().ConfigureAwait(false);
+                .Build());
             ConnectionString = $"127.0.0.1:{port},abortConnect=false,allowAdmin=true,connectTimeout=5000,syncTimeout=5000";
             SearchModuleVersion = await VerifySearchModule().ConfigureAwait(false);
             await VerifyAof().ConfigureAwait(false);
@@ -213,13 +212,5 @@ public sealed class RedisVectorTestFactory : IVectorAdapterTestFactory
         }
         var value = result.ToString();
         if (!string.IsNullOrWhiteSpace(value)) yield return value;
-    }
-
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
     }
 }

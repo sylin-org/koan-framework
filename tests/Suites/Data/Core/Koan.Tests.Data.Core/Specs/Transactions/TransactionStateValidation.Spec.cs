@@ -14,7 +14,6 @@ namespace Koan.Tests.Data.Core.Specs.Transactions;
 /// </summary>
 [Trait("ADR", "AI-0020")]
 [Trait("Phase", "1")]
-[Trait("Category", "Unit")]
 [Trait("Quality", "StateValidation")]
 public sealed class TransactionStateValidationSpec
 {

@@ -1,8 +1,6 @@
 using Koan.Testing.Containers;
 using Xunit;
 
-// ARCH-0091: one SQL Server container shared across the whole assembly (started once before any test,
-// disposed after all). Tests run sequentially within the process because the static Entity<T> API
-// resolves through the process-global AppHost.Current; engines parallelize across processes.
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+// Spec classes run in parallel (T6, R103): each spec boots its own host, bound to its own test flow, and keeps its rows
+// apart by partition; the one container is shared across the assembly.
 [assembly: AssemblyFixture(typeof(SqlServerFixture))]

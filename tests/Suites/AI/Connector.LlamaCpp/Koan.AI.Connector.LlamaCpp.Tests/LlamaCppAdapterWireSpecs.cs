@@ -109,31 +109,6 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     };
 
     [Fact]
-    public async Task Chat_posts_openai_payload_with_bearer_auth_and_returns_completion()
-    {
-        var adapter = await Ready(options =>
-        {
-            options.DefaultModel = LlamaServerWireFixture.ModelId;
-            options.ApiKey = "secret-key";
-        });
-
-        var response = await adapter.Chat(ChatRequest(content: "ping"), CancellationToken.None);
-
-        response.Text.Should().Be("pong: ping");
-        response.Model.Should().Be(LlamaServerWireFixture.ModelId);
-        response.Finish.Should().Be(AiFinishReason.Stop);
-        response.NativeFinish.Should().Be("stop");
-        response.AdapterId.Should().Be("llamacpp");
-
-        var request = _fixture.Requests.Single(r => r.Path == "/v1/chat/completions");
-        request.Authorization.Should().Be("Bearer secret-key");
-        var payload = JsonNode.Parse(request.Body)!.AsObject();
-        payload["stream"]!.GetValue<bool>().Should().BeFalse();
-        payload["model"]!.GetValue<string>().Should().Be(LlamaServerWireFixture.ModelId);
-        payload["messages"]!.AsArray().Should().HaveCount(1);
-    }
-
-    [Fact]
     public async Task Chat_normalizes_endpoint_with_trailing_v1()
     {
         var adapter = await Ready(options =>
@@ -257,33 +232,6 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     }
 
     [Fact]
-    public async Task Stream_fails_at_an_error_event_inside_the_200_and_the_chunks_before_it_stand()
-    {
-        _fixture.InjectStreamError = true;
-        try
-        {
-            var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
-            var text = new StringBuilder();
-            var act = async () =>
-            {
-                await foreach (var chunk in adapter.Stream(ChatRequest(), CancellationToken.None))
-                {
-                    text.Append(chunk.DeltaText);
-                }
-            };
-
-            var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
-            failure.NativeCode.Should().Be("server_overloaded");
-            failure.NodeId.Should().Be("ai:llamacpp");
-            text.ToString().Should().Be("Hello");
-        }
-        finally
-        {
-            _fixture.InjectStreamError = false;
-        }
-    }
-
-    [Fact]
     public async Task Stream_cancellation_surfaces_operationcanceled()
     {
         var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
@@ -293,33 +241,6 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
             await foreach (var _ in adapter.Stream(ChatRequest(), cts.Token)) { }
         };
         await act.Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
-    public async Task Embed_returns_vectors_dimension_and_records_payload()
-    {
-        var adapter = await Ready(options =>
-        {
-            options.DefaultModel = LlamaServerWireFixture.ModelId;
-            options.ApiKey = "embed-key";
-        });
-
-        var response = await adapter.Embed(new AiEmbeddingsRequest
-        {
-            Model = LlamaServerWireFixture.ModelId,
-            Input = ["one", "two"]
-        }, CancellationToken.None);
-
-        response.Vectors.Should().HaveCount(2);
-        response.Dimension.Should().Be(LlamaServerWireFixture.EmbeddingDimension);
-        response.TokensIn.Should().Be(LlamaServerWireFixture.EmbeddingTokens, "the server's usage.prompt_tokens is the call's input");
-        response.Vectors[0].Should().Equal(LlamaServerWireFixture.EmbeddingVector(0));
-        response.Vectors[1].Should().Equal(LlamaServerWireFixture.EmbeddingVector(1));
-
-        var request = _fixture.Requests.Single(r => r.Path == "/v1/embeddings");
-        request.Authorization.Should().Be("Bearer embed-key");
-        var payload = JsonNode.Parse(request.Body)!.AsObject();
-        payload["input"]!.AsArray().Should().HaveCount(2);
     }
 
     [Fact]

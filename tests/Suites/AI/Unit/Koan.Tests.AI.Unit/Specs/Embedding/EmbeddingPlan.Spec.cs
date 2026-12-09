@@ -15,7 +15,6 @@ namespace Koan.Tests.AI.Unit.Specs.Embedding;
 /// fixtures are private, outside discovery, so each composition below holds exactly what it declared.
 /// </remarks>
 [Trait("ADR", "AI-0021")]
-[Trait("Category", "Unit")]
 public sealed class EmbeddingPlanSpec
 {
     [Fact]

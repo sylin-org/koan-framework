@@ -649,7 +649,7 @@ evidence rather than on a stub of the code's own making:
    pwsh -NoProfile -File scripts/green-ratchet.ps1 -CoreOnly
    ```
 
-2. **Opt-in live cells, with your own keys.** The same projects hold `[Trait("Category","LiveAi")]` cells that
+2. **Opt-in live cells, with your own keys (the Live tier, on demand only).** The same projects hold `[Trait("Category","LiveAi")]` cells that
    self-skip unless `KOAN_AI_LIVE=1` and the provider key are both present, so the ratchet never spends a token
    even on a machine whose environment holds real keys. Each cell sends a one-line prompt with at most 64 output
    tokens. `scripts/verify-ai-live.ps1` runs them, one provider at a time:

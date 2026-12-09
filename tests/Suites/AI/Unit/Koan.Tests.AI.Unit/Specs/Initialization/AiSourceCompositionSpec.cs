@@ -24,7 +24,6 @@ namespace Koan.Tests.AI.Unit.Specs.Initialization;
 /// Ai§7 compose: a source's route comes from its profile and is its node's; an explicit Zen Garden intent is resolved
 /// through core discovery or leaves the source's node unavailable without a fallback.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiSourceCompositionSpec
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

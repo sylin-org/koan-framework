@@ -26,7 +26,6 @@ namespace Koan.Tests.AI.Unit.Specs.Client;
 /// the election record names the source, and a verb whose record names none fails with the record's reason.
 /// </summary>
 [Trait("ADR", "AI-0041")]
-[Trait("Category", "Unit")]
 public sealed class ProtocolVerbSourceResolution : IAsyncDisposable
 {
     private ServiceProvider? _host;

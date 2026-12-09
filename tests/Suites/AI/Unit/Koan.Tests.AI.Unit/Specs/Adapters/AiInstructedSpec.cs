@@ -5,7 +5,6 @@ using Koan.AI.Contracts.Models;
 namespace Koan.Tests.AI.Unit.Specs.Adapters;
 
 /// <summary>Ai§5 T9: the instructed tool envelope and its one parser, the schema instruction, and JSON read out of text.</summary>
-[Trait("Category", "Unit")]
 public sealed class AiInstructedSpec
 {
     [Fact]

@@ -47,13 +47,6 @@ public sealed class GrantedScopeFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        using (var listener = new TcpListener(IPAddress.Loopback, 0))
-        {
-            listener.Start();
-            Port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-        }
-
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -66,7 +59,7 @@ public sealed class GrantedScopeFixture : IAsyncLifetime, IKoanHostFixture
             }))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(BaseUrl);
+                web.UseUrls(Loopback.Any);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -78,6 +71,7 @@ public sealed class GrantedScopeFixture : IAsyncLifetime, IKoanHostFixture
             })
             .Build();
         await _host.StartAsync();
+        Port = Loopback.PortOf(_host);
     }
 
     public HttpClient NewClient() => new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true, CookieContainer = new CookieContainer() })

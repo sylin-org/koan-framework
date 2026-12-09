@@ -26,13 +26,12 @@ public sealed class ChromaTestFactory : IVectorAdapterTestFactory
     {
         try
         {
-            var restPort = GrabFreePort();
-            _container = new ContainerBuilder("chromadb/chroma:1.5.9")
-                .WithPortBinding(restPort, 8000)
+            (_container, var restPort) = await PinnedPort.Start(pinned =>
+                new ContainerBuilder("chromadb/chroma:1.5.9")
+                .WithPortBinding(pinned, 8000)
                 .WithWaitStrategy(Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(request => request.ForPort(8000).ForPath("/api/v2/heartbeat")))
-                .Build();
-            await _container.StartAsync().ConfigureAwait(false);
+                .Build());
             Endpoint = $"http://localhost:{_container.GetMappedPublicPort(8000)}";
             _http = CreateClient(Endpoint);
             IsAvailable = true;
@@ -137,11 +136,4 @@ public sealed class ChromaTestFactory : IVectorAdapterTestFactory
         Timeout = TimeSpan.FromSeconds(3)
     };
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }

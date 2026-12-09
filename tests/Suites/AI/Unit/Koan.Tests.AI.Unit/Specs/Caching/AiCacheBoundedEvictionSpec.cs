@@ -7,7 +7,6 @@ using Koan.AI.Contracts.Options;
 
 namespace Koan.Tests.AI.Unit.Specs.Caching;
 
-[Trait("Category", "Unit")]
 public sealed class AiCacheBoundedEvictionSpec
 {
     [Fact]

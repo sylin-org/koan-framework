@@ -2,7 +2,7 @@
 type: PROPOSAL
 domain: testing
 title: "Test tiers: a test runs where the value of what it proves pays for its cost"
-status: in progress (recommended defaults, 2026-12-09)
+status: implemented (recommended defaults, 2026-12-09; recorded in TEST-0004)
 created: 2026-12-09
 ---
 
@@ -106,6 +106,16 @@ By shape, not by tagging each test:
    each boundary claim against a small declared limit in Contract.
 3. **TT3 — the slow Contract tail.** The remaining 5 s+ specs by family: schema/index DDL specs, transfer
    drains, fixture boot; parallel classes in Docker suites (R103) and port-0 binding (R102).
+   *Landed (code and compile; Docker proof still owed).* In-process adapter suites declare Composition;
+   `Koan.Packaging.Tests` splits into a Composition policy project and a Delivery nested-build project;
+   volume claims moved to Saturation with small declared-limit boundary specs (`DeclaredBounds`);
+   Saturation projects exist for Cockroach, Firebird, Couchbase, DynamoDb, InMemory and Json, and
+   `forge-verify -Tier scale` also discovers the jobs, identity and communication ones. R103: the data,
+   cache and Mongo-identity Docker suites run classes in parallel; Saturation, vector, jobs, web adapter,
+   communication, cutover and bootstrap suites stay serial with the reason stated beside the attribute.
+   R102: in-process Kestrel fixtures bind port 0 and read the port after start (or retry the start on a
+   taken port when their own configuration names the address first); vector engine containers keep a
+   pinned port so the restart specs hold, and `PinnedPort.Start` retries the start on a taken port.
 4. **TT4 — surface audit.** The measured surface report; delete duplicates and vacuous specs; one verdict
    per spec family.
 5. **TT5 — record.** TEST-0004 decision; test-authoring.md tiers replace "rings"; koan skills; the run
@@ -119,3 +129,44 @@ Then the adapter-convergence C2 certification resumes on the tiered run.
 2. Saturation held by separate kit classes/projects (recommended: cannot run by accident) rather than a
    per-test trait?
 3. Certification target under 20 minutes, PR gate under 10 minutes?
+
+## TT1 exceptions for TT2
+
+TT1 holds the tier by project (`<KoanTestTier>`, stamped as the assembly trait `KoanTier`) and removes the old
+trait spellings. A spec whose tier differs from its project's moves into a project of its own tier in TT2; none
+carries a per-test tier trait meanwhile.
+
+- **Saturation (was `Tier=Scale` / `category=scale`)**: resolved by TT2. The kit's three volume specs are
+  `DataAdapterSaturation<TFixture>`, and each adapter forge scales has a `Koan.Data.Connector.<X>.Saturation` project
+  (Sqlite, DuckDb, Postgres, SqlServer, MySql, Mongo, Redis, CouchDb) that derives it; forge `scale` selects those
+  classes. `HighVolumeScanShapeSpec` moved to `Koan.Jobs.Adapter.Sqlite.Saturation`. The boundary a volume spec proved is
+  proven at the boundary in Contract with `Koan:Data:Relational:MaxParameters` (relational adapters) or a small declared
+  cache and page (identity, communication, jobs).
+- **Live (still `Category=LiveAi`)**: `AnthropicLiveSpec`, `GeminiLiveSpec`, `LiveProviderSpec` sit in hermetic
+  connector projects (Composition by default) and self-skip without `KOAN_AI_LIVE=1`. `scripts/verify-ai-live.ps1`
+  still selects them by that trait; it moves to `KoanTier=Live` when they move to a Live project.
+- **Unit (was `Category=Unit`)**: 39 pure specs in `Koan.Tests.AI.Unit` (a Composition project, since its other specs
+  open hosts) and `TransactionStateValidation.Spec` in `Koan.Tests.Data.Core` belong in a Unit project.
+- **Fast policy tests in `Koan.Packaging.Tests`** (Delivery): `ConnectorTelemetryPolicyTests`,
+  `ProductSurfaceCompilerTests` and the rest that never launch a nested build ran in the PR gate; as a Delivery
+  project it no longer does. They move to a Composition or Unit project.
+- **Native lane (was `KoanLane=native`)**: two real-container specs in `Koan.Testing.Containers.Tests` (Contract);
+  certification now runs them with the other Contract projects.
+- **Integration (was `Category=Integration`)**: 3 Couchbase specs and 3 vector `AodbSpecs` carried a label with
+  no filter behind it; they are plain specs of their project's tier.
+
+## Closing note
+
+Implemented by cards TT1 to TT5 and recorded as [TEST-0004](../../decisions/TEST-0004-test-tiers.md); the surface audit is
+[SURFACE.md](SURFACE.md). The three decisions above were taken at the recommended defaults on the owner's instruction to start.
+
+Remains for the owner:
+
+- Prove the tiered work on Docker: the moved and shrunk Contract specs, the `Saturation` projects (one run each through
+  forge `scale`), the parallel Docker suites (R103) and the port-0 fixtures (R102) were built, never run.
+- Run the tiered certification (adapter-convergence `C2`) and read the per-tier report in
+  `artifacts/ratchet/test-manifest.json` against the budgets and the 20-minute and 10-minute targets.
+- Move the Live specs (`Category=LiveAi`, `scripts/verify-ai-live.ps1`) into a `Live` project, move the 39 pure specs of
+  `Koan.Tests.AI.Unit` and `TransactionStateValidation.Spec` into a `Unit` project, and move the fast policy specs of
+  `Koan.Packaging.Tests` into a Composition project.
+- Decide the cross-adapter spec bodies SURFACE.md leaves for the owner.

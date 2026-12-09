@@ -16,7 +16,6 @@ namespace Koan.Tests.AI.Unit.Specs.Initialization;
 /// child of the source's node, the source serves while any child serves, and a call takes the first serving child in
 /// declared order. One endpoint is the node itself, with no children; <c>auto</c> in a list is Misconfigured.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiSeveralServersSpec
 {
     private const string Model = "llama3.2";

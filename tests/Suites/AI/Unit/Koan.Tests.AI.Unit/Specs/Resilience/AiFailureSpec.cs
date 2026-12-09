@@ -17,7 +17,6 @@ namespace Koan.Tests.AI.Unit.Specs.Resilience;
 /// the exception's message or ToString(). Each failure is a real call through the connector's <see cref="AdapterHttp"/>
 /// (built from <see cref="AiFailure.Profile"/>) on a scripted transport.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiFailureSpec
 {
     private const string OpenAiHint = "Set OPENAI_API_KEY to enable OpenAI Cloud API";

@@ -309,9 +309,11 @@ public abstract partial class DataAdapterConformance<TFixture>
                 (await ConformancePartitionDoc.Get(a.Id)).Should().BeNull();
             }
 
-            const int perPartition = 15;
-            var cA = NewPartition("cc");
-            var cB = NewPartition("cd");
+            // Interleaved writes to the two partitions that already exist: a third and fourth would only add containers
+            // for the store to provision, and five writes each interleave as well as fifteen.
+            const int perPartition = 5;
+            var cA = pA;
+            var cB = pB;
             await Task.WhenAll(
                 Task.Run(async () =>
                 {
@@ -324,8 +326,8 @@ public abstract partial class DataAdapterConformance<TFixture>
                         using (Lease(cB)) await new ConformancePartitionDoc { Title = $"b{i}" }.Save();
                 }));
 
-            using (Lease(cA)) (await ConformancePartitionDoc.All()).Should().HaveCount(perPartition);
-            using (Lease(cB)) (await ConformancePartitionDoc.All()).Should().HaveCount(perPartition);
+            using (Lease(cA)) (await ConformancePartitionDoc.All()).Should().HaveCount(perPartition + 1);
+            using (Lease(cB)) (await ConformancePartitionDoc.All()).Should().HaveCount(perPartition + 1);
         });
     }
 

@@ -15,7 +15,6 @@ using Xunit;
 
 namespace Koan.Tests.AI.Unit.Specs.Work;
 
-[Trait("Category", "Unit")]
 public sealed class StepPipelineSpec
 {
     public sealed record SteppedBrief(

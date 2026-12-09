@@ -12,7 +12,6 @@ using Xunit.Sdk;
 
 namespace Koan.Tests.AI.Unit.Specs.Work;
 
-[Trait("Category", "Unit")]
 public sealed class AiTraceAndAssertAiSpec
 {
     public sealed record IncidentBrief(

@@ -132,16 +132,6 @@ public sealed record NumberASlip(string Sender, int Ordinal) : ICommand<long>
     }
 }
 
-/// <summary>Reads nothing and writes nothing, so the difference from <see cref="NumberASlip"/> is what a number costs.</summary>
-public sealed record SaveAStub : ICommand<bool>
-{
-    public async Task<Outcome<bool>> Run(CancellationToken ct)
-    {
-        await new CommandStub { Note = "unnumbered" }.Save(ct);
-        return new Outcome<bool>.Done(true);
-    }
-}
-
 [Storage(Name = "KOAN_COMMAND_TICKET")]
 public sealed class CommandTicket : Entity
 {
@@ -984,38 +974,6 @@ public sealed class SqliteCommandSpec(SqliteFixture fixture, ITestOutputHelper o
             (await new SaveThenAnswer("gated", new Outcome<string>.Refused(Reason.Gated("no"))).Send(Cancellation)).Should().BeOfType<Outcome<string>.Refused>();
             Done(await new CreateSlip("after", "s", 0, "body").Send(Cancellation)).Number.Should().Be(1);
             (await CommandSlip.Get("after", Cancellation)).Should().NotBeNull();
-        }
-        finally { Delete(path); }
-    }
-
-    /// <summary>The cost of a number against a store that already holds thousands, which is why no mark is kept in memory (DATA-0167).
-    /// Both sides are measured here, so a slow machine slows both: a read that scanned the table would cost more than a whole command.</summary>
-    [Fact]
-    public async Task A_number_read_from_the_store_costs_a_small_part_of_a_command()
-    {
-        RequireBackingStore();
-        var path = TempDatabase("cost");
-        try
-        {
-            await using var host = await Start(Settings(path));
-            await Enumerable.Range(1, 20_000).Select(number => new CommandSlip { Number = number, Body = "seed" }).ToList().Save(Cancellation);
-
-            const int rounds = 100;
-            var clock = Stopwatch.StartNew();
-            for (var round = 0; round < rounds; round++) Done(await new SaveAStub().Send(Cancellation));
-            var unnumbered = clock.Elapsed;
-            clock.Restart();
-            for (var round = 0; round < rounds; round++) Done(await new NumberASlip("cost", round).Send(Cancellation));
-            var numbered = clock.Elapsed;
-            clock.Restart();
-            using (await EntityContext.Hold("read only"))
-                for (var round = 0; round < rounds; round++) await CommandSlip.Numbers.Highest(Cancellation);
-            var read = clock.Elapsed;
-
-            Output.WriteLine($"over 20000 rows: unnumbered {unnumbered.TotalMilliseconds / rounds:F2} ms/command, numbered {numbered.TotalMilliseconds / rounds:F2} ms/command, " +
-                             $"the read alone {read.TotalMilliseconds / rounds:F3} ms");
-            read.Should().BeLessThan(unnumbered / 4, "the read is one row, however many the table holds, and is a small part of a command");
-            (await CommandSlip.Numbers.Highest(Cancellation)).Should().Be(20_000 + rounds);
         }
         finally { Delete(path); }
     }

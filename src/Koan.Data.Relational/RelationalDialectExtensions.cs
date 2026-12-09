@@ -145,14 +145,18 @@ public static class RelationalDialectExtensions
     }
 
     /// <summary>Derives relational <see cref="FilterSupport"/> from the provider's interfaces and <see cref="StoreProfile.MaxParameters"/>.</summary>
-    public static FilterSupport FilterSupportOf(IRelationalDialect provider)
+    public static FilterSupport FilterSupportOf(IRelationalDialect provider) =>
+        FilterSupportOf(provider, provider?.Store.MaxParameters);
+
+    /// <summary>Derives relational <see cref="FilterSupport"/> from the provider's interfaces and the statement parameter limit in force.</summary>
+    public static FilterSupport FilterSupportOf(IRelationalDialect provider, int? maxParameters)
     {
         ArgumentNullException.ThrowIfNull(provider);
         var json = provider as IRelationalJsonPaths;
         var deepJson = json is { MaxDepth: > 1 };
         int? maxSetMembers = provider is IRelationalSetParameter
             ? null
-            : provider.Store.MaxParameters is { } max
+            : maxParameters is { } max
                 ? Math.Max(1, max - Math.Min(100, max / 10))
                 : null;
 

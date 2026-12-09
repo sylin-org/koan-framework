@@ -13,7 +13,7 @@
                     through a bounded parallel wave with per-host hang detection. Real provider
                     boundaries are owned by direct workflow checks. Skip with -SkipTests.
                     Every project emits a TRX; scripts/aggregate-test-evidence.ps1 merges them into
-                    artifacts/ratchet/test-manifest.json with per-project and aggregate
+                    artifacts/ratchet/test-manifest.json with per-tier, per-project and aggregate
                     total/passed/failed/skipped/duration, the failing projects, and any project that
                     produced no readable TRX (what a hang looks like). The manifest is written before
                     the verdict, so a red run keeps its evidence. It never changes pass/fail.
@@ -61,12 +61,11 @@
   capped at four. Set an explicit positive value only for a constrained or intentionally wider host.
 
 .PARAMETER CoreOnly
-  Run only fast Docker-free core, pillar, and non-container sample test suites (excludes Testcontainers/external-engine
-  suites). All slow nested-MSBuild packaging test classes and methods (including `ReleasePlannerTests` real-MSBuild
-  pack tests and `PackageTrainBaselinePolicyTests`) carry `[Trait("Category", "PackagingBuild")]` and are excluded
-  from the fast `-CoreOnly` policy run, so only the fast policy and compiler tests (ConnectorTelemetryPolicyTests,
-  ProductSurfaceCompilerTests and the rest) run on every ratchet (Decision G of the v2.1 Principal review). Ignored
-  when -SkipTests is set.
+  Run only the Unit and Composition tiers (KoanTier=Unit|Composition): no container, no nested build, no live
+  service. This is the PR gate. Without it the run is certification: Unit + Composition + Contract + Delivery.
+  Saturation and Live are never selected by either run. Each test project declares its tier with <KoanTestTier>
+  (tests/Directory.Build.props stamps it as the KoanTier trait); see docs/initiatives/test-tiers/PROPOSAL.md.
+  Ignored when -SkipTests is set.
 
 .PARAMETER VerifyAot
   Opt in to Leg G: publish and run the NativeAOT floor cell (scripts/aot-verify.ps1 -Connectors Sqlite) for this
@@ -103,12 +102,15 @@ $ratchetEvidenceRoot = Join-Path $root 'artifacts/ratchet'
 $ratchetTrxRoot = Join-Path $ratchetEvidenceRoot 'trx'
 $ratchetTestManifest = Join-Path $ratchetEvidenceRoot 'test-manifest.json'
 $testHostHangTimeout = '5m'
-# VSTest-mode trait filters (xunit.v3 through xunit.runner.visualstudio + Microsoft.NET.Test.Sdk): native-lane
-# specs never run here, and -CoreOnly drops the Koan.Packaging.Tests classes that launch nested dotnet builds.
-$testFilter = 'KoanLane!=native'
+# Tier selection (TEST-0004). A VSTest trait filter (xunit.v3 through xunit.runner.visualstudio + Microsoft.NET.Test.Sdk)
+# on KoanTier, the one vocabulary: certification runs Unit, Composition, Contract and Delivery; -CoreOnly (the PR gate)
+# runs Unit and Composition. Saturation and Live have no entry here, so no ratchet run selects them.
+$certificationTiers = @('Unit', 'Composition', 'Contract', 'Delivery')
+$coreTiers = @('Unit', 'Composition')
+$testFilter = (@(if ($CoreOnly) { $coreTiers } else { $certificationTiers }) | ForEach-Object { "KoanTier=$_" }) -join '|'
+# Koan.Packaging.Tests (Delivery) launches nested dotnet builds; it keeps one uncontended host after the project wave.
 $packagingTestProject = 'Koan.Packaging.Tests.csproj'
-$packagingBuildExclusion = 'Category!=PackagingBuild'
-$isolatedTestFilter = if ($CoreOnly) { "$testFilter&$packagingBuildExclusion" } else { $testFilter }
+$isolatedTestFilter = $testFilter
 $effectiveTestProjectConcurrency = if ($TestProjectConcurrency -gt 0) {
     $TestProjectConcurrency
 }
@@ -167,17 +169,7 @@ try {
                     Sort-Object FullName
             )
 
-            if ($CoreOnly) {
-                $containerEnginePattern = '(Postgres|SqlServer|MySql|Cockroach|Firebird|Mongo|Redis|Couchbase|CouchDb|DynamoDb|AwsEmulator|RabbitMq|Chroma|Qdrant|Milvus|Weaviate|ElasticSearch|OpenSearch|PgVector|LlamaCpp|CrossProvider)'
-                $testProjects = @(
-                    $testProjects | Where-Object {
-                        $projectXml = [System.IO.File]::ReadAllText($_.FullName)
-                        -not $projectXml.Contains('Testcontainers', [StringComparison]::OrdinalIgnoreCase) -and
-                            $_.Name -notmatch $containerEnginePattern
-                    }
-                )
-                Write-Host "[ratchet] core-only mode: running $($testProjects.Count) Docker-free test project(s); $packagingTestProject filtered '$isolatedTestFilter'"
-            }
+            Write-Host "[ratchet] tier selection: $testFilter  ($($testProjects.Count) test project(s); a project whose tier is not selected runs no test)"
 
             if ($testProjects.Count -eq 0) {
                 Write-Error "No runnable test projects were discovered under '$root/tests'."
@@ -187,9 +179,8 @@ try {
 
             # Packaging tests launch their own dotnet build/run processes. Running that nested process tree inside
             # the outer wave made it 5-10x slower under CI contention, so keep the same suite complete but give it
-            # one uncontended host after the ordinary project wave. All slow nested-MSBuild packaging test classes and
-            # methods carry [Trait("Category", "PackagingBuild")] and are excluded from the fast -CoreOnly policy run
-            # via $isolatedTestFilter, leaving only the fast policy and compiler tests.
+            # one uncontended host after the ordinary project wave. It is a Delivery project, so -CoreOnly selects none
+            # of its tests.
             # Fresh per run: a stale TRX from a previous run would silently attribute old counts to this one.
             if (Test-Path $ratchetTrxRoot) { Remove-Item -LiteralPath $ratchetTrxRoot -Recurse -Force }
             New-Item -ItemType Directory -Path $ratchetTrxRoot -Force | Out-Null
@@ -228,8 +219,10 @@ try {
                     $outputText = $output -join [Environment]::NewLine
                     $status = if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }
                     Write-Host ("`n=== [ratchet] test-project $status : $relativeProject ($([Math]::Round($timer.Elapsed.TotalSeconds, 1))s) ===`n$outputText")
+                    $tier = (& dotnet msbuild $project.FullName -nologo -v:q -t:KoanTestTier_Resolve -getProperty:KoanTestTier 2>$null | Out-String).Trim()
                     [pscustomobject]@{
                         Project = $relativeProject
+                        Tier = $tier
                         ExitCode = $exitCode
                         ElapsedSeconds = $timer.Elapsed.TotalSeconds
                         StartedUtc = $startedUtc
@@ -262,8 +255,10 @@ try {
                     $outputText = $output -join [Environment]::NewLine
                     $status = if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }
                     Write-Host ("`n=== [ratchet] test-project $status : $relativeProject ($([Math]::Round($timer.Elapsed.TotalSeconds, 1))s) ===`n$outputText")
+                    $tier = (& dotnet msbuild $project.FullName -nologo -v:q -t:KoanTestTier_Resolve -getProperty:KoanTestTier 2>$null | Out-String).Trim()
                     [pscustomobject]@{
                         Project = $relativeProject
+                        Tier = $tier
                         ExitCode = $exitCode
                         ElapsedSeconds = $timer.Elapsed.TotalSeconds
                         StartedUtc = $startedUtc
@@ -282,6 +277,7 @@ try {
                 [ordered]@{
                     project        = $_.Project
                     lane           = $_.Lane
+                    tier           = $_.Tier
                     exitCode       = $_.ExitCode
                     elapsedSeconds = $_.ElapsedSeconds
                     startedUtc     = $_.StartedUtc.ToString('o')

@@ -92,7 +92,6 @@ public sealed class AwsEmulatorFixtureSpec
             .Should().Be("/home/emulator/.aws/emulator/9297/ca.pem");
 
     [Fact]
-    [Trait("KoanLane", "native")]
     public async Task Real_emulator_serves_https_trusted_by_its_ca_and_accepts_only_the_fixture_keys()
     {
         await using var fixture = new AwsEmulatorFixture();

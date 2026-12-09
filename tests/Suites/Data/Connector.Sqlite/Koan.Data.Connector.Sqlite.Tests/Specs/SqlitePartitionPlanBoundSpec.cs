@@ -8,12 +8,14 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// NK-170. A SQLite repository kept one plan per partition table and threw once it had seen 512 of them, so an
 /// application with a partition per customer or per day failed for every new partition until it restarted. A plan is
 /// recomputable, so the least recently used one is dropped instead, and a partition whose plan was dropped still works.
+/// The bound is declared small (Koan:Data:Mapping:PlanEntries, 256 by default), so the fifth partition is past it.
 /// </summary>
 [Collection(nameof(SqlitePartitionPlanBoundSpec))]
 [CollectionDefinition(nameof(SqlitePartitionPlanBoundSpec), DisableParallelization = true)]
 public sealed class SqlitePartitionPlanBoundSpec
 {
-    private const int Partitions = 600;
+    private const int PlanEntries = 4;
+    private const int Partitions = PlanEntries + 1;
 
     public sealed class Ledger : Entity
     {
@@ -26,6 +28,7 @@ public sealed class SqlitePartitionPlanBoundSpec
         var file = Path.Combine(Path.GetTempPath(), $"koan-sqlite-plans-{Guid.CreateVersion7():n}.db");
         var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
+            .WithSetting("Koan:Data:Mapping:PlanEntries", PlanEntries.ToString())
             .WithSetting("Koan:Data:Sqlite:DdlPolicy", "AutoCreate")
             .WithSetting("Koan:Data:Sqlite:ConnectionString", $"Data Source={file}")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")

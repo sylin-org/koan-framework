@@ -17,7 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.AI.Unit.Specs.Adapters;
 
-[Trait("Category", "Unit")]
 public sealed class OnnxAdapterSpec
 {
     [Fact]

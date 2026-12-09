@@ -1,0 +1,5 @@
+suite: Koan.Data.Connector.DuckDb.Saturation
+lane: saturation
+scope: connector
+module: Data.Connector.DuckDb
+description: Volume specs for the DuckDb data connector at real size; run on demand by forge-verify -Tier scale, never by a default run.

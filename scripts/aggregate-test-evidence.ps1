@@ -15,7 +15,8 @@
   as a passing or failing test.
 
 .PARAMETER RunRecordPath
-  JSON array written by the ratchet: project, lane, exitCode, elapsedSeconds, startedUtc, trx.
+  JSON array written by the ratchet: project, lane, tier, exitCode, elapsedSeconds, startedUtc, trx. `tier` is the
+  project's KoanTestTier; every test in the assembly inherits it as the KoanTier trait.
 
 .PARAMETER OutputPath
   Where to write the manifest.
@@ -53,6 +54,7 @@ function ConvertTo-RepoRelative([string]$path) {
 $projects = foreach ($record in ($records | Sort-Object project)) {
     $total = $null; $passed = $null; $failed = $null; $skipped = $null
     $trxState = 'missing'
+    $timings = @()
 
     if (-not [string]::IsNullOrWhiteSpace($record.trx) -and (Test-Path -LiteralPath $record.trx)) {
         try {
@@ -66,6 +68,15 @@ $projects = foreach ($record in ($records | Sort-Object project)) {
             $failed = [int]$counters.failed + [int]$counters.error + [int]$counters.timeout + [int]$counters.aborted
             $skipped = $total - $executed
             $trxState = ConvertTo-RepoRelative $record.trx
+            # A test's tier is its project's tier, so each per-test duration is read with the record's project.
+            $projectName = $record.project -replace '\\', '/'
+            $timings = @($trx.TestRun.Results.UnitTestResult | Where-Object { $_ -and $_.duration } | ForEach-Object {
+                [pscustomobject]@{
+                    test    = [string]$_.testName
+                    project = $projectName
+                    seconds = [Math]::Round(([TimeSpan]::Parse([string]$_.duration)).TotalSeconds, 3)
+                }
+            })
         }
         catch {
             $trxState = 'unreadable'
@@ -75,6 +86,7 @@ $projects = foreach ($record in ($records | Sort-Object project)) {
     [pscustomobject]@{
         project        = ($record.project -replace '\\', '/')
         lane           = $record.lane
+        tier           = $(if ($record.tier) { [string]$record.tier } else { 'Unclassified' })
         status         = $(if ($record.exitCode -eq 0) { 'PASS' } else { 'FAIL' })
         exitCode       = [int]$record.exitCode
         startedUtc     = $record.startedUtc
@@ -84,9 +96,31 @@ $projects = foreach ($record in ($records | Sort-Object project)) {
         failed         = $failed
         skipped        = $skipped
         trx            = $trxState
+        timings        = $timings
     }
 }
 $projects = @($projects)
+
+# Budgets are visible, not policed (TEST-0004): per tier, how many tests ran, how long they took in sum, and the
+# ten slowest. The manifest never fails a run on a duration; an over-budget test is a review finding.
+$tierOrder = @('Unit', 'Composition', 'Contract', 'Delivery', 'Saturation', 'Live', 'Unclassified')
+$tiers = @(
+    foreach ($tierName in $tierOrder) {
+        $members = @($projects | Where-Object { $_.tier -eq $tierName })
+        if ($members.Count -eq 0) { continue }
+        $all = @($members | ForEach-Object { $_.timings } | Where-Object { $_ })
+        $tierTests = [int](@($members | Where-Object { $null -ne $_.total } | Measure-Object -Property total -Sum).Sum)
+        [ordered]@{
+            tier          = $tierName
+            projects      = $members.Count
+            tests         = $tierTests
+            summedSeconds = [Math]::Round([double](@($all | Measure-Object -Property seconds -Sum).Sum), 3)
+            slowest       = @($all | Sort-Object -Property seconds -Descending | Select-Object -First 10)
+        }
+    }
+)
+# Timings live in the tier report; the per-project rows stay one line each.
+$projects = @($projects | Select-Object -ExcludeProperty timings)
 
 function Measure-Column([string]$name) {
     $present = @($projects | Where-Object { $null -ne $_.$name })
@@ -100,7 +134,7 @@ $unreported = @($projects | Where-Object { $_.trx -in @('missing', 'unreadable')
 $failedProjects = @($projects | Where-Object status -eq 'FAIL' | ForEach-Object project)
 
 $manifest = [ordered]@{
-    schemaVersion = 1
+    schemaVersion = 2
     configuration = $Configuration
     startedUtc    = $StartedUtc
     completedUtc  = ([DateTimeOffset]::UtcNow).ToString('o')
@@ -117,6 +151,7 @@ $manifest = [ordered]@{
         failedProjects     = $failedProjects
         unreportedProjects = $unreported
     }
+    tiers         = $tiers
     projects      = $projects
 }
 
@@ -131,6 +166,13 @@ $aggregate = $manifest.aggregate
 Write-Host ("[ratchet] TEST-AGGREGATE|projects={0}|projectsFailed={1}|total={2}|passed={3}|failed={4}|skipped={5}|manifest={6}" -f `
         $aggregate.projects, $aggregate.projectsFailed, $aggregate.total, $aggregate.passed, `
         $aggregate.failed, $aggregate.skipped, (ConvertTo-RepoRelative $OutputPath))
+
+foreach ($tierReport in $tiers) {
+    Write-Host ("[ratchet] TEST-TIER|{0}|projects={1}|tests={2}|seconds={3}" -f $tierReport.tier, $tierReport.projects, $tierReport.tests, $tierReport.summedSeconds)
+    foreach ($slow in $tierReport.slowest) {
+        Write-Host ("[ratchet]   slowest {0}s  {1}  ({2})" -f $slow.seconds, $slow.test, $slow.project)
+    }
+}
 
 if ($failedProjects.Count -gt 0) {
     Write-Host "[ratchet] TEST-FAILED-PROJECTS|$($failedProjects -join ',')" -ForegroundColor Red

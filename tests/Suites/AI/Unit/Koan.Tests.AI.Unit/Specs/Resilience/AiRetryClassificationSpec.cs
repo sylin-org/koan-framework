@@ -13,7 +13,6 @@ namespace Koan.Tests.AI.Unit.Specs.Resilience;
 /// balance, or a rejected credential, fails after one send; a rate-limit 429, a 429 without a recognised code, and an
 /// overload status with a neutral body are retried. A body is classified only when it lies wholly within 8 KiB.
 /// </summary>
-[Trait("Category", "Unit")]
 public sealed class AiRetryClassificationSpec
 {
     private const string Endpoint = "https://provider.test/v1/chat/completions";

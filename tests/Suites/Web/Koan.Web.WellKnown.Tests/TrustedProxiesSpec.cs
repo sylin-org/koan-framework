@@ -195,7 +195,6 @@ public sealed class TrustedProxiesSpec
             string environment = "Test",
             Action<IServiceCollection>? configure = null)
         {
-            var baseUrl = $"http://127.0.0.1:{FreePort()}";
             var host = Host.CreateDefaultBuilder()
                 .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
@@ -206,7 +205,7 @@ public sealed class TrustedProxiesSpec
                 }).AddInMemoryCollection(settings))
                 .ConfigureWebHostDefaults(web =>
                 {
-                    web.UseUrls(baseUrl);
+                    web.UseUrls("http://127.0.0.1:0");
                     web.UseEnvironment(environment);
                     web.UseContentRoot(AppContext.BaseDirectory);
                     web.ConfigureServices(services =>
@@ -230,6 +229,9 @@ public sealed class TrustedProxiesSpec
                 host.Dispose();
                 throw;
             }
+            // Port 0: the operating system picks the port at the bind, and it is read once the host is listening.
+            var baseUrl = host.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features
+                .Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!.Addresses.First().TrimEnd('/');
             return new ProxiedHost(host, baseUrl);
         }
 
@@ -263,13 +265,6 @@ public sealed class TrustedProxiesSpec
             _host.Dispose();
         }
 
-        private static int FreePort()
-        {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-            finally { listener.Stop(); }
-        }
     }
 }
 

@@ -10,7 +10,6 @@ namespace Koan.Tests.AI.Unit.Specs.Embedding;
 /// Validates that on-demand operations work without [Embedding] attribute via convention inference.
 /// </summary>
 [Trait("ADR", "AI-0021")]
-[Trait("Category", "Unit")]
 public sealed class EmbeddingConventionDefaultsSpec
 {
     // ========================================================================

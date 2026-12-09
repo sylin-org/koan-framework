@@ -23,14 +23,13 @@ public sealed class QdrantTestFactory : IVectorAdapterTestFactory
     {
         try
         {
-            var restPort = GrabFreePort();
-            _container = new ContainerBuilder("qdrant/qdrant:v1.18.3")
-                .WithPortBinding(restPort, 6333)
+            (_container, var restPort) = await PinnedPort.Start(pinned =>
+                new ContainerBuilder("qdrant/qdrant:v1.18.3")
+                .WithPortBinding(pinned, 6333)
                 .WithPortBinding(6334, true)
                 .WithWaitStrategy(Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(request => request.ForPort(6333).ForPath("/readyz")))
-                .Build();
-            await _container.StartAsync().ConfigureAwait(false);
+                .Build());
             Endpoint = $"http://localhost:{_container.GetMappedPublicPort(6333)}";
             _http = CreateClient(Endpoint);
             IsAvailable = true;
@@ -107,11 +106,4 @@ public sealed class QdrantTestFactory : IVectorAdapterTestFactory
         Timeout = TimeSpan.FromSeconds(3)
     };
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }

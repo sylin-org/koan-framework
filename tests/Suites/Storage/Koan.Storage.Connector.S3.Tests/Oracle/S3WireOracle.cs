@@ -7,7 +7,10 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Storage.Connector.S3.Tests.Oracle;
@@ -46,7 +49,6 @@ public sealed partial class S3WireOracle : IAsyncDisposable
 
     private S3WireOracle(
         WebApplication app,
-        int port,
         S3WireOracleOptions options,
         string accessKey,
         string secretKey,
@@ -56,12 +58,11 @@ public sealed partial class S3WireOracle : IAsyncDisposable
         _app = app;
         _authority = authority;
         _caDirectory = caDirectory;
-        Port = port;
         Region = options.Region;
         MaxKeysPerPage = options.MaxKeysPerPage;
         AccessKey = accessKey;
         SecretKey = secretKey;
-        Endpoint = new Uri($"{(authority is null ? Uri.UriSchemeHttp : Uri.UriSchemeHttps)}://{LoopbackHost}:{port.ToString(CultureInfo.InvariantCulture)}");
+        _scheme = authority is null ? Uri.UriSchemeHttp : Uri.UriSchemeHttps;
         CaCertificatePath = caDirectory is null ? null : Path.Combine(caDirectory, "ca.pem");
         _verifier = new S3SignatureVerifier(
             new Dictionary<string, string>(StringComparer.Ordinal) { [accessKey] = secretKey },
@@ -70,12 +71,14 @@ public sealed partial class S3WireOracle : IAsyncDisposable
     }
 
     /// <summary>The endpoint, e.g. <c>http://127.0.0.1:54321</c> (or <c>https://</c> when started with HTTPS).</summary>
-    public Uri Endpoint { get; }
+    public Uri Endpoint { get; private set; } = null!;
+
+    private readonly string _scheme;
 
     /// <summary>The endpoint without a trailing slash, as an S3 client is configured with it.</summary>
     public string EndpointUrl => Endpoint.GetLeftPart(UriPartial.Authority);
 
-    public int Port { get; }
+    public int Port { get; private set; }
 
     public string Region { get; }
 
@@ -129,7 +132,6 @@ public sealed partial class S3WireOracle : IAsyncDisposable
     public static async Task<S3WireOracle> Start(S3WireOracleOptions? options = null)
     {
         options ??= new S3WireOracleOptions();
-        var port = GrabFreePort();
         S3OracleCertificateAuthority? authority = null;
         string? caDirectory = null;
         if (options.Https)
@@ -145,7 +147,7 @@ public sealed partial class S3WireOracle : IAsyncDisposable
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.Limits.MaxRequestBodySize = null;
-            kestrel.Listen(IPAddress.Loopback, port, listen =>
+            kestrel.Listen(IPAddress.Loopback, 0, listen =>
             {
                 if (authority is not null) listen.UseHttps(authority.ServerCertificate);
             });
@@ -154,9 +156,12 @@ public sealed partial class S3WireOracle : IAsyncDisposable
 
         var accessKey = "ORACLE" + RandomNumberGenerator.GetHexString(12);
         var secretKey = RandomNumberGenerator.GetHexString(40);
-        var oracle = new S3WireOracle(app, port, options, accessKey, secretKey, authority, caDirectory);
+        var oracle = new S3WireOracle(app, options, accessKey, secretKey, authority, caDirectory);
         app.Run(oracle.Handle);
         await app.StartAsync().ConfigureAwait(false);
+        // Port 0: the operating system picks the port at the bind, and it is read once the host is listening.
+        oracle.Port = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First()).Port;
+        oracle.Endpoint = new Uri($"{oracle._scheme}://{LoopbackHost}:{oracle.Port.ToString(CultureInfo.InvariantCulture)}");
         return oracle;
     }
 
@@ -802,13 +807,6 @@ public sealed partial class S3WireOracle : IAsyncDisposable
         lock (_journalGate) _journal.Add(entry);
     }
 
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 
     /// <summary>One request/response in flight, carrying what the journal records about it.</summary>
     private sealed class Exchange(

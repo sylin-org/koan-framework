@@ -787,3 +787,8 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   together in the final pass (owner instruction, 2026-12-09), so each ledger entry lists what that pass must prove,
   including the specs that were edited blind. A review that reads the diff finds defects the focused runs do not (the
   `RW2` review withdrew the claim that no executor decision changed). (2026-12-09)
+- **A test tier is what the test proves, held by the project that contains it.** Six tiers (`Unit`, `Composition`,
+  `Contract`, `Delivery`, `Saturation`, `Live`) are declared once per test project (`<KoanTestTier>`) and stamped as the
+  `KoanTier` trait; no spec carries its own tier. A boundary is proven at a declared small limit
+  (`Koan:Data:Relational:MaxParameters` at 10 with 35 rows), a contract is proven once by the shared kit, and Saturation
+  and Live run on demand only; a budget is a visible report, never a guard (TEST-0004, 2026-12-09).

@@ -13,7 +13,6 @@ namespace Koan.Tests.AI.Unit.Specs.Embedding;
 /// </summary>
 [Trait("ADR", "AI-0020")]
 [Trait("Phase", "3")]
-[Trait("Category", "Unit")]
 public sealed class EmbeddingMetadataSpec
 {
     /// <summary>

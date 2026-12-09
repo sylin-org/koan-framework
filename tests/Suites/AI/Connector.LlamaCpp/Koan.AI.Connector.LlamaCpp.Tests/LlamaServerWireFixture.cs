@@ -40,9 +40,6 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
     /// <summary>Injects one malformed SSE line before the first good chunk.</summary>
     public bool InjectMalformedSseLine { get; set; }
 
-    /// <summary>Sends an <c>error</c> payload inside the 200 stream after the first delta.</summary>
-    public bool InjectStreamError { get; set; }
-
     public string? ServerApiKey { get; set; }
 
     public async ValueTask InitializeAsync()
@@ -113,13 +110,6 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
                     if (first && InjectMalformedSseLine)
                     {
                         await context.Response.WriteAsync("data: {not-json}\n\n", context.RequestAborted);
-                    }
-
-                    if (first && InjectStreamError)
-                    {
-                        await context.Response.WriteAsync(
-                            "data: {\"error\":{\"message\":\"server busy\",\"type\":\"server_error\",\"code\":\"server_overloaded\"}}\n\n",
-                            context.RequestAborted);
                     }
 
                     first = false;

@@ -157,48 +157,41 @@ public abstract partial class DataAdapterConformance<TFixture> : AdapterConforma
     protected Task<BoundHost> Boot(
         IEnumerable<KeyValuePair<string, string?>> extraSettings,
         Action<IServiceCollection>? configure = null)
+        => BootCore(Merged(extraSettings), null, configure);
+
+    /// <summary>Boots with extra settings merged over the fixture's and <paramref name="declare"/> run through the typed builder.</summary>
+    protected Task<BoundHost> Boot(IEnumerable<KeyValuePair<string, string?>> extraSettings, Action<KoanApplicationBuilder> declare)
+    {
+        ArgumentNullException.ThrowIfNull(declare);
+        return BootTyped(Merged(extraSettings), declare, null);
+    }
+
+    /// <summary>Boots with extra settings merged over the fixture's and <paramref name="declare"/> run inside composition.</summary>
+    protected Task<BoundHost> Boot(IEnumerable<KeyValuePair<string, string?>> extraSettings, Action declare)
+    {
+        ArgumentNullException.ThrowIfNull(declare);
+        return BootCore(Merged(extraSettings), declare, null);
+    }
+
+    private Dictionary<string, string?> Merged(IEnumerable<KeyValuePair<string, string?>> extraSettings)
     {
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var kv in Fixture.SettingsForBoot()) settings[kv.Key] = kv.Value;
         foreach (var kv in extraSettings) settings[kv.Key] = kv.Value;
-
-        return BootCore(settings, null, configure);
+        return settings;
     }
 
     private async Task<BoundHost> BootTyped(
         IEnumerable<KeyValuePair<string, string?>> settings,
         Action<KoanApplicationBuilder> declare,
         Action<IServiceCollection>? configure)
-    {
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services =>
-            {
-                services.AddKoan(declare);
-                configure?.Invoke(services);
-            })
-            .Start(TestContext.Current.CancellationToken)
-            .ConfigureAwait(false);
-        return new BoundHost(host);
-    }
+        => new(await ConformanceHosting.StartTyped(settings, declare, configure, TestContext.Current.CancellationToken).ConfigureAwait(false));
 
     private async Task<BoundHost> BootCore(
         IEnumerable<KeyValuePair<string, string?>> settings,
         Action? declare,
         Action<IServiceCollection>? configure)
-    {
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services =>
-            {
-                if (declare is null) services.AddKoan();
-                else services.AddKoan(declare);
-                configure?.Invoke(services);
-            })
-            .Start(TestContext.Current.CancellationToken)
-            .ConfigureAwait(false);
-        return new BoundHost(host);
-    }
+        => new(await ConformanceHosting.Start(settings, declare, configure, TestContext.Current.CancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Resolves bound capabilities for <typeparamref name="TEntity"/> from the repository resolved by
@@ -207,121 +200,14 @@ public abstract partial class DataAdapterConformance<TFixture> : AdapterConforma
     protected static DataCapabilities ResolveCapabilities<TEntity, TKey>(IServiceProvider services)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
-    {
-        var repo = services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>();
-        return DataCapabilities.For(repo, repo.GetType().Name);
-    }
+        => ConformanceHosting.ResolveCapabilities<TEntity, TKey>(services);
 
-    /// <summary>
-    /// Wraps every registered <see cref="IDataStoreFactory"/> in <paramref name="services"/> so created stores expose
-    /// ONLY the five <see cref="IDataStore{TEntity, TKey}"/> primitives, forcing the framework fallback paths.
-    /// </summary>
-    protected static void HideOptionalStoreCapabilities(IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        var descriptors = services.Where(static d => d.ServiceType == typeof(IDataStoreFactory)).ToList();
-        foreach (var descriptor in descriptors)
-        {
-            services.Remove(descriptor);
-            if (descriptor.ImplementationInstance is IDataStoreFactory instance)
-            {
-                services.AddSingleton<IDataStoreFactory>(new BareDataStoreFactory(instance));
-            }
-            else if (descriptor.ImplementationFactory is { } factory)
-            {
-                services.AddSingleton<IDataStoreFactory>(sp =>
-                    new BareDataStoreFactory((IDataStoreFactory)factory(sp)));
-            }
-            else if (descriptor.ImplementationType is { } implType)
-            {
-                services.TryAddSingleton(implType);
-                services.AddSingleton<IDataStoreFactory>(sp =>
-                    new BareDataStoreFactory((IDataStoreFactory)sp.GetRequiredService(implType)));
-            }
-        }
-    }
+    /// <summary>Hides the store's optional capabilities so the framework fallback paths run (<see cref="OptionalCapabilityHiding"/>).</summary>
+    protected static void HideOptionalStoreCapabilities(IServiceCollection services) => OptionalCapabilityHiding.Apply(services);
 
     /// <summary>A reflective Koan host whose flow scope isolates <see cref="AppHost.Current"/> per async test.</summary>
-    protected sealed class BoundHost : IAsyncDisposable
+    protected sealed class BoundHost : DataBoundHost
     {
-        private readonly IntegrationHost _host;
-        private readonly IDisposable _scope;
-
-        internal BoundHost(IntegrationHost host)
-        {
-            _host = host;
-            _scope = host.Enter();
-        }
-
-        public IServiceProvider Services => _host.Services;
-
-        public async ValueTask DisposeAsync()
-        {
-            _scope.Dispose();
-            await _host.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
-    private sealed class BareDataStoreFactory(IDataStoreFactory inner) : IDataStoreFactory, IDataSourceNodeFactory
-    {
-        public string Provider => inner.Provider;
-        public IReadOnlyCollection<string> Aliases => inner.Aliases;
-        public IReadOnlyCollection<string> ReferenceIdentities => inner.ReferenceIdentities;
-        public bool IsAutomaticFloor => inner.IsAutomaticFloor;
-        public StoreProfile Profile => inner.Profile;
-        public NameGrammar Names => ((INamingProvider)inner).Names;
-
-        public void DescribeClaims(IDataClaims claims) => inner.DescribeClaims(claims);
-
-        public StorageNamingCapability GetNamingCapability(IServiceProvider services)
-            => inner.GetNamingCapability(services);
-
-        public string? ResolveStoreIdentity(IServiceProvider services, string source)
-            => inner.ResolveStoreIdentity(services, source);
-
-        public ValueTask<bool> ProveDistinctStores(
-            IServiceProvider services, string source, string other, CancellationToken ct = default)
-            => inner.ProveDistinctStores(services, source, other, ct);
-
-        public ValueTask<string?> ReadStoreMarker(
-            IServiceProvider services, string source, bool create, CancellationToken ct = default)
-            => inner.ReadStoreMarker(services, source, create, ct);
-
-        public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
-            => inner is IDataSourceNodeFactory nodeFactory
-                ? nodeFactory.DeclareSource(services, plan)
-                : new DataSourceNodeDescriptor { Profile = new AdapterProfile { Names = Names } };
-
-        public IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, IDataStoreBinding binding)
-            where TEntity : class, IEntity<TKey>
-            where TKey : notnull
-            => new BareDataStore<TEntity, TKey>(inner.Create<TEntity, TKey>(services, binding));
-    }
-
-    private sealed class BareDataStore<TEntity, TKey>(IDataStore<TEntity, TKey> inner)
-        : IDataStore<TEntity, TKey>, IDataTargetLifecycle
-        where TEntity : class
-        where TKey : notnull
-    {
-        public DataLifecycleSteps? BindingLifecycle => (inner as IDataTargetLifecycle)?.BindingLifecycle;
-
-        public DataLifecycleSteps? VariantLifecycle(ContainerName container)
-            => (inner as IDataTargetLifecycle)?.VariantLifecycle(container);
-
-        public bool ProvisionConsent => (inner as IDataTargetLifecycle)?.ProvisionConsent ?? false;
-        public Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
-            => inner.Read(key, container, ct);
-
-        public Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
-            => inner.Write(key, record, container, ct);
-
-        public Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
-            => inner.Remove(key, container, ct);
-
-        public IAsyncEnumerable<StoredRecord<TEntity>> Scan(ScanRequest request, ContainerName container, CancellationToken ct)
-            => inner.Scan(request, container, ct);
-
-        public Task<long?> Clear(ContainerName container, CancellationToken ct)
-            => inner.Clear(container, ct);
+        internal BoundHost(IntegrationHost host) : base(host) { }
     }
 }

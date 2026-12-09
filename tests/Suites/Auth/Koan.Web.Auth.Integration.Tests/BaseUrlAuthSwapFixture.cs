@@ -36,9 +36,17 @@ public sealed class BaseUrlAuthSwapFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = GrabFreePort();
+        (_host, var port) = await Loopback.StartNamingItsAddress(named =>
+        {
+            Port = named;
+            return Build();
+        }, default);
+        Port = port;
+    }
 
-        _host = Host.CreateDefaultBuilder()
+    private IHost Build()
+    {
+        return Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Koan:BackgroundServices:Enabled"] = "false",
@@ -60,8 +68,6 @@ public sealed class BaseUrlAuthSwapFixture : IAsyncLifetime, IKoanHostFixture
                 web.Configure(_ => { });
             })
             .Build();
-
-        await _host.StartAsync();
     }
 
     /// <summary>A cookie-aware, non-auto-redirecting client pre-seeded with the dev persona cookie.</summary>
@@ -87,11 +93,4 @@ public sealed class BaseUrlAuthSwapFixture : IAsyncLifetime, IKoanHostFixture
         }
     }
 
-    private static int GrabFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
-        finally { l.Stop(); }
-    }
 }
