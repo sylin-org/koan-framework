@@ -112,4 +112,27 @@ public abstract class EntityAccess<TEntity> : IEntityAccessRealization
         Principal = context.User;
         Services = context.Services;
     }
+
+    /// <summary>The realization the request's services hold for <typeparamref name="TEntity"/>, bound to the request
+    /// once and kept on it; <c>null</c> when the entity declares none.</summary>
+    internal static EntityAccess<TEntity>? For(EntityRequestContext context)
+    {
+        const string key = "Koan.Access.Accessor";
+        if (context.Items.TryGetValue(key, out var cached)) return (EntityAccess<TEntity>?)cached;
+        var accessor = context.Services.GetService(typeof(EntityAccess<TEntity>)) as EntityAccess<TEntity>;
+        accessor?.Bind(context);
+        context.Items[key] = accessor;
+        return accessor;
+    }
+
+    /// <summary>The constraint <see cref="Constrain"/> declares for <paramref name="action"/>; a write's constraint must
+    /// be decidable on one row.</summary>
+    internal AccessFilter<TEntity> Constraint(AccessAction action)
+    {
+        var filter = new AccessFilter<TEntity>();
+        Constrain(filter, action);
+        if (action != AccessAction.Read)
+            Koan.Data.Abstractions.Filtering.Filter.RequireRowOnly(filter.Filter, $"{action} access constraint");
+        return filter;
+    }
 }

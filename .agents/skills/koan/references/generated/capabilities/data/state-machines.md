@@ -118,7 +118,7 @@ var closed = await Ticket.Transition(resolved.Id, "close", ct: ct);
 
 // Inspect declared transitions or allowed next transitions for a caller:
 var allTransitions = Ticket.States.All;
-var nextForTicket = Ticket.States.AllowedFor(ticket);
+var nextForTicket = await Ticket.States.AllowedFor(ticket, ct: ct);
 ```
 
 ## REST and MCP auto-projection

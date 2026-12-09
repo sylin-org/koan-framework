@@ -193,17 +193,8 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             }.Save(context.CancellationToken).ConfigureAwait(false);
         }
 
-        private async Task<AuthorizeDecision?> Gate(EntityRequestContext context, string action)
-        {
-            if (context.AuthenticationRejected) return AuthorizeDecision.Challenged();
-            if (_authorize is null) return null;
-            var key = "Koan.Access.Gate." + action;
-            if (context.Items.TryGetValue(key, out var cached)) return (AuthorizeDecision?)cached;
-            var result = await EntityAuthorization.Decide(_authorize, context.User, action, typeof(TEntity))
-                .ConfigureAwait(false);
-            context.Items[key] = result;
-            return result;
-        }
+        private Task<AuthorizeDecision?> Gate(EntityRequestContext context, string action)
+            => EntityAuthorization.Decide(context, _authorize, action, typeof(TEntity));
 
         private async Task AnnotateAccess(EntityRequestContext context)
         {
@@ -289,23 +280,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         }
 
         private static EntityAccess<TEntity>? ResolveAccessor(EntityRequestContext context)
-        {
-            const string key = "Koan.Access.Accessor";
-            if (context.Items.TryGetValue(key, out var cached)) return (EntityAccess<TEntity>?)cached;
-            var accessor = context.Services.GetService<EntityAccess<TEntity>>();
-            accessor?.Bind(context);
-            context.Items[key] = accessor;
-            return accessor;
-        }
+            => EntityAccess<TEntity>.For(context);
 
         private static AccessFilter<TEntity> ConstrainFor(EntityAccess<TEntity> accessor, AccessAction action)
-        {
-            var filter = new AccessFilter<TEntity>();
-            accessor.Constrain(filter, action);
-            if (action != AccessAction.Read)
-                Filter.RequireRowOnly(filter.Filter, $"{action} access constraint");
-            return filter;
-        }
+            => accessor.Constraint(action);
 
         private bool RaisesDeleteHooks(EntityRequestContext context)
             => _hookPipeline is not DefaultEntityHookPipeline<TEntity> pipeline || pipeline.HasModelHooks || context.Owner is IModelHook<TEntity>;
@@ -1474,14 +1452,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     Answers.Refused(context.User, Reason.Invalid("verb", "State transition verb is required.")));
             }
 
-            var catalogs = context.Services.GetServices<IEntityStateMachineCatalog>();
-            var matchingTransitions = catalogs
-                .Where(c => c.EntityType == typeof(TEntity))
-                .SelectMany(c => c.StateMachines)
-                .SelectMany(m => m.Transitions
-                    .Where(t => string.Equals(t.Verb, request.Verb, StringComparison.OrdinalIgnoreCase))
-                    .Select(t => (Machine: m, Transition: t)))
-                .ToList();
+            // O17: the one access decision of a transition, which Entity.Transition(user) asks as well.
+            var gate = EntityTransitionGate<TEntity>.For(context, _authorize, request.Verb);
+            var matchingTransitions = gate.Matching;
 
             if (matchingTransitions.Count == 0)
             {
@@ -1489,31 +1462,8 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     Answers.Refused(context.User, Reason.Invalid("verb", $"State transition '{request.Verb}' is not declared on '{typeof(TEntity).Name}'.")));
             }
 
-            if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is { } denied)
+            if (await gate.Admit().ConfigureAwait(false) is { } denied)
                 return ModelDenied(context, denied);
-
-            var grants = context.Services.GetService<IAgentGrantStore>();
-            var allRulesGated = matchingTransitions.All(x => !string.IsNullOrWhiteSpace(x.Transition.Access));
-            if (allRulesGated)
-            {
-                AuthorizeDecision? lastDenied = null;
-                var allowedAtGate = false;
-                foreach (var accessExpr in matchingTransitions.Select(x => x.Transition.Access!).Distinct(StringComparer.Ordinal))
-                {
-                    var actionGate = AccessGateParser.ParseValue(accessExpr, typeof(TEntity).Name, request.Verb);
-                    var decision = await EntityFloorAuthorizationProvider.EvaluateGate(
-                        actionGate, typeof(TEntity), context.User, grants, context.CancellationToken).ConfigureAwait(false);
-                    if (decision is AuthorizeDecision.Allow)
-                    {
-                        allowedAtGate = true;
-                        break;
-                    }
-                    lastDenied = decision;
-                }
-
-                if (!allowedAtGate && lastDenied is not null)
-                    return ModelDenied(context, lastDenied);
-            }
 
             if (request.Body is { Count: > 0 } bodyObj)
             {
@@ -1530,8 +1480,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
             var key = CoerceKey(request.Id);
             var hookContext = _hookPipeline.CreateContext(context);
-            var accessor = ResolveAccessor(context);
-            var constrain = accessor is null ? null : ConstrainFor(accessor, AccessAction.Update);
+            var constrain = gate.Constraint;
 
             using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
             var (saved, answer) = await Write(context, $"transition:{request.Verb}", async () =>
@@ -1540,28 +1489,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (original is null)
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
-                if (constrain is not null && !PassesRequestPredicates(original, constrain.Filter))
+                if (!gate.Reaches(original))
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
-                if (allRulesGated)
-                {
-                    AuthorizeDecision? lastRowDenied = null;
-                    var allowedOnRow = false;
-                    foreach (var accessExpr in matchingTransitions.Select(x => x.Transition.Access!).Distinct(StringComparer.Ordinal))
-                    {
-                        var decision = await EvaluateTransitionAccess(
-                            accessExpr, request.Verb, original, accessor, context.User, grants, context.CancellationToken).ConfigureAwait(false);
-                        if (decision is AuthorizeDecision.Allow)
-                        {
-                            allowedOnRow = true;
-                            break;
-                        }
-                        lastRowDenied = decision;
-                    }
-
-                    if (!allowedOnRow && lastRowDenied is not null)
-                        return Ended(ModelDenied(context, lastRowDenied));
-                }
+                if (await gate.AdmitRow(original).ConfigureAwait(false) is { } rowDenied)
+                    return Ended(ModelDenied(context, rowDenied));
 
                 if (request.ExpectedVersion is { } expectedVersion && EntityDescriptor.For<TEntity>().Version is { } vtBefore)
                 {
@@ -1594,13 +1526,8 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                         $"Cannot apply '{request.Verb}' from current state '{currentState}'."));
                 }
 
-                if (!allRulesGated && !string.IsNullOrWhiteSpace(rule.Access))
-                {
-                    var decision = await EvaluateTransitionAccess(
-                        rule.Access, rule.Verb, original, accessor, context.User, grants, context.CancellationToken).ConfigureAwait(false);
-                    if (decision is not AuthorizeDecision.Allow)
-                        return Ended(ModelDenied(context, decision));
-                }
+                if (await gate.AdmitRule(original, rule).ConfigureAwait(false) is { } ruleDenied)
+                    return Ended(ModelDenied(context, ruleDenied));
 
                 TEntity working;
                 var opts = context.HttpContext?.RequestServices.GetService(typeof(Microsoft.Extensions.Options.IOptions<Koan.Web.Options.KoanWebOptions>)) as Microsoft.Extensions.Options.IOptions<Koan.Web.Options.KoanWebOptions>;
@@ -1677,45 +1604,6 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 return Saved(written);
             });
             return answer ?? await Emitted(context, hookContext, saved!, request.Accept);
-        }
-
-        private static async Task<AuthorizeDecision> EvaluateTransitionAccess(
-            string accessExpression,
-            string verb,
-            TEntity row,
-            EntityAccess<TEntity>? accessor,
-            System.Security.Claims.ClaimsPrincipal subject,
-            IAgentGrantStore? grants,
-            CancellationToken ct)
-        {
-            var actionGate = AccessGateParser.ParseValue(accessExpression, typeof(TEntity).Name, verb);
-            if (!actionGate.AnyOf.Any(b => b.RequiresOwner))
-            {
-                return await EntityFloorAuthorizationProvider.EvaluateGate(actionGate, typeof(TEntity), subject, grants, ct).ConfigureAwait(false);
-            }
-
-            var ownerSatisfied = accessor?.OwnerExpression is { } ownerExpr
-                ? ownerExpr.Compile()(row)
-                : subject.Identity?.IsAuthenticated == true;
-            var decision = AccessGateEvaluator.Evaluate(actionGate, subject, ownerSatisfied);
-            if (decision is AuthorizeDecision.Allow)
-            {
-                return decision;
-            }
-
-            var subjectId = AuthSubject.Id(subject);
-            if (grants is not null && subjectId is not null)
-            {
-                var caps = await grants.ActiveCapabilities(subjectId, typeof(TEntity).Name, ct).ConfigureAwait(false);
-                if (caps.Count > 0)
-                {
-                    var granted = GrantClaims.Enrich(subject, caps);
-                    var regrant = AccessGateEvaluator.Evaluate(actionGate, granted, ownerSatisfied: ownerSatisfied);
-                    if (regrant is AuthorizeDecision.Allow) return regrant;
-                }
-            }
-
-            return decision;
         }
 
         /// <summary>

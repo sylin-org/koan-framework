@@ -47,8 +47,11 @@ public sealed class EntityStateMachineSpec
         public void ValidateDeclaration(Type entityType, string verb, string accessExpression)
             => Validated.Add((entityType, verb, accessExpression));
 
-        public bool Allows(Type entityType, string verb, string accessExpression, ClaimsPrincipal? user)
-            => user is not null && user.IsInRole(accessExpression);
+        public ValueTask<Reason?> Decide<TEntity>(TEntity entity, EntityTransitionInfo transition, ClaimsPrincipal user, CancellationToken ct)
+            where TEntity : class
+            => ValueTask.FromResult(transition.Access is null || user.IsInRole(transition.Access)
+                ? null
+                : Reason.Gated("access", $"Transition '{transition.Verb}' is not permitted."));
     }
 
     [Fact]
@@ -198,10 +201,10 @@ public sealed class EntityStateMachineSpec
         var openTicket = new Ticket { Id = "t-open", Stage = TicketStage.Open, Resolution = null };
 
         // Agent lacks Supervisor role and Resolution is empty (guard false) -> neither allowed
-        Ticket.States.AllowedFor(openTicket, Agent).Should().BeEmpty();
+        (await Ticket.States.AllowedFor(openTicket, Agent)).Should().BeEmpty();
 
         // Supervisor can close, still cannot resolve until Resolution is set
-        Ticket.States.AllowedFor(openTicket, Supervisor).Select(t => t.Verb).Should().Equal("close");
+        (await Ticket.States.AllowedFor(openTicket, Supervisor)).Select(t => t.Verb).Should().Equal("close");
 
         await new Ticket { Id = "t-persist", Stage = TicketStage.Draft }.Save();
         await Ticket.Transition("t-persist", "open");
@@ -235,7 +238,7 @@ public sealed class EntityStateMachineSpec
             await Ticket.Transition("t-iso", "open");
             var denied = async () => await Ticket.Transition("t-iso", "close", Agent);
             (await denied.Should().ThrowAsync<Refusal>()).Which.Reason.Kind.Should().Be(ReasonKind.Gated);
-            Ticket.States.AllowedFor(new Ticket { Id = "t-probe", Stage = TicketStage.Open }, Agent).Should().BeEmpty();
+            (await Ticket.States.AllowedFor(new Ticket { Id = "t-probe", Stage = TicketStage.Open }, Agent)).Should().BeEmpty();
         }
 
         using (AppHost.PushScope(ungated.Services))
@@ -243,7 +246,7 @@ public sealed class EntityStateMachineSpec
         {
             // Host B declares access but has no evaluator: it warned once at start and lets the transition proceed (O14).
             ungated.Services.GetRequiredService<TransitionAccessNotice>().Warned.Should().BeTrue();
-            Ticket.States.AllowedFor(new Ticket { Id = "t-probe", Stage = TicketStage.Open }, Agent)
+            (await Ticket.States.AllowedFor(new Ticket { Id = "t-probe", Stage = TicketStage.Open }, Agent))
                 .Select(t => t.Verb).Should().Equal("close");
             await new Ticket { Id = "t-iso", Stage = TicketStage.Draft }.Save();
             await Ticket.Transition("t-iso", "open");
@@ -279,7 +282,9 @@ public sealed class EntityStateMachineSpec
                 throw new InvalidOperationException($"{Malformed}: {entityType.Name}.{verb} '{accessExpression}'");
         }
 
-        public bool Allows(Type entityType, string verb, string accessExpression, ClaimsPrincipal? user) => true;
+        public ValueTask<Reason?> Decide<TEntity>(TEntity entity, EntityTransitionInfo transition, ClaimsPrincipal user, CancellationToken ct)
+            where TEntity : class
+            => ValueTask.FromResult<Reason?>(null);
     }
 
     private sealed class MalformedAccessContributor : IEntityLifecycleContributor

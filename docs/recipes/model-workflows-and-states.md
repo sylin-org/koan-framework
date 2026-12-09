@@ -89,7 +89,7 @@ public class CaseTicket : Entity, IConfiguredEntity
 Inspect and invoke transitions directly in code:
 
 ```csharp
-var available = CaseTicket.States.AllowedFor(ticket, User);
+var available = await CaseTicket.States.AllowedFor(ticket, User, ct);
 await ticket.Transition("resolve", t => t.Resolution = "Replaced faulty valve.", ct);
 await CaseTicket.Transition(ticket.Id, "archive", ct);
 ```
@@ -97,7 +97,8 @@ await CaseTicket.Transition(ticket.Id, "archive", ct);
 When `Sylin.Koan.Web` is referenced, an `EntityController<CaseTicket>` (or `EntityWriteController<CaseTicket>`)
 automatically projects `POST /api/casetickets/{id}/{verb}` (honoring `access`, `guard`, `stamp`, and
 `If-Match` / `[Version]`). When `Sylin.Koan.Mcp` is referenced, the same rules project `{entity}_{verb}`
-tools (`caseticket_resolve`, `caseticket_archive`) with the exact same `access` gate.
+tools (`caseticket_resolve`, `caseticket_archive`) with the exact same `access` gate. `CaseTicket.Transition(id, verb, User)` and `AllowedFor(ticket, User)` ask
+that gate too, so agent grants, `EntityAccess<T>` constraints and `owner` decide them as they decide the route.
 
 ### Atomic multi-step writes and `Entity.Mutate`
 

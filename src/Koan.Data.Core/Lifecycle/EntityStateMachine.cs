@@ -709,20 +709,21 @@ internal static class EntityStateMachineLookup
     }
 
     /// <summary>
-    /// Gates a transition run with <paramref name="user"/> through the access evaluator of <paramref name="host"/>, the
-    /// host whose catalog declared it. A host with no evaluator gates nothing; it warned once at start (O14).
+    /// Gates a transition run with <paramref name="user"/> on <paramref name="entity"/> through the access evaluator of
+    /// <paramref name="host"/>, the host whose catalog declared it: the same decision the host's HTTP and MCP surfaces
+    /// give (O17). A host with no evaluator gates nothing; it warned once at start when a transition declares access (O14).
     /// </summary>
-    public static void CheckAccess(IServiceProvider host, Type entityType, EntityTransitionInfo info, ClaimsPrincipal? user)
+    public static async ValueTask CheckAccess<TEntity>(IServiceProvider host, TEntity entity, EntityTransitionInfo info,
+        ClaimsPrincipal? user, CancellationToken ct)
+        where TEntity : class
     {
-        if (user is null || string.IsNullOrWhiteSpace(info.Access))
+        if (user is null)
             return;
 
         if (host.GetService(typeof(IEntityTransitionAccessEvaluator)) is IEntityTransitionAccessEvaluator evaluator
-            && !evaluator.Allows(entityType, info.Verb, info.Access, user))
+            && await evaluator.Decide(entity, info, user, ct).ConfigureAwait(false) is { } refused)
         {
-            throw new Refusal(Reason.Gated(
-                "access",
-                $"Transition '{info.Verb}' on {entityType.Name} is not permitted."));
+            throw new Refusal(refused);
         }
     }
 }

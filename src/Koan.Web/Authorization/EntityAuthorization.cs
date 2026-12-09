@@ -36,6 +36,22 @@ public static class EntityAuthorization
     }
 
     /// <summary>
+    /// The same ladder for the principal of one entity request, decided once per action and kept on the request. A
+    /// request whose credentials were rejected is challenged before the ladder runs.
+    /// </summary>
+    internal static async Task<AuthorizeDecision?> Decide(Koan.Web.Endpoints.EntityRequestContext context,
+        IAuthorize? authorize, string action, Type entityType)
+    {
+        if (context.AuthenticationRejected) return AuthorizeDecision.Challenged();
+        if (authorize is null) return null;
+        var key = "Koan.Access.Gate." + action;
+        if (context.Items.TryGetValue(key, out var cached)) return (AuthorizeDecision?)cached;
+        var result = await Decide(authorize, context.User, action, entityType).ConfigureAwait(false);
+        context.Items[key] = result;
+        return result;
+    }
+
+    /// <summary>
     /// The one decision of a custom verb, on every surface (ARCH-0141). The application's own
     /// <see cref="IAuthorizationProvider"/> can answer for <paramref name="verb"/>: a listing asks with no
     /// <paramref name="resource"/>, and a call says what it addresses.

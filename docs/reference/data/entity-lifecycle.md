@@ -123,12 +123,18 @@ builder.Services.AddKoan(() =>
   multiple source states), per-verb access tokens, predicate guards, and automatic stamps (using
   `EntityContext.Clock.GetUtcNow()` so deterministic test clocks apply).
 - Inspect declared state machines at runtime via `CaseTicket.States`: `.IsDeclared`, `.All`,
-  `.AllowedFrom(stage)`, `.AllowedFor(instance, user?)`, and `.Find("resolve")`.
+  `.AllowedFrom(stage)`, `await .AllowedFor(instance, user?, ct)`, and `.Find("resolve")`.
 - Invoke transitions directly in code with `await ticket.Transition("resolve", t => t.Resolution = "Fixed", ct)`
   or `await CaseTicket.Transition(id, "resolve", ct)`, plus overloads accepting `ClaimsPrincipal user` and/or
   `string partition` (for example `CaseTicket.Transition(id, "resolve", partition, user, ct: ct)`).
 - A transition run with a `user`, and `.AllowedFor(instance, user)`, are gated by the host's own
-  `IEntityTransitionAccessEvaluator`, which `Sylin.Koan.Web` registers. The host checks every declared
+  `IEntityTransitionAccessEvaluator`, which `Sylin.Koan.Web` registers. With `Sylin.Koan.Web` it asks the gate the
+  `POST /api/{entities}/{id}/{verb}` route and the MCP `{entity}_{verb}` tool ask, so one transition has one answer
+  for the same user and row on every surface: the entity's write `[Access]` and authorization ladder, the
+  transition's `access` token with the subject's server-side `AgentGrant`s, the `EntityAccess<T>` `Update`
+  constraint (a row it excludes refuses as `Absent`, as the route answers 404), and an `owner` term bound to the row
+  the transition reads (the stored row for `Transition(id, ...)`, the instance for `entity.Transition(...)`). A run
+  without a `user` is trusted code and is not gated. The host checks every declared
   `access` token when it starts (and a lifecycle contributor's when its plan is built), so a malformed one stops
   that host. A host with no evaluator warns once at start and lets the transition proceed ungated.
 - Commit-safe side-effect bridges (transactional Outbox):

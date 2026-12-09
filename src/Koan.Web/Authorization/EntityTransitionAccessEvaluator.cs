@@ -1,16 +1,22 @@
 using System;
 using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using Koan.Data.Core.Commands;
 using Koan.Data.Core.Lifecycle;
+using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Web.Authorization;
 
 /// <summary>
-/// Evaluates <c>[Access]</c>-grammar expressions declared on entity state machine transitions
-/// (<see cref="EntityTransitionInfo.Access"/>) using the canonical <see cref="AccessGateParser"/> and
-/// <see cref="AccessGateEvaluator"/>.
+/// The web host's transition access for <c>Entity.Transition(user)</c> and <c>States.AllowedFor</c>: it asks the
+/// <see cref="EntityTransitionGate{TEntity}"/> the shared entity endpoint asks for an HTTP or MCP transition (O17), in a
+/// scope of its own, so the write ladder, server-side agent grants and the row's access constraint and owner decide the
+/// direct transition as they decide the endpoint's.
 /// </summary>
-internal sealed class EntityTransitionAccessEvaluator : IEntityTransitionAccessEvaluator
+internal sealed class EntityTransitionAccessEvaluator(IServiceScopeFactory scopes) : IEntityTransitionAccessEvaluator
 {
     public void ValidateDeclaration(Type entityType, string verb, string accessExpression)
     {
@@ -20,14 +26,36 @@ internal sealed class EntityTransitionAccessEvaluator : IEntityTransitionAccessE
         AccessGateParser.ParseValue(accessExpression, entityType.Name, verb);
     }
 
-    public bool Allows(Type entityType, string verb, string accessExpression, ClaimsPrincipal? user)
+    public async ValueTask<Reason?> Decide<TEntity>(TEntity entity, EntityTransitionInfo transition, ClaimsPrincipal user,
+        CancellationToken ct)
+        where TEntity : class
     {
-        ArgumentNullException.ThrowIfNull(entityType);
-        ArgumentException.ThrowIfNullOrWhiteSpace(verb);
-        ArgumentNullException.ThrowIfNull(accessExpression);
-        var gate = AccessGateParser.ParseValue(accessExpression, entityType.Name, verb);
-        var principal = user ?? new ClaimsPrincipal(new ClaimsIdentity());
-        var ownerSatisfied = principal.Identity?.IsAuthenticated == true;
-        return AccessGateEvaluator.Evaluate(gate, principal, ownerSatisfied) is AuthorizeDecision.Allow;
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(transition);
+        ArgumentNullException.ThrowIfNull(user);
+
+        await using var scope = scopes.CreateAsyncScope();
+        var context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), ct, user: user);
+        var gate = EntityTransitionGate<TEntity>.For(context, scope.ServiceProvider.GetService<IAuthorize>(), transition.Verb);
+
+        // The endpoint's order: the caller, then whether the row is theirs to reach, then the access on the row.
+        if (await gate.Admit().ConfigureAwait(false) is { } denied)
+            return Refused<TEntity>(transition, denied);
+        if (!gate.Reaches(entity))
+            return Absent<TEntity>();
+        if (await gate.AdmitRow(entity).ConfigureAwait(false) is { } rowDenied)
+            return Refused<TEntity>(transition, rowDenied);
+        if (await gate.AdmitRule(entity, transition).ConfigureAwait(false) is { } ruleDenied)
+            return Refused<TEntity>(transition, ruleDenied);
+        return null;
     }
+
+    private static Reason Absent<TEntity>() => Reason.Absent($"{typeof(TEntity).Name} was not found.");
+
+    private static Reason Refused<TEntity>(EntityTransitionInfo transition, AuthorizeDecision decision) => decision switch
+    {
+        AuthorizeDecision.Refuse refuse => refuse.Reason,
+        AuthorizeDecision.Absent => Absent<TEntity>(),
+        _ => Reason.Gated("access", $"Transition '{transition.Verb}' on {typeof(TEntity).Name} is not permitted."),
+    };
 }
