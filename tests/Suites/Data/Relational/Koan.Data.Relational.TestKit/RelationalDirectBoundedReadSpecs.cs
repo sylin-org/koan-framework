@@ -28,11 +28,6 @@ public abstract class RelationalDirectBoundedReadSpecs<TFixture>(TFixture fixtur
     /// <summary>A statement of about 30,000,000 rows in one column named <c>v</c>, which draining would not finish in a second.</summary>
     protected abstract string ThirtyMillionRows { get; }
 
-    public sealed class DirectBoundProbe : Entity
-    {
-        public string Name { get; set; } = "";
-    }
-
     public sealed class BigRow
     {
         public int V { get; set; }
@@ -89,4 +84,10 @@ public abstract class RelationalDirectBoundedReadSpecs<TFixture>(TFixture fixtur
         untypedMs.Should().BeLessThan(1_000, "a read-only bounded read cancels its command");
         typedMs.Should().BeLessThan(1_000, "a read-only bounded read cancels its command");
     }
+}
+
+/// <summary>The Entity whose Direct source the bounded-read specs route through. It is declared outside the generic spec so its full name resolves to one type.</summary>
+public sealed class DirectBoundProbe : Entity
+{
+    public string Name { get; set; } = "";
 }

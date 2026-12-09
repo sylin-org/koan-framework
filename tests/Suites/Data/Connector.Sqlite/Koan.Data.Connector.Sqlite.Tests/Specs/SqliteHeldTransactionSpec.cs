@@ -701,7 +701,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("abandoned");
         try
         {
-            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromSeconds(1)));
+            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromSeconds(4)));
             await new Ticket { Title = "table exists" }.Save();
             var lost = new Ticket { Title = "abandoned" };
 

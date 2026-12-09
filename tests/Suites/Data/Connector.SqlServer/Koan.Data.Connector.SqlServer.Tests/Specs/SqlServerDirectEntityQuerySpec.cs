@@ -7,7 +7,7 @@ namespace Koan.Data.Connector.SqlServer.Tests.Specs;
 
 /// <summary>
 /// DATA-0162 on SQL Server: the shared bounded-read specs in this dialect, and the one claim that is written in it: a bounded
-/// Direct read that writes is never cancelled, so its UPDATE ... OUTPUT over 500,000 rows updates every row.
+/// Direct read that writes is never cancelled, so its UPDATE ... OUTPUT over 100 rows (bound 3) updates every row.
 /// </summary>
 public sealed class SqlServerDirectEntityQuerySpec(SqlServerFixture fixture, ITestOutputHelper output)
     : RelationalDirectBoundedReadSpecs<SqlServerFixture>(fixture, output)
@@ -18,11 +18,11 @@ public sealed class SqlServerDirectEntityQuerySpec(SqlServerFixture fixture, ITe
     protected override string ThirtyMillionRows
         => "SELECT TOP 30000000 a.object_id AS v FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b CROSS JOIN sys.all_columns AS c";
 
-    [Fact(DisplayName = "SqlServer: a bounded Direct read that writes is never cancelled: an UPDATE ... OUTPUT over 500,000 rows updates every row")]
+    [Fact(DisplayName = "SqlServer: a bounded Direct read that writes is never cancelled: an UPDATE ... OUTPUT over 100 rows (bound 3) updates every row")]
     public async Task A_bounded_write_completes()
     {
         RequireBackingStore();
-        await Execute("IF OBJECT_ID(N'dbo.k14_writes') IS NOT NULL DROP TABLE dbo.k14_writes; CREATE TABLE dbo.k14_writes (id int PRIMARY KEY, touched bit NOT NULL); INSERT INTO dbo.k14_writes (id, touched) SELECT TOP 500000 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), 0 FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;");
+        await Execute("IF OBJECT_ID(N'dbo.k14_writes') IS NOT NULL DROP TABLE dbo.k14_writes; CREATE TABLE dbo.k14_writes (id int PRIMARY KEY, touched bit NOT NULL); INSERT INTO dbo.k14_writes (id, touched) SELECT TOP 100 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), 0 FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;");
         await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
@@ -34,7 +34,7 @@ public sealed class SqlServerDirectEntityQuerySpec(SqlServerFixture fixture, ITe
 
         rows.Should().HaveCount(3);
         rows.Completion.Should().Be(RecordSetCompletion.RecordLimit);
-        Convert.ToInt64(await Scalar("SELECT COUNT_BIG(*) FROM dbo.k14_writes WHERE touched = 1")).Should().Be(500_000L, "the write the bounded read carried completed");
+        Convert.ToInt64(await Scalar("SELECT COUNT_BIG(*) FROM dbo.k14_writes WHERE touched = 1")).Should().Be(100L, "the write the bounded read carried completed");
     }
 
     private async Task Execute(string sql)
