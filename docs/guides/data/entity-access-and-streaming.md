@@ -192,8 +192,9 @@ exactly once, whatever another writer inserts or deletes; a row inserted behind 
 deleted ahead of it is not. Removing each row as it is streamed visits every row. No page number bounds the read.
 It is still not a snapshot: a row updated during the read is returned as it was when its batch was read.
 
-Where the store bounds each batch, each costs the same however deep the read is. Where Koan judges the seek, the
-stream is one read of every candidate, ordered and batched by Koan: the same guarantee, at a cost that grows with the set. A stream
+Where the store bounds each batch, each costs the same however deep the read is. Where Koan judges the seek, each
+batch reads every candidate and Koan seeks past the last row it returned, orders and batches them: the same guarantee,
+at a cost that grows with the set and with the number of batches. A stream
 ordered by a caller's own key is one read: it sees the source as that read found it. Use an application-owned
 watermark/snapshot design when the business operation requires more.
 

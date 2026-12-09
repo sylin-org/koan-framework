@@ -378,8 +378,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     // --- counterpart query binding ---
 
+    // The read executor folds the read's isolation scope once, into its plan, and places it in the store filter; the outer
+    // operand is that scope, never a second capture of the contributors (one capture per partition the read touches).
     private async Task<TResult> ExecuteCounterpartRead<TResult>(
-        QueryDefinition query, DataOperationContext scope,
+        QueryDefinition query, DataOperationContext scope, Filter? isolation,
         Func<BoundCounterpartRead, Task<TResult>> execute, CancellationToken ct)
     {
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
@@ -389,14 +391,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (_routeBinding is null || _routeIsCurrent is null)
             throw new NotSupportedException("Counterpart reads require a host-bound Data route.");
 
-        var outer = CaptureCounterpartScope(scope);
+        var outer = CounterpartScopeOf(scope, isolation);
         if (outer.Filter is not null) RequireScopeForRead(outer.Filter);
         var outerPartition = scope.Partition ?? string.Empty;
         var stamps = new List<CounterpartScopeStamp>
         {
             new(outerPartition, outer, _path.BindCounterpartTarget(scope))
         };
-        var full = Filter.And(query.Filter, outer.Filter)!;
+        var full = query.Filter!;
         var nodes = new List<SameIdInFilter>();
         Collect(full, nodes);
         var replacements = new Dictionary<SameIdInFilter, BoundSameIdInFilter>(SameCounterpartComparer.Instance);
@@ -415,7 +417,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     throw new NotSupportedException("A counterpart partition cannot change the resolved Data source, adapter, or route generation.");
                 var lease = await Guard(DataOperationEffect.Read, "entity counterpart read", ct, ensureReadiness: false);
                 leases.Add(lease);
-                var target = CaptureCounterpartScope(lease.Scope);
+                var target = CounterpartScopeOf(lease.Scope, FoldIsolationScope(lease.Scope));
                 if (outer.Bindings.Count != target.Bindings.Count || outer.Bindings.Any(pair =>
                         !target.Bindings.TryGetValue(pair.Key, out var value) || !Filter.EquivalentValue(pair.Value, value)))
                     throw new NotSupportedException("A counterpart partition cannot change isolation bindings. Keep the same tenant and managed scope for both operands.");
@@ -443,15 +445,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
     }
 
-    private CounterpartScope CaptureCounterpartScope(DataOperationContext scope)
+    private static CounterpartScope CounterpartScopeOf(DataOperationContext scope, Filter? isolation)
     {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (scope.Bound.Values is not null)
             foreach (var pair in scope.Bound.Values) values.Add("scope:" + pair.Key, pair.Value);
-        var result = Filter.And(scope.Bound.ReadFilter, _isolationContributors.Length == 0
-            ? null
-            : ReadScopeFold.Fold(_isolationContributors, scope.ReadScope(_descriptor)));
-        return new(Filter.Snapshot(result, requireImmutableValues: true), values);
+        return new(Filter.Snapshot(isolation, requireImmutableValues: true), values);
     }
 
     private sealed record CounterpartScope(Filter? Filter, Dictionary<string, object?> Bindings);
@@ -471,7 +470,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             using var context = EntityContext.With(partition: stamp.Partition);
             if (!_routeIsCurrent!(_routeBinding!)) return false;
             var evidence = Capture("entity counterpart evidence");
-            var scope = CaptureCounterpartScope(evidence);
+            var scope = CounterpartScopeOf(evidence, FoldIsolationScope(evidence));
             if (!Equals(_path.BindCounterpartTarget(evidence), stamp.Target) ||
                 !Filter.Equivalent(scope.Filter, stamp.Scope.Filter) ||
                 scope.Bindings.Count != stamp.Scope.Bindings.Count || scope.Bindings.Any(pair =>

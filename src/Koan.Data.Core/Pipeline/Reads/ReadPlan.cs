@@ -43,7 +43,9 @@ internal enum ReadContinuation
 {
     /// <summary>One store call answers the read.</summary>
     None,
-    /// <summary>Continue after the last candidate's key; end when the store returns a short batch.</summary>
+    /// <summary>Continue after the last candidate's key; end when the store returns a short batch. Where Koan judges the
+    /// comparison (a stream only), each call reads the candidates whole and Koan seeks past the last row it emitted, ending
+    /// when what remains fits one batch.</summary>
     Seek,
     /// <summary>Repeat the call with a larger take until the result fills or the store is exhausted; the result is approximate.</summary>
     Widen,
@@ -158,7 +160,8 @@ internal sealed class ReadPlan
     /// <summary>Why the read is refused, or null. A pinned filter the store cannot apply is refused: it is required by nature.</summary>
     public string? Refusal { get; private init; }
 
-    /// <summary>Whether a bounded read answers from its candidates read whole, in one store call.</summary>
+    /// <summary>Whether a bounded read answers from its candidates read whole: in one store call, or (a stream Koan seeks) in
+    /// every call of its continuation.</summary>
     public bool ReadsWhole => Refusal is null &&
                               Shape.Verb is ReadVerb.Page or ReadVerb.Keyset or ReadVerb.Stream or ReadVerb.Top &&
                               StoreTake is null;
@@ -245,6 +248,12 @@ internal sealed class ReadPlan
                 break;
             case ReadVerb.Stream when comparison == ReadJudge.Store && Seeks(entity, order):
                 storeTake = WindowTake.Batch;
+                continuation = ReadContinuation.Seek;
+                break;
+            case ReadVerb.Stream when comparison == ReadJudge.Koan && Seeks(entity, order):
+                // Koan judges: every call of the continuation reads the candidates whole, without the seek, and Koan seeks
+                // past the last row it emitted, orders and takes the batch (READ-WINDOW §3: correct, a whole read per call).
+                // A row deleted ahead of the read is gone from the next call, and one inserted ahead is in it.
                 continuation = ReadContinuation.Seek;
                 break;
             case ReadVerb.Ranked:
@@ -341,6 +350,7 @@ internal sealed class ReadPlan
         if (KoanScopeFilter is not null || KoanResidual is not null || Shape.KoanPredicate) text += "; Koan applies the filter the store cannot";
         text += Continuation switch
         {
+            ReadContinuation.Seek when Comparison == ReadJudge.Koan => "; the read continues by Koan's seek, reading the candidates whole for each batch",
             ReadContinuation.Seek => "; the read continues by seek in store batches",
             ReadContinuation.Widen => "; the read widens its take until it fills, and is approximate",
             _ => !ReadsWhole ? string.Empty

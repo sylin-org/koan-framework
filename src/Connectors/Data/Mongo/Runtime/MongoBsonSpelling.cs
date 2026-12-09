@@ -208,9 +208,21 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
         return walked.MatchesNone ? new BsonDocument("$expr", false) : (walked.Node ?? new BsonDocument());
     }
 
-    /// <summary>Whether MongoDB orders by every term of <paramref name="order"/> (the window is applied whole or not at all).</summary>
+    /// <summary>Whether MongoDB orders by every term of <paramref name="order"/> (the window is applied whole or not at all).
+    /// A term the mapping cannot order by one scalar field (a composite identity spread over several fields) is not the
+    /// store's: the declaration answers no and Koan judges the window, rather than the judge throwing.</summary>
     internal bool Orders(IReadOnlyList<SortSpec> order)
-        => order.Count == 0 || Sort(order, enveloped: false).HandledCount == order.Count;
+    {
+        if (order.Count == 0) return true;
+        try
+        {
+            return Sort(order, enveloped: false).HandledCount == order.Count;
+        }
+        catch (MappingValueException)
+        {
+            return false;
+        }
+    }
 
     internal MongoQueryPlan Compile(
         QueryDefinition query,

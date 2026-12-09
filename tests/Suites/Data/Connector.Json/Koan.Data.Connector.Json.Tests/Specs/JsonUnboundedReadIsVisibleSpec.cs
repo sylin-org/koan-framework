@@ -12,7 +12,8 @@ namespace Koan.Data.Connector.Json.Tests.Specs;
 /// An application could not tell a bounded read from an unbounded one by asking.</para>
 ///
 /// <para>The floor declines the window, so a sorted page is two decisions made in two places, and two facts: the floor
-/// says it holds no query engine, and Koan says which axes it finished. Neither replaces the other.</para>
+/// says it holds no query engine, and the read plan's one fact for the read (READ-WINDOW §3, which replaced the per-axis
+/// fallback fact) says Koan judged the comparison and took the page. Neither replaces the other.</para>
 /// </summary>
 public sealed class JsonUnboundedReadIsVisibleSpec(JsonFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<JsonFixture>(fixture, output)
@@ -35,7 +36,7 @@ public sealed class JsonUnboundedReadIsVisibleSpec(JsonFixture fixture, ITestOut
             .And.Contain("no query engine",
                 "the floor materializes every candidate, and the fact must say that rather than name a layer");
         PushdownGuard.Fallbacks<SortedWidget>(host.Services).Should().ContainSingle()
-            .Which.Should().Contain("was not bounded")
-            .And.Contain("sort, pagination", "Koan judged the window the floor declined");
+            .Which.Should().Contain("Koan judges the comparison")
+            .And.Contain("Koan takes the result", "Koan judged the window the floor declined");
     }
 }

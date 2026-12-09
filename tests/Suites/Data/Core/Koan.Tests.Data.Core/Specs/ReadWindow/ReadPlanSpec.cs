@@ -266,7 +266,10 @@ public sealed class ReadPlanSpec
             var koanFilters = plan.KoanScopeFilter is not null || plan.KoanResidual is not null;
             if (koanFilters) plan.StoreTake.Should().NotBe(WindowTake.Result, $"{posture} {verb} '{order}' filters in Koan");
             if (plan.Comparison == ReadJudge.Koan) plan.StoreTake.Should().BeNull($"{posture} {verb} '{order}' is judged by Koan");
-            if (plan.Continuation == ReadContinuation.Seek) plan.Comparison.Should().Be(ReadJudge.Store);
+            // A seek Koan judges belongs to a stream alone: each call reads the candidates whole and Koan seeks past the
+            // last row it emitted (READ-WINDOW §3); a page or keyset Koan judges is answered by one call.
+            if (plan.Continuation == ReadContinuation.Seek && plan.Comparison == ReadJudge.Koan)
+                verb.Should().Be(ReadVerb.Stream, $"{posture} '{order}' seeks by Koan's judgement");
         }
     }
 

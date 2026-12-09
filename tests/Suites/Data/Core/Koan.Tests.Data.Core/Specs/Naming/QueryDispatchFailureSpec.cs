@@ -11,12 +11,11 @@ using Xunit;
 namespace Koan.Tests.Data.Core.Specs.Naming;
 
 /// <summary>
-/// Verifies the query-dispatch failure path. Querying and counting live on the
-/// <see cref="IQueryRepository{TEntity,TKey}"/> contract (one method over a <c>QueryDefinition</c>);
-/// raw provider queries live on the optional <see cref="IRawQueryRepository{TEntity,TKey}"/> escape
-/// hatch. When the adapter backing an entity implements neither, <c>Data&lt;T,K&gt;</c> must throw a
-/// clear <see cref="NotSupportedException"/> naming the missing capability — not silently return empty
-/// or fall back to a degraded path.
+/// Verifies the query-dispatch failure path. Every Entity read runs through the one read executor of the Entity
+/// pipeline (READ-WINDOW §3, card RW4); raw provider queries live on the optional
+/// <see cref="IRawQueryRepository{TEntity,TKey}"/> escape hatch. When the repository backing an entity is not an
+/// Entity pipeline, or implements no raw query, <c>Data&lt;T,K&gt;</c> must throw a clear
+/// <see cref="NotSupportedException"/> naming what is missing — not silently return empty or fall back to a degraded path.
 /// </summary>
 public class QueryDispatchFailureSpec
 {
@@ -26,14 +25,14 @@ public class QueryDispatchFailureSpec
     }
 
     [Fact]
-    public async Task Query_onAdapterWithoutQueryRepository_throwsNotSupportedWithDiagnostic()
+    public async Task Query_onRepositoryThatIsNotAnEntityPipeline_throwsNotSupportedWithDiagnostic()
     {
         using var scope = BuildScopeWithFakeRepo(new CrudOnlyRepo());
 
         Func<Task> act = () => Koan.Data.Core.Data<Widget, string>.Query((Widget w) => w.Name == "x");
 
         var ex = await act.Should().ThrowAsync<NotSupportedException>();
-        ex.Which.Message.Should().Contain("IQueryRepository");
+        ex.Which.Message.Should().Contain("not an Entity pipeline");
         ex.Which.Message.Should().Contain(nameof(Widget));
     }
 

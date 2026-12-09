@@ -268,7 +268,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         var result = await Data<LoadedCatalog, string>.QueryWithCount(query);
         result.Items.Single().Id.Should().Be("a");
         result.TotalCount.Should().Be(1);
-        loads.Should().Be(5);
+        loads.Should().Be(4, "the accepted read hydrates its one outer row once, after the three rejected reads");
     }
 
     [Fact]

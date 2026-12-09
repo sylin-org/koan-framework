@@ -139,11 +139,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     // --- one store call ---
 
-    /// <summary>One store call: the counterpart is bound to its target and scope, and the receipt is checked for lies.</summary>
-    private async Task<RepositoryQueryResult<TEntity>> CallStore(QueryDefinition call, DataOperationContext scope, CancellationToken ct)
+    /// <summary>One store call: the counterpart is bound to its target and scope, and the receipt is checked for lies. The
+    /// read's own isolation scope is the one the plan folded, so a counterpart read captures it once.</summary>
+    private async Task<RepositoryQueryResult<TEntity>> CallStore(ReadPlan plan, QueryDefinition call, DataOperationContext scope, CancellationToken ct)
     {
         if (Filter.HasCounterpart(call.Filter))
-            return await ExecuteCounterpartRead(call, scope, async bound =>
+            return await ExecuteCounterpartRead(call, scope, plan.Shape.PinnedScope, async bound =>
             {
                 var result = await _path.Query(scope, bound.Query, ct);
                 QueryReceiptValidator.Validate(bound.Query, result);
@@ -265,7 +266,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var storeCounts = query.CountStrategy is not null && !prepared.KoanFilters && (plan.StoreTake == WindowTake.Result || take is null);
         if (storeCounts) call = call.WithCountStrategy(query.CountStrategy);
 
-        var result = await CallStore(call, scope, ct);
+        var result = await CallStore(plan, call, scope, ct);
         IReadOnlyList<TEntity> rows = Finish(result.Items, prepared, in context);
         if (plan.Comparison == ReadJudge.Koan) rows = Compare(rows, plan.Order, after);
         long? total = storeCounts
@@ -304,7 +305,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             ct.ThrowIfCancellationRequested();
             var call = prepared.Store.WithSort(plan.Order).After(plan.Seek(cursor)).WithPagination(1, batch).AsBatch();
-            var result = await CallStore(call, scope, ct);
+            var result = await CallStore(plan, call, scope, ct);
             projected &= result.ProjectionHandled;
             if (result.ReadEvidence is { } read) evidence.Add(read);
             if (result.Items.Count == 0) break;
@@ -337,7 +338,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             if (query.CountStrategy is { } strategy)
             {
                 // A clean count first, then the read.
-                var pre = await CountStore(prepared.Store.WithCountStrategy(strategy), scope, ct);
+                var pre = await CountStore(plan, prepared.Store.WithCountStrategy(strategy), scope, ct);
                 if (pre.Value > cap)
                     return (new WindowRead<TEntity>([]) { Total = pre.Value, IsEstimate = pre.IsEstimate, Exceeded = true }, false);
                 var (whole, later) = await ReadOnce(prepared, query, scope, context, ct);
@@ -360,7 +361,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (plan.Comparison == ReadJudge.Store && plan.Order.Count > 0) call = call.WithSort(plan.Order);
         BoundedQueryResult<TEntity> bounded;
         if (Filter.HasCounterpart(call.Filter))
-            bounded = await ExecuteCounterpartRead(call, scope, async bound =>
+            bounded = await ExecuteCounterpartRead(call, scope, plan.Shape.PinnedScope, async bound =>
             {
                 var result = await _path.QueryBoundedCandidates(scope, bound.Query, limit, ct);
                 return result with { ReadEvidence = bound.Evidence(result.Items) };
@@ -449,7 +450,19 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 }
 
                 RepositoryQueryResult<TEntity> result;
-                if (plan.Continuation == ReadContinuation.Seek)
+                if (plan.Continuation == ReadContinuation.Seek && plan.Comparison == ReadJudge.Koan)
+                {
+                    // Koan judges the comparison: the store reads the candidates whole, without the seek, on every call, so a
+                    // row deleted ahead of the read is gone and one inserted ahead is there; Koan seeks past the last row it
+                    // emitted, orders and takes the batch (READ-WINDOW §3).
+                    result = await CallStream(plan, prepared.Store, scope, batchSize, ct);
+                    var ordered = Compare(Finish(result.Items, prepared, in context), plan.Order, cursor);
+                    more = ordered.Count > batchSize;
+                    rows = more ? ordered.Take(batchSize).ToArray() : ordered;
+                    // Taken before any row is handed out, so nothing the caller does with a row moves the seek.
+                    cursor = rows.Count == 0 ? null : KeyOf(rows[^1], plan.Order);
+                }
+                else if (plan.Continuation == ReadContinuation.Seek)
                 {
                     var call = prepared.Store.WithSort(plan.Order).After(plan.Seek(cursor)).WithPagination(1, batchSize).AsBatch();
                     result = await CallStream(plan, call, scope, batchSize, ct);
@@ -495,7 +508,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         RepositoryQueryResult<TEntity> result;
         try
         {
-            result = await CallStore(call, scope, ct);
+            result = await CallStore(plan, call, scope, ct);
         }
         catch (QueryReceiptRejectedException receipt) when (receipt.Axis == QueryReceiptAxis.Bound)
         {
@@ -542,16 +555,16 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var scope = operationScope.Scope;
         var prepared = Prepare(ReadVerb.Count, query, scope, admit, null);
         if (prepared.Plan.CountJudge == ReadJudge.Store)
-            return await CountStore(prepared.Store.WithCountStrategy(query.CountStrategy), scope, ct);
+            return await CountStore(prepared.Plan, prepared.Store.WithCountStrategy(query.CountStrategy), scope, ct);
 
         // Koan counts the candidates of the filter the store applies, on the value the application reads.
-        var result = await CallStore(prepared.Store, scope, ct);
+        var result = await CallStore(prepared.Plan, prepared.Store, scope, ct);
         return CountResult.Exact(Finish(result.Items, prepared, TransformContextFor(scope)).Count);
     }
 
-    private Task<CountResult> CountStore(QueryDefinition call, DataOperationContext scope, CancellationToken ct)
+    private Task<CountResult> CountStore(ReadPlan plan, QueryDefinition call, DataOperationContext scope, CancellationToken ct)
         => Filter.HasCounterpart(call.Filter)
-            ? ExecuteCounterpartRead(call, scope, bound => _path.Count(scope, bound.Query, ct), ct)
+            ? ExecuteCounterpartRead(call, scope, plan.Shape.PinnedScope, bound => _path.Count(scope, bound.Query, ct), ct)
             : _path.Count(scope, call, ct);
 
     private sealed class NoContext : IDisposable

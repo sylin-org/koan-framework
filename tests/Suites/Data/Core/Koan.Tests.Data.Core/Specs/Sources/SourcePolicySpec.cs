@@ -365,7 +365,8 @@ public sealed class SourcePolicySpec
         removed.Should().Be(1);
         inner.InstructionCalls.Should().Be(0);
         inner.ClearCalls.Should().Be(0);
-        inner.QueryCalls.Should().Be(2, "bounded semantic deletion verifies completion with an empty first page");
+        inner.QueryCalls.Should().Be(1,
+            "bounded semantic deletion is a feed continued by seek, and the store's short batch ends it (READ-WINDOW §3 rule 2)");
         inner.RemoveManyCalls.Should().Be(1);
     }
 

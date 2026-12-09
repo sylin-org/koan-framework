@@ -289,8 +289,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
         result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
-        _store.QueryCalls.Should().ContainSingle("Koan judges the comparison over the candidates read once")
-            .Which.Should().Match<QueryDefinition>(query => !query.HasWindow && query.Filter == null);
+        _store.QueryCalls.Should().HaveCount(2, "Koan reads the candidates whole on every call and seeks past the last row it emitted (READ-WINDOW §3): two rows, then the last one")
+            .And.OnlyContain(query => !query.HasWindow && query.Filter == null);
         _store.CountCalls.Should().Be(0);
         var fact = StreamFact(_host);
         fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
@@ -339,7 +339,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
         result.Select(record => record.Sequence).Should().Equal(1, 2, 3, 4, 5);
-        _store.QueryCalls.Should().ContainSingle("Koan reads the candidates once and judges the seek and the order itself");
+        _store.QueryCalls.Should().HaveCount(3, "Koan reads the candidates whole on every call and seeks past the last row it emitted (READ-WINDOW §3): five rows in batches of two");
         _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasWindow,
             "a seek the store compared would not stand beside Koan's order");
         var fact = StreamFact(_host);
@@ -749,8 +749,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
             result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
-            // Koan read the candidates once, whole, and judged the seek, the order and the batch itself.
-            _store.QueryCalls.Should().ContainSingle().And.OnlyContain(query => query.CountStrategy == null && !query.HasWindow);
+            // Koan read the candidates whole on each call, and judged the seek, the order and the batch itself.
+            _store.QueryCalls.Should().HaveCount(2).And.OnlyContain(query => query.CountStrategy == null && !query.HasWindow);
             _store.CountCalls.Should().Be(0);
 
             var fact = StreamFact(_host);
@@ -811,7 +811,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             var result = await Collect(StreamingRecord.QueryStream(record => record.Include, batchSize: 2));
 
             result.Select(record => record.Sequence).Should().Equal(1, 3, 4, 6);
-            _store.QueryCalls.Should().ContainSingle("Koan reads the candidates once and judges the filter, the seek and the order");
+            _store.QueryCalls.Should().HaveCount(2, "Koan reads the candidates whole on every call and seeks past the last row it emitted (READ-WINDOW §3), after its filter: four matching rows in batches of two");
             _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasWindow);
             _store.CountCalls.Should().Be(0);
             var fact = StreamFact(_host);
@@ -911,7 +911,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
             result.Select(record => record.Sequence).Should().Equal(1, 2, 3, 4, 5);
-            _store.QueryCalls.Should().ContainSingle();
+            _store.QueryCalls.Should().HaveCount(3, "each batch reads the candidates whole: five rows in batches of two");
             _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasWindow);
             var fact = StreamFact(_host);
             fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
