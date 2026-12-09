@@ -1750,7 +1750,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             object? originalVersion)
         {
             var row = Expression.Parameter(typeof(TEntity), "e");
-            Expression guard = Expression.Equal(
+            Expression guard = Koan.Data.Core.EntityPredicate.Equal(
                 Expression.Property(row, EntityDescriptor.For<TEntity>().Identity.Name),
                 Expression.Constant(key, typeof(TKey)));
             guard = Expression.AndAlso(guard, ValueEquals(row, statePropertyName, fromState));
@@ -1768,7 +1768,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 : Nullable.GetUnderlyingType(property.PropertyType) is { } underlying
                     ? Expression.Convert(Expression.Constant(value, underlying), property.PropertyType)
                     : Expression.Constant(value, property.PropertyType);
-            return Expression.Equal(Expression.Property(row, property), constant);
+            return Koan.Data.Core.EntityPredicate.Equal(Expression.Property(row, property), constant);
         }
 
         // Mirrors the version advance of a [Version] upsert: integral tokens count from 1, text tokens take a fresh value.

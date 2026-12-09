@@ -210,7 +210,7 @@ internal sealed class CouchDbClient(Func<AdapterHttp> getHttp, string? userId, F
             var count = Math.Min(chunkSize, keys.Count - offset);
             var keyArray = new JsonArray();
             for (var i = 0; i < count; i++)
-                keyArray.Add(keys[offset + i]);
+                keyArray.Add(JsonValue.Create(keys[offset + i]));
 
             var bodyObj = new JsonObject { ["keys"] = keyArray };
             var uri = new Uri($"{DatabaseUri(db)}/_all_docs{(includeDocs ? "?include_docs=true" : string.Empty)}");
@@ -268,7 +268,7 @@ internal sealed class CouchDbClient(Func<AdapterHttp> getHttp, string? userId, F
             if (includeDocs) sb.Append("&include_docs=true");
             if (startKey is not null)
             {
-                sb.Append("&startkey=").Append(Uri.EscapeDataString(JsonSerializer.Serialize(startKey, CouchDbDocumentSerialization.Options)));
+                sb.Append("&startkey=").Append(Uri.EscapeDataString(JsonValue.Create(startKey)!.ToJsonString()));
                 sb.Append("&skip=1");
             }
 
@@ -384,7 +384,7 @@ internal sealed class CouchDbClient(Func<AdapterHttp> getHttp, string? userId, F
             {
                 var fieldArray = new JsonArray();
                 foreach (var field in fields)
-                    fieldArray.Add(field);
+                    fieldArray.Add(JsonValue.Create(field));
                 query["fields"] = fieldArray;
             }
 

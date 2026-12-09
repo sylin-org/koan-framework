@@ -1468,7 +1468,7 @@ internal static class EntityStateTransitionExecutor
         var param = Expression.Parameter(typeof(TEntity), "e");
         var idProp = Expression.Property(param, descriptor.Identity.Property);
         var coercedId = descriptor.CoerceKey(id);
-        var idEq = Expression.Equal(idProp, Expression.Constant(coercedId, descriptor.KeyType));
+        var idEq = EntityPredicate.Equal(idProp, Expression.Constant(coercedId, descriptor.KeyType));
 
         Expression guard = Expression.AndAlso(idEq, PropertyEquals(param, descriptor.RequireMember(statePropertyName), fromState));
         if (versionToken is not null && !IsInitialVersion(versionToken, observedVersion))
@@ -1487,7 +1487,7 @@ internal static class EntityStateTransitionExecutor
                 ? Expression.Convert(Expression.Constant(value, underlying), property.PropertyType)
                 : Expression.Constant(value, property.PropertyType);
 
-        return Expression.Equal(Expression.Property(param, property), constant);
+        return EntityPredicate.Equal(Expression.Property(param, property), constant);
     }
 
     private static bool IsInitialVersion(EntityMember token, object? value)

@@ -338,6 +338,17 @@ internal sealed class CouchDbMangoSpelling<TKey>(Type entityType, string identit
         }
     };
 
-    private static JsonNode? ToJsonNode(object? value)
-        => JsonSerializer.SerializeToNode(value, CouchDbDocumentSerialization.Options);
+    // Plain scalars become nodes directly: the document options carry no metadata for them in a trimmed or NativeAOT host.
+    private static JsonNode? ToJsonNode(object? value) => value switch
+    {
+        null => null,
+        string text => JsonValue.Create(text),
+        bool flag => JsonValue.Create(flag),
+        int number => JsonValue.Create(number),
+        long number => JsonValue.Create(number),
+        double number => JsonValue.Create(number),
+        decimal number => JsonValue.Create(number),
+        Guid id => JsonValue.Create(id),
+        _ => JsonSerializer.SerializeToNode(value, CouchDbDocumentSerialization.Options)
+    };
 }
