@@ -2,15 +2,34 @@
   "schemaVersion": 1,
   "source": "evaluated-msbuild-package-graph",
   "summary": {
-    "packages": 100,
+    "packages": 102,
     "repairRequired": 0,
-    "reviewRequired": 0,
+    "reviewRequired": 2,
     "structurallyReady": 100,
-    "ownedReadmes": 100,
-    "technicalCompanions": 100,
-    "findings": 0
+    "ownedReadmes": 102,
+    "technicalCompanions": 102,
+    "findings": 3
   },
-  "findingDefinitions": [],
+  "findingDefinitions": [
+    {
+      "code": "docs.readme.boundaries.missing",
+      "severity": "warning",
+      "summary": "The README has no recognizable guarantees, requirements, failure, or limitation section.",
+      "correction": "State defaults, prerequisites, corrective failures, and unsupported guarantees proportionate to the package role."
+    },
+    {
+      "code": "docs.readme.install.missing",
+      "severity": "warning",
+      "summary": "The README does not show the package-specific install or reference expression.",
+      "correction": "Add the shortest supported dotnet add/tool/template installation command and state any current publication boundary."
+    },
+    {
+      "code": "docs.readme.meaningful-use.missing",
+      "severity": "warning",
+      "summary": "The README has no recognizable meaningful-use or behavior section.",
+      "correction": "Show the smallest honest result and explain what referencing the package makes available."
+    }
+  ],
   "packages": [
     {
       "packageId": "Sylin.Koan",
@@ -153,7 +172,7 @@
       "shape": "library",
       "role": "provider",
       "status": "structurally-ready",
-      "description": "Ollama provider for Koan AI (chat, streaming, embeddings) with Dev auto-discovery.",
+      "description": "Ollama provider for Koan AI on its native API (chat, streaming, tool calls, structured output, embeddings, model pull) with Dev auto-discovery.",
       "targetFrameworks": [
         "net10.0"
       ],
@@ -289,14 +308,14 @@
       "shape": "library",
       "role": "provider",
       "status": "structurally-ready",
-      "description": "Redis-backed Remote Cache and layered every-node invalidation, using Koan\u0027s shared Redis backend without activating Data.",
+      "description": "Redis-backed Remote Cache, with every-node invalidation over Koan\u0027s Redis broadcast connector, using Koan\u0027s shared Redis backend without activating Data.",
       "targetFrameworks": [
         "net10.0"
       ],
       "dependencies": [
         "Sylin.Koan.Cache",
         "Sylin.Koan.Cache.Abstractions",
-        "Sylin.Koan.Communication",
+        "Sylin.Koan.Communication.Connector.Redis",
         "Sylin.Koan.Redis",
         "Sylin.Koan.Redis.Abstractions"
       ],
@@ -443,6 +462,26 @@
       "findings": []
     },
     {
+      "packageId": "Sylin.Koan.Communication.Connector.Redis",
+      "projectPath": "src/Connectors/Communication/Redis/Koan.Communication.Connector.Redis.csproj",
+      "shape": "library",
+      "role": "provider",
+      "status": "structurally-ready",
+      "description": "Redis pub/sub FrameworkBroadcasts provider for Koan Communication over the shared Redis backend.",
+      "targetFrameworks": [
+        "net10.0"
+      ],
+      "dependencies": [
+        "Sylin.Koan.Communication",
+        "Sylin.Koan.Core",
+        "Sylin.Koan.Redis"
+      ],
+      "readme": "src/Connectors/Communication/Redis/README.md",
+      "technicalDocumentation": "src/Connectors/Communication/Redis/TECHNICAL.md",
+      "packageIcon": "icon.png",
+      "findings": []
+    },
+    {
       "packageId": "Sylin.Koan.Core",
       "projectPath": "src/Koan.Core/Koan.Core.csproj",
       "shape": "library",
@@ -513,8 +552,7 @@
       "dependencies": [
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Abstractions",
-        "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Data.Relational"
+        "Sylin.Koan.Data.Core"
       ],
       "readme": "src/Koan.Data.Analytics/README.md",
       "technicalDocumentation": "src/Koan.Data.Analytics/TECHNICAL.md",
@@ -731,7 +769,8 @@
       "dependencies": [
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Abstractions",
-        "Sylin.Koan.Data.Core"
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Mongo"
       ],
       "readme": "src/Connectors/Data/Mongo/README.md",
       "technicalDocumentation": "src/Connectors/Data/Mongo/TECHNICAL.md",
@@ -926,7 +965,7 @@
       "projectPath": "src/Koan.Data.Relational.Npgsql/Koan.Data.Relational.Npgsql.csproj",
       "shape": "library",
       "role": "capability",
-      "status": "structurally-ready",
+      "status": "review-required",
       "description": "Shared Npgsql repository mechanics for PostgreSQL-wire Koan Data providers.",
       "targetFrameworks": [
         "net10.0"
@@ -940,7 +979,9 @@
       "readme": "src/Koan.Data.Relational.Npgsql/README.md",
       "technicalDocumentation": "src/Koan.Data.Relational.Npgsql/TECHNICAL.md",
       "packageIcon": "icon.png",
-      "findings": []
+      "findings": [
+        "docs.readme.install.missing"
+      ]
     },
     {
       "packageId": "Sylin.Koan.Data.SoftDelete",
@@ -1101,9 +1142,11 @@
       "dependencies": [
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Connector.Mongo",
         "Sylin.Koan.Data.Core",
         "Sylin.Koan.Data.Vector",
-        "Sylin.Koan.Data.Vector.Abstractions"
+        "Sylin.Koan.Data.Vector.Abstractions",
+        "Sylin.Koan.Mongo"
       ],
       "readme": "src/Connectors/Data/Vector/MongoAtlasVector/README.md",
       "technicalDocumentation": "src/Connectors/Data/Vector/MongoAtlasVector/TECHNICAL.md",
@@ -1147,6 +1190,8 @@
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Abstractions",
         "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Data.Relational.Abstractions",
+        "Sylin.Koan.Data.Relational.Npgsql",
         "Sylin.Koan.Data.Vector",
         "Sylin.Koan.Data.Vector.Abstractions"
       ],
@@ -1207,13 +1252,14 @@
       "shape": "library",
       "role": "provider",
       "status": "structurally-ready",
-      "description": "Durable in-process vector adapter for Koan over sqlite-vec (asg017 vec0 v0.1.9) as a loadable SQLite extension. It can share SQLite\u0027s local database while k-NN runs in-process with no server. Native vec0 binaries for win-x64/linux-x64/linux-arm64 ship embedded and extract on first use.",
+      "description": "Durable in-process vector adapter for Koan over sqlite-vec (asg017 vec0 v0.1.9) as a loadable SQLite extension, opened through the SQLite adapter\u0027s connector so it shares SQLite\u0027s local database while k-NN runs in-process with no server. Native vec0 binaries for win-x64/linux-x64/linux-arm64 ship embedded and extract on first use.",
       "targetFrameworks": [
         "net10.0"
       ],
       "dependencies": [
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Connector.Sqlite",
         "Sylin.Koan.Data.Core",
         "Sylin.Koan.Data.Vector",
         "Sylin.Koan.Data.Vector.Abstractions"
@@ -1464,6 +1510,27 @@
       "technicalDocumentation": "src/Koan.Media.Web/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
+    },
+    {
+      "packageId": "Sylin.Koan.Mongo",
+      "projectPath": "src/Koan.Mongo/Koan.Mongo.csproj",
+      "shape": "library",
+      "role": "capability",
+      "status": "review-required",
+      "description": "Shared MongoDB client lifecycle, discovery, and source node for Koan adapters.",
+      "targetFrameworks": [
+        "net10.0"
+      ],
+      "dependencies": [
+        "Sylin.Koan.Core"
+      ],
+      "readme": "src/Koan.Mongo/README.md",
+      "technicalDocumentation": "src/Koan.Mongo/TECHNICAL.md",
+      "packageIcon": "icon.png",
+      "findings": [
+        "docs.readme.boundaries.missing",
+        "docs.readme.meaningful-use.missing"
+      ]
     },
     {
       "packageId": "Sylin.Koan.Observability",

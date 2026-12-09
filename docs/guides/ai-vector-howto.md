@@ -212,7 +212,7 @@ Console.WriteLine($"Indexed {count} items");
 **Recipe**
 
 - Entities indexed with `Vector<T>.Save()` (section 2)
-- Vector provider supporting `VectorCaps.Knn`
+- A configured vector provider (`Vector<T>.IsAvailable`); every vector store serves nearest-neighbour search
 - Query text embedded using same model as indexed data
 
 **Sample**
@@ -246,11 +246,9 @@ if (!Vector<Media>.IsAvailable)
     throw new InvalidOperationException("Vector search not configured");
 }
 
-var capabilities = Vector<Media>.GetCapabilities();
-if (capabilities.Has(VectorCaps.Knn))
-{
-    // Perform vector search
-}
+// FilterSupport states which metadata filter clauses the store pushes down;
+// the framework evaluates the rest over widened candidates.
+var filterSupport = Vector<Media>.FilterSupport;
 ```
 
 ---
@@ -300,11 +298,11 @@ Two security rules govern vector and AI search automatically:
 - Solves exact title matching for non-English content
 - `alpha` parameter controls semantic vs keyword balance (0.0=keyword, 1.0=semantic)
 - Provider-native fusion (currently Weaviate and ElasticSearch) for optimal performance
-- Requires `VectorCaps.Hybrid` support
+- Needs a store with lexical search; on a store without it the query throws `NotSupportedException` ("does not support lexical or hybrid search") instead of degrading silently
 
 **Recipe**
 
-- Vector provider supporting hybrid search (currently Weaviate or ElasticSearch)
+- A vector provider that serves lexical search (for example Weaviate or ElasticSearch); check the connector's README
 - Metadata with `searchText` field indexed during save
 - Same embedding as pure vector search
 
@@ -767,13 +765,6 @@ services.AddHealthChecks()
         if (!Vector<Media>.IsAvailable)
             return HealthCheckResult.Unhealthy("Vector search not configured");
 
-        var caps = Vector<Media>.GetCapabilities();
-        if (!caps.Has(VectorCaps.Knn))
-            return HealthCheckResult.Degraded("KNN search not supported");
-
-        if (!caps.Has(VectorCaps.Hybrid))
-            return HealthCheckResult.Degraded("Hybrid search not supported");
-
         return HealthCheckResult.Healthy("Vector search operational");
     });
 ```
@@ -858,21 +849,19 @@ public async Task<List<Media>> Search(string query, double alpha, int topK)
 var titleEmbedding = await Ai.Embed(media.Title);
 var synopsisEmbedding = await Ai.Embed(media.Synopsis);
 
-// Store multiple vectors per entity (if provider supports it)
-if (Vector<Media>.GetCapabilities().Has(VectorCaps.MultiVectorPerEntity))
-{
-    await Vector<Media>.Save(
-        id: media.Id,
-        embedding: titleEmbedding,
-        metadata: new { vectorName = "title" }
-    );
+// One entity owns one embedding per vector space. For a second dimension, give it its own
+// entity kind (for example MediaSynopsis) so each kind has its own space and embedding model.
+await Vector<Media>.Save(
+    id: media.Id,
+    embedding: titleEmbedding,
+    metadata: new { vectorName = "title" }
+);
 
-    await Vector<Media>.Save(
-        id: media.Id,
-        embedding: synopsisEmbedding,
-        metadata: new { vectorName = "synopsis" }
-    );
-}
+await Vector<MediaSynopsis>.Save(
+    id: media.Id,
+    embedding: synopsisEmbedding,
+    metadata: new { vectorName = "synopsis" }
+);
 ```
 
 ### Cross-Lingual Search

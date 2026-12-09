@@ -1,105 +1,42 @@
 # Document-adapter playbook
 
-> **Status (2026-12-09).** This playbook was written before the adapter convergence (ARCH-0151), which is now
-> implemented, and it still names contracts that are deleted. Where it and the code disagree, the code wins. Current
-> contracts: a record store implements `IDataStore<TEntity, TKey>` with `IStoreQuery` and its `Window` declaration, and
-> its factory implements `IDataStoreFactory` and declares capabilities as claims (`DataCapabilityIds`); there is no
-> `IDataAdapterFactory`, `IRecordStoreFactory`, `IDescribesCapabilities` or `DataCaps` any more. An HTTP-routed factory
-> calls `HttpSource` (`Koan.Data.Core`) for its route, credential and probe, and a failure is classified by code
-> through a `FailureMap`. Relational stores derive `RelationalConformance<TFixture>`. The design is in
-> `docs/initiatives/adapter-convergence/specs/` (`data.md`, `relational.md`, `document.md`) and in
-> `docs/engineering/adapter-standards.md`. Rewriting this file onto those contracts is open (ledger, card `Z3`).
+Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md) and the code. The general record-store sequence, failure rules and gates are in [data.md](data.md); this file covers what differs on the document seam. Exemplars: **MongoDB** (`src/Connectors/Data/Mongo/`, own client route over `Koan.Mongo`), **CouchDB** (`src/Connectors/Data/CouchDb/`, pure HTTP over `HttpSource`), **Couchbase** (`src/Connectors/Data/Couchbase/`, `CouchbaseClusters` per cluster identity).
 
-Authority: `docs/architecture/data-adapter-development-primer.md`, corrected against the code. This
-playbook was derived from the assessed document exemplars (**Mongo** — the full document adapter,
-`src/Connectors/Data/Mongo/`) and proven by **CouchDB** (`src/Connectors/Data/CouchDb/` — pure
-`HttpClient`, no driver package). The data playbook's general rules (oracle hosting, truth gates,
-package mechanics) apply unchanged; this file covers only what differs on the document seam.
+## What the seam gives you
 
-## What the seam gives you (and what it doesn't)
+There is no document layer and no repository to write. A document store is an `IDataStore<TEntity, TKey>` (five primitives, plus the capabilities it serves natively) with its own filter language spelled through an `IFilterSpelling<TNode>`. `PrimitivePath` runs everything else. The tools you use instead of writing them:
 
-- There is **no document substrate** like `Koan.Data.Relational`. The adapter implements the
-  repository contracts directly against the provider client; `Koan.Data.Abstractions`/`Koan.Data.Core`
-  carry the filter AST (`Filter`), `QueryDefinition`, `RepositoryQueryResult`, naming, and the
-  managed-field pipeline.
-- The **default (non-mapped) path serializes the whole entity** with Newtonsoft: camelCase contract
-  resolver, `EntityJsonSerialization.Apply` (store-authoritative hydration —
-  `ObjectCreationHandling.Replace`), `ManagedFieldJsonInjector` (framework-managed discriminators ride
-  as top-level document fields, which is exactly what makes row-isolation predicates pushable on a
-  document store), and the four temporal converters (DateTimeOffset → UTC DateTime, TimeSpan → ticks,
-  DateOnly → `yyyy-MM-dd`, TimeOnly → `HH:mm:ss.fffffff` — copy the converter classes from
-  `MongoEntityPlan`). Identity is stored in the store's reserved key (`_id`).
-- Explicit maps (`MappingPlan`) are a second, optional realization; Mongo supports both. If your
-  store cannot honor managed fields under an explicit map, refuse map+managed at construction like
-  Mongo does (a declared map that silently loses row isolation is a leak).
-- A document store lowers **collection operators natively** (`$in`/`$all`/`$size`/`$nin`), sorts and
-  pages server-side, and needs no shadow columns. Declare the full scalar set + the collection set
-  your selector language truly supports — probe each one; e.g. Mango matches `$all`/`$in`/`$size`/
-  `$nin` (present-field) but NOT bare equality against an array element and NOT `$regex` across
-  array elements, so those two stay undeclared and ride the floor.
-- **Sort is where document stores cheat.** Server-side sort exists (Mongo cursors) or is
-  index-gated (CouchDB `_find` refuses without a matching index; only the identity index is free).
-  Declare a window (`IStoreQuery.Window`) only for orders the store really orders, compares and takes; everything else flows to the
-  framework sorter as a declared fallback. A bare-eq-on-array or sort-capability overclaim is how a
-  silent in-memory fallback gets born.
-- Upsert semantics are **outcome-level** obligations (insert/update/missing/conflict correct), not
-  wire-level. CouchDB's MVCC means an upsert is read-rev-then-PUT — non-atomic, but the outcome is
-  correct and that is what the oracle proves. Declares what is real: CouchDB `_bulk_docs` is
-  per-document atomic → no `AtomicBatch` token; Mongo refuses batch transactions it hasn't proved.
+| Concern | Owner |
+|---|---|
+| splitting a filter into pushed and residual, folding empty groups, `In` and `Nin` over `null` | `FilterWalker` (`Koan.Data.Core.Filtering`) |
+| spelling the pushed part in the store's language | your `IFilterSpelling<TNode>`: `MongoBsonSpelling<TEntity, TKey>`, `CouchDbMangoSpelling`, `CouchbaseN1qlSpelling` |
+| the stored body, revision and framework-managed fields written as one document | `StoredDocumentWriter` (`Koan.Data.Core.Stores`) |
+| scalar encoding so a stored value and a filter operand compare alike | `ComparableScalarEncoding` (temporal and enum forms) |
+| JSON options | `EntityJsonSerialization.CreateOptions(ComparableScalarEncoding.JsonConverters())` |
+| the per-route client | `BoundedMemo<TKey, TValue>` (Couchbase `CouchbaseClusters`), or `IMongoClientProvider` for MongoDB |
+| route, credential, probe, source node (HTTP stores) | `HttpSource` and an `HttpSourceDeclaration` |
+| paging, ordering, windows | the one read executor; your store declares `IStoreQuery.Window` (a `WindowSupport`) only for orders it really orders, compares and takes, with its null placement |
 
-## Repository surface (copy Mongo's shape)
+## What to implement
 
-`IDataRepository`, `IQueryRepository`, `IOptimizedDataRepository`, `IConditionalWriteRepository`,
-`IInstructionExecutor`, `IBulkUpsert<TKey>`, `IBulkDelete<TKey>`;
-`IBoundedStoreQuery` + `DataCaps.Query.ProviderBoundedPaging` only with a real server-side
-cursor (Mongo has one; unannounced = fail-closed, proven by the AODB suite).
+- The five primitives. `Read` returns one `StoredRecord<TEntity>?` (body, revision, managed values); `Write` is an upsert that honours the record's managed values as a guard on every mutating path; `Remove` reports whether a record existed; `Scan` is lazy and the pipeline stops it; `Clear` returns the count when the store knows it.
+- `IBulkRead`, `IBulkWrite`, `IBulkRemove` with their limit members (`MaxKeys`, `MaxItems`) when the store has a native batch; `IRevisionedWrite` where the store has an optimistic revision (CouchDB `_rev`, Couchbase CAS); `IConditionalReplace`, `IInsertOnly`, `IPartialWrite` and `IFastCount` when native; `IIndexStore` and `INativeExpiry` where the store has indexes and TTL.
+- `IStoreQuery<TEntity, TKey>` (`FilterSupport`, `FilterExecution`, `Window`, `Query`, `Count`) when the store has a query language. Declare exactly the operators you proved on the live store in `FilterSupport`; an operator you cannot reconcile with the `DictionaryFilterEvaluator` oracle is declined and the framework answers it as a residual.
+- Receipts are truth: report `FilterHandled` only for the AST the language truly lowered, and the window only when the store applied the whole window it was sent.
 
-- `GetMany` — one slot per input, in order, `null` for missing. Prefer the store's keyed batch read
-  (CouchDB `_all_docs?include_docs=true` with `keys` preserves order and returns `null` rows).
-- Query receipts: `FilterHandled` only for the AST the selector language truly lowered;
-  `WindowApplied` only when the store applied the whole window it was sent. Counts: CouchDB Mango has no
-  count — materialize empty-field rows and count them (exact, honest).
-- Collection order keys (e.g. `-Sightings.LastChangedAt`): Mongo computes them in an aggregation
-  pipeline; Mango cannot — return a null term and let `RelationalCollectionOrder`… (document side:
-  the framework sorter owns it; do not fabricate a receipt).
-- Mixed-space guard: a declared map pins its container; any container but the base one (a partition) rejects.
-  Compare the `ContainerName` the store is given; never read `EntityContext`.
-- Writes: honor the record's managed values (`StoredRecord.Managed`) as a write guard on every mutating path (Mongo
-  composes it into the write filter and classifies duplicate-key failures as cross-scope writes).
+## Document-specific rules
 
-## CouchDB specifics (probed 2026-08-29, couchdb:3.5, HTTP API)
+- **A dictionary key is addressed verbatim.** A dynamic path segment is escaped by the spelling, never camel-cased and never split on `.`: Mango and N1QL have their own segment escaping (`EscapeMangoSegment`, N1QL `.[$pN]` parameter syntax); MongoDB joins by field path with the dotted-key rule.
+- **String patterns have no LIKE.** Mango builds its prefix, suffix and contains tests with `Regex.Escape`; a store that has a pattern language escapes in that language.
+- **Probe the wire, not your mental model.** Bare equality against an array element, `$regex` across array elements and `$exists` against a stored JSON null each differ per store; the filter-convergence spec compares your store to the oracle case by case and any divergence is red.
+- **Sort is where document stores cheat.** Server-side sort exists (MongoDB cursors) or is index-gated (CouchDB `_find` refuses without a matching index). Declare a window only for the orders the store really honours; an overclaim becomes a silent in-memory fallback.
+- **Managed fields ride in the document**: top-level `_`-prefixed members are rejected by CouchDB (`doc_validation`), so the managed discriminators ride a `koan` subdocument (hoist on write, restore on read). CouchDB bulk writes must set `_id` explicitly or the server assigns its own.
+- **A managed guard compares like with like.** A guard is a `Filter` the store spells; do not serialise it with different options than the stored document (Couchbase once compared a default-serialised guard to a `ComparableScalarEncoding` body).
+- **Containers.** CouchDB has no collections: one entity container maps to one database (`{prefix}_{container}`). A declared map pins one container and rejects an ambient partition. Compare the `ContainerName` the store is given; read no ambient context.
+- **Upsert outcomes are outcome-level truths.** CouchDB's MVCC makes an upsert read-rev-then-PUT; re-read once on a 409 race, never swallow it. Declare only the atomicity the store has (CouchDB `_bulk_docs` is per-document atomic, so no `IAtomicBatch`).
+- **Failure by code.** CouchDB maps status and the error body's `error` field (`CouchDbClient.ReadErrorCodes`); MongoDB maps server error codes in one map (`MongoAdapterFactory.DataFailures`, shared with MongoAtlasVector); Couchbase maps SDK status codes. No message text.
+- **The explicit intent.** A MongoDB connection of `zen-garden://...` is the source node's own route, resolved at reach; the client provider opens clients only on resolved routes. An HTTP store gets the same from `HttpSource`.
 
-- Revisions: updates and deletes require the current `_rev` (409 without). Upsert = GET current rev →
-  PUT; treat the 409 race by re-reading once, never by swallowing.
-- `GET /{db}/{id}` 404 = missing; `PUT /{db}` creates a database (managed lifecycle only); `GET /{db}`
-  404 = absent (declared-shape validation reports it without creating).
-- Mango `_find`: full-scan works with a `no_matching_index` warning (store-executed — honest
-  receipt); `sort` hard-fails `no_usable_index` without a matching index — only `_id` sorts for free.
-- Count = `_find` with `"fields":[]` materialized. `_all_docs` keyed batch = GetMany semantics.
-- Containers: CouchDB has no collections — the adapter maps one entity container to one database
-  (`{namespace prefix}_{container}`); listing = `_all_dbs` filtered by prefix; partition isolation
-  resolves to a distinct database; DatabaseScoped routing selects the prefix.
-- Basic auth over the admin party is disabled in 3.x by default; configure user/password via options.
+## Oracle
 
-## Tests
-
-Mirror `tests/Suites/Data/Connector.Mongo/Koan.Data.Connector.Mongo.Tests`: the AODB conformance
-subclass (`RoutedSourceSettings` → two routed sources; provision two databases via the HTTP API),
-filter convergence, capability truth, boot provenance. Skip-with-reason the cells the store
-genuinely cannot answer (document the reason in the spec file header, exactly as Firebird does).
-
-## CouchDB dogfooding corrections (2026-08-29)
-
-- **Bulk writes must set `_id` explicitly** — `_bulk_docs` silently assigns server uuids otherwise,
-  and the divergence shows up later as wrong-id reads, not as a write error.
-- **Top-level `_`-prefixed members are rejected** (`doc_validation`). Managed discriminators ride a
-  legal `koan` subdocument: hoist on write, restore on read, selector path `koan.<name>`.
-- **Bare equality on a collection is parser-lowered to element-match** (`Has`) — probe the WIRE, not
-  your mental model: raw Mango `{"tags":"x"}` matches nothing, but the AST arrives as `Has` and
-  `$all` matches. Convergence proves the composite path.
-- **The pushdown guard carries a second `$like` battery** with a caller-pinned posture
-  (`expectsHasContainsPushdown`): a store that cannot lower element-LIKE hosts the guard with
-  `false` and is held to residual-and-recorded.
-- **Fallback facts are snapshot-keyed by code+subject** — a spec asserting "the fact appears" must
-  use a query shape no earlier spec ran, or the dedupe hides the entry it is looking for.
-- **`$exists` compiles to present-and-non-null** when the write path stores JSON nulls.
+Derive `DataAdapterConformance<TFixture>` (`tests/Suites/Data/AdapterSurface/Koan.Data.AdapterSurface.TestKit/`) as `CouchDbConformance`, `CouchbaseConformance` and `MongoConformance` do: a fixture, two routed sources on distinct stores (provision two databases through the store's API), `Point` for the fixture endpoint and credential. Run `pwsh scripts/forge-verify.ps1 -Adapter <Name> -Plane record`. Unit specs beside it cover the spelling, the failure map and the codec.

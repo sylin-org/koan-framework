@@ -1,111 +1,36 @@
 # AI-runtime-adapter playbook
 
-Derived from the assessed exemplars **LMStudio** (`src/Connectors/AI/LMStudio/` — the OpenAI-style
-wire, the closest template for llama.cpp/llama-server, vLLM, and friends) and **Ollama**
-(`src/Connectors/AI/Ollama/` — the richer native surface), proven by **LlamaCpp**
-(`src/Connectors/AI/LlamaCpp/`). General rules (package mechanics, truth gates, AOT, staging) live
-in the data playbook; this file covers the AI seam only.
+Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md) and the code in `Koan.AI`. Package mechanics, truth gates, AOT and staging are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`; this file covers the AI seam. Exemplars by shape:
 
-## The oracle question (ARCH-0127)
+| Shape | Exemplar | What the connector is |
+|---|---|---|
+| OpenAI-compatible local server | **LlamaCpp**, **LMStudio** (`src/Connectors/AI/`) | a dialect row and a module; no adapter class (`LlamaCppDialect` + `OpenAiWireAdapter`) |
+| OpenAI-compatible cloud | **OpenAI** (also GLM) | a dialect over `OpenAiWireAdapterBase` with a cloud profile |
+| Native HTTP | **Ollama**, **Anthropic**, **Gemini**, **ComfyUi** | an adapter class with its own wire, on `AdapterHttp` and `AiFailure` |
+| Subscription CLI | **claude**, **codex**, **agy**/**gemini** | a `CliAdapterBase` subclass and a `CliProfile` |
+| In-process | **Onnx** | an adapter over a local model, reach by model resolution |
 
-There is **no shared AI conformance kit** — and per ARCH-0127 a missing kit is a STOP for
-kit-building, not for the adapter. You construct the strongest available behavioral proof from the
-exemplar's test shape and *say which posture you proved under*:
+## What an adapter is
 
-1. **Real provider** (preferred): a container or local runtime serving a real model. Existing AI
-   suites do NOT do this — `tests/Suites/AI/Unit/Koan.Tests.AI.Unit/Specs/Adapters/*.Spec.cs` run
-   the adapter against an in-process `RecordingHandler : HttpMessageHandler` (a fake, which proves
-   serialization and routing only).
-2. **Wire-contract service** (ARCH-0120 §"wire-contract service"): when a real model is impractical
-   (download-gated, huge, or license-blocked), host a deterministic HTTP server that speaks the
-   provider's exact wire contract — a real socket server (Kestrel `WebApplication` in the test
-   host, the pattern of `tests/Suites/Auth/*IntegrationTests` fixtures), NOT an injected
-   `HttpMessageHandler`. This proves the full wire path: real HttpClient behavior, SSE streaming,
-   status-code mapping, auth headers, JSON round-trips. Model-inference behavior (generation
-   quality, tokenizer drift) is out of scope by nature and must be reported as such.
+An AI provider implements `IAiProvider` (`Id`, `Name`, `Type`, optional `IAiModelManager`, and `AiProfile Ai`) and one interface per verb it can serve: `IChat`, `IChatStream`, `IEmbed`, `IImagine`, `IEdit`, `IRender`, `ITranscribe`, `ITranscribeStream`, `ISpeak`, `ISpeakStream`, `IOcr`, `IRerank`, `IEvaluate`, plus the member-less guarantees `IToolCalls` and `INativeSchema`, and `IAiModelCatalog` for listing models. The layer derives the capability names from the interfaces (`AiCapabilities.Of`); an adapter declares no capability strings and states its limits once as data on `AiProfile.DefaultLimits` (`Sees`, `CallsTools`, `Constrains`, `MaxBatch`, ...). A local-runtime set is `IChatStream`, `IEmbed`, `INativeSchema` with `Constrains`; leave out `IToolCalls` and `Sees` unless the provider truly serves them.
 
-LlamaCpp shipped under posture 2: HuggingFace is download-gated in the proof environment (401), so
-no GGUF could be fetched for a real `llama-server`. The fixture is a deterministic Kestrel server
-speaking llama-server's OpenAI-compatible contract; the report and TECHNICAL say so.
+`AiProfile`: `Transport` (`Local`, `Subscription` or `Cloud`), `Priority`, `Gate` (a `KoanMagic`; a production host refuses silently adopting a local runtime unless the gate allows it), `Routes` and `RouteSetting` (where its endpoint comes from), `Misconfigured` (the message and correction when no route is set), `MaxConcurrent`, `Usage` (the `UsageShape` of the wire's token counts), `Node` (an `AdapterProfile`: credential, `HttpProfile`, names, timeout), `DefaultLimits`, `DefaultModels`.
 
-## The seam
+## Registration
 
-- Core contracts (`Koan.AI.Contracts`): `IChat` (`Chat`), `IChatStream` (`Stream`), the member-less
-  guarantees `IToolCalls` and `INativeSchema`, `IEmbed` (`Embed`), optional `IAiModelManager` (pull/remove/list), `IAiSourceInspector`
-  (`Inspect` for endpoint candidates), and the adapter's node in the host's graph
-  (`Koan.Core.Nodes`: `AdapterGraph`, `NodeDeclaration`, `IAdapterProbe`, `IInitializationStep`,
-  `NodeNotReadyException`). An adapter declares no capability names: it implements only the
-  interfaces it proves and states its limits once as data on `AiProfile.DefaultLimits` (`Sees`,
-  `CallsTools`, `Constrains`, `MaxBatch`, ...). The layer derives the names (`AiCapabilities.Of`).
-  The local-runtime set is `IChatStream`, `IEmbed` and `INativeSchema` with `Constrains`; leave out
-  `IToolCalls` and `Sees` unless the provider truly serves them.
-- Wire models: requests/responses are your own Newtonsoft DTOs (`NullValueHandling.Ignore`);
-  **Newtonsoft is the canonical serializer** on this seam (no System.Text.Json).
-- `AiChatResponse` must carry `AdapterId` (routing/explanation read it); `AiChatChunk` carries
-  `DeltaText` + `AdapterId`; `AiEmbeddingsResponse` normalizes to `Vectors` + `Model` +
-  `Dimension = first vector length`.
+One call in the module: `services.AddAiProvider(sp => new <Adapter>(...))`, as `LlamaCppAiModule` does, plus `AddKoanOptions<TOptions>(section)`. The layer's compose step reads the profile at startup, gates it, elects it and declares its node; the module writes no activation code. Configure placement as `Koan:Ai:<Provider>:Endpoints` or `ConnectionStrings:<Provider>`; configuring both is a corrective error. An explicit endpoint is never overridden; discovery (`ServiceDiscoveryAdapterBase`, health-validating a candidate) runs only for `auto`, and a candidate never receives the configured credential. A subscription CLI is elected by the `Koan:Providers:Ai` switchboard (`claude`, `codex`, `agy`/`gemini`) and signs in through the user's own CLI login, so keep it electable and pin `Koan:Providers` or stub in hermetic specs.
 
-## Registration (copy LMStudio's shape)
+## The wire
 
-- `KoanModule` implementing `IContributeTo<AiProviderContributionTarget>`: registers
-  `AddKoanOptions<TOptions>(Section)`, the discovery adapter, and the adapter singleton (an
-  `HttpClient` with the configured request timeout + logger + the host's `AdapterGraph` + options +
-  whether `Koan:Providers:Ai` names it, which makes its node required), then
-  `Contribute` adds `<AdapterContributor>(Constants.Adapter.Type)`.
-- `AdapterContributor : IAiProviderActivator` resolves placement in strict order: existing source
-  in `IAiSourceRegistry` → explicit `Koan:Ai:<Provider>:Endpoints` → `ConnectionStrings:<Provider>`
-  (reject configuring BOTH with `InvalidOperationException` — the "configured twice" rule) →
-  auto-discovery through `IServiceDiscoveryCoordinator`, gated by `KoanEnv.Gate.Allows(new
-  KoanMagic(...))` (production refuses silently-adopted local runtimes unless
-  `AllowDiscoveryInNonDev`). Inactive discovery returns `new AiProviderActivation { Adapter }` (the
-  adapter exists, no source — it must not answer). Ready discovery returns
-  `AiProviderActivation { Adapter, Sources = [AiProviderSources.Create(type, endpoints,
-  capabilityConfig, origin, autoDiscovered)] }` with the `Chat`/`Embedding` capability→model map.
-- `ServiceDescriptor`: an `internal sealed class` carrying `[KoanService(ServiceKind.Ai,
-  shortCode: "<type>", ...)]` with `DeploymentKind.External`, default port, `HealthEndpoint`, and
-  URI patterns — this is what the discovery adapter's `GetFactoryType()` returns and what
-  orchestrators explain.
-- `ServiceDiscoveryAdapterBase` subclass: health-validate a candidate endpoint (GET the models or
-  health path, honor an `apiKey` parameter, optionally require the configured model to be listed).
-- `InternalsVisibleTo` the unit-test assembly if exemplar-parity unit specs are wanted.
+- **OpenAI-compatible:** do not copy the wire. Declare an `OpenAiWireDialect` (labels, section, probe path such as `health`, default limits) and use `OpenAiWireAdapter` (local) or derive `OpenAiWireAdapterBase` (cloud). Endpoints normalise by stripping a trailing `/v1`.
+- **Native HTTP:** requests and responses are your own DTOs; Newtonsoft is the canonical serializer on this seam. Build the client through `AdapterHttp` with an `HttpProfile` (`Failures`, `ReadCodes`, `SecretHeaders`); classify through `AiFailure`; read streams with `AiStreamReader` and assemble them with `AiStreamAssembler` (it handles multi-line `data:` and comments); map finish reasons through a declared `FinishMap`. A typed answer that ends truncated is a failure kind (`Truncated`), not a result. `AiChatResponse` carries `AdapterId`.
+- **CLI:** derive `CliAdapterBase`; `CliProfile` names the search directories and auth files; `Chat` and `Stream` share one concurrency gate; attachments resolve through `AiMedia`.
+- A 200 with an unusable body is `AdapterFailureKind.InvalidResponse`, never a silent empty answer. A credential comes from `CredentialResolver` and a `Secret`; a log or fact never holds it or an upstream body.
 
-## Readiness is a first-class claim
+## Readiness
 
-The adapter declares its node and the graph owns its state: the adapter is the node's
-`IAdapterProbe` (llama-server `GET /health` answers 503 while the model loads — better than probing
-`/v1/models`), and a validate step checks that the configured `DefaultModel` is listed (`Ready` vs
-`Degraded`). `Chat`/`Stream`/`Embed` await `Node.Ready`, which throws `NodeNotReadyException` with the
-reason and correction on timeout or failure — a business operation is never a missing-shape probe.
-The graph projects every change to facts and `/health/ready`; the adapter adds no health contributor
-of its own.
+The adapter is the node's `IAdapterProbe` and the graph owns its state (the adapter adds no health contributor): llama-server's `GET /health` answers 503 while a model loads, which is better than probing the model list; a validate step checks that the configured default model is listed (`Ready` or `Degraded`). `Chat`, `Stream` and `Embed` wait for the node and throw a `NodeNotReadyException` carrying the reason and correction; a business operation is never a missing-shape probe. An embedding provider whose flag the adapter cannot detect (llama-server needs `--embedding`) maps the provider's error loudly.
 
-## Wire-contract notes for OpenAI-style runtimes
+## Oracle
 
-- Endpoints normalize by stripping a trailing `/v1` (callers may configure either root or root+v1);
-  paths are constants (`/v1/chat/completions`, `/v1/embeddings`, `/v1/models`, `/health`).
-- Chat payload: `model`, `stream:false`, `messages[{role,content}]` (multi-part content as
-  `[{type,text}]`), then optional `temperature`/`top_p`/`max_tokens`/`stop`/`seed` and vendor
-  pass-through from `Options.VendorOptions`. Auth is `Authorization: Bearer` only when configured.
-- Streaming: accept `text/event-stream`, parse `data:` lines, `[DONE]` terminates, `choices[0].
-  delta.content` yields `AiChatChunk`s; skip empty/undecodable chunks (log-debug), never throw for
-  a malformed single event.
-- Embeddings: `{model, input:[...]}` → `data[i].embedding` float arrays; dimension from the first
-  vector. llama-server serves embeddings only when started with `--embedding` — an adapter cannot
-  detect the flag; readiness probes `/health` (which stays green) so the embed path must map the
-  provider's error loudly (log + `EnsureSuccessStatusCode`, exemplar parity).
-- Provider errors surface with their status codes after a warn-log; a 200 with an unusable body is
-  an `InvalidOperationException("... returned an empty response.")`, never a silent empty answer.
-
-## LlamaCpp specifics (llama-server wire, probed against its documented contract 2026-08-29)
-
-- `GET /health` → `{"status":"ok"}` (503 while loading); `GET /v1/models` → OpenAI list of the
-  loaded model(s); chat/embeddings as above; `POST /v1/completions` and native `/completion` exist
-  but are NOT claimed — the portable claim is the OpenAI-compatible surface.
-- Single loaded model: a request naming another model is refused by the server; the adapter passes
-  the caller's model through and lets the provider refuse (no silent model substitution).
-- Interfaces implemented: `IChatStream`, `IEmbed`, `INativeSchema` (`Constrains`). Left out: `Sees`,
-  `IToolCalls` (`--jinja` template-dependent), a model manager (none on llama-server).
-- Test fixture: deterministic Kestrel wire-contract service (see the oracle question above); the
-  fixture asserts against RECORDED requests (auth header, payload shape, stream flag) and returns
-  canned OpenAI-shaped responses/SSE streams, plus protocol-failure cases (503 loading,
-  unknown-model error, malformed SSE line, mid-stream cancellation).
+Derive `AiConformance` (`tests/Suites/AI/Connectors/Shared/AiConformance.cs`, an `AdapterConformance`): for the wire family `OpenAiWireConformance` (a class names its `Section`, `Provider` and optional `ProbePath`, as `LlamaCppConformance` does), for a CLI `AiCliConformance`. It runs the core specs (probe, secret redaction, clock) and the family's case specs against a deterministic wire-contract server, a real socket (Kestrel in the test host), never an injected `HttpMessageHandler`. Such a server proves the wire path (status mapping, SSE, auth headers, JSON); it cannot prove model quality, and the report says so. Prefer a real provider where one is practical. Cover protocol failures: 503 while loading, unknown model, a malformed SSE line, mid-stream cancellation.

@@ -20,7 +20,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 ## RESUME HERE
 
 > **Next task:** card `C2` (final certification and close): the clustered test pass runs on the final tree, its failures are triaged, every register row is closed or deferred with its reason, and the initiative is archived. Card `F4` (non-HTTP factory commonalities, proposal in the `F3` entry) waits for the owner. The queue is in [phase 5 cards](tasks/phase-5-close.md) and [continuation.md](../../../continuation.md).
-> **State:** Phases 0 to 4 COMPLETE. Phase 5 is implemented: `Z0`, `S1`, `S2`, `Z1`, `M3`, `T1` to `T6`, `S1R`, `C1`, `RW1` to `RW7`, `F1`, `F2`, `ZG`, `F3`, `E8`, `Z2` done and merged on local `dev`; `Z3` done in part. Every card from `RW2` on ran in batch mode (implement, compile, cluster, then test once, owner instruction 2026-12-09): their proofs are owed to the `C2` pass, and each entry lists what that pass must prove. `C1` found and fixed four regressions. Open owner question: whether `F4` runs.
+> **State:** Phases 0 to 4 COMPLETE. Phase 5 is implemented: `Z0`, `S1`, `S2`, `Z1`, `M3`, `T1` to `T6`, `S1R`, `C1`, `RW1` to `RW7`, `F1`, `F2`, `ZG`, `F3`, `E8`, `Z2` done and merged on local `dev`; `Z3` done. Every card from `RW2` on ran in batch mode (implement, compile, cluster, then test once, owner instruction 2026-12-09): their proofs are owed to the `C2` pass, and each entry lists what that pass must prove. `C1` found and fixed four regressions. Open owner question: whether `F4` runs.
 > **Latest slices:** `Z2` and `Z3` (measure and records), `F3` (proposal only), `E8` (failure by code in the two vector adapters), `ZG` (explicit intent resolved by the node graph), `F1` and `F2` (the HTTP source tool on six factories), `RW7` (sorted streams seek by declared null placement), `RW6` (the second planner deleted), `RW5` (consumers on the one read), `RW4` (one read executor), `RW3` (the read plan), `RW2` (the window as a contract axis), `RW1` (acceptance specs), `C1` (whole-tree certification), `M3`, `S1R`, `T6` to `T1`, `Z1`, `S2`, `S1`, `Z0`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
@@ -119,7 +119,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | F4 | Non-HTTP factories: one owner for the misconfigured descriptor, consent, the `auto` test, readiness classification, probe results and the route (R97 to R99) | Backlog (decision `O18`, 2026-12-09) | | a row in [deferred capabilities](../../engineering/deferred-capabilities.md) section 10; not built |
 | E8 | Failure by code in RedisVector and MongoAtlasVector (ARCH-0153 item 8) | Done (proof deferred to the clustered pass) | `86cee0437`, `051049cbc` | both connectors build with 0 errors; no `Message.Contains` left in the connectors |
 | Z2 | Measure against the baseline | Done | this commit | sizes and file counts measured on `89453105d`; 33 of 51 adapters above twice their estimate; owner decision `O5` applied (revised estimates; eight rows in `deferred-capabilities.md` section 9) |
-| Z3 | Documents, skills and records | Done in part | this commit | docs-lint 0 errors; skills-verify -Structure; the entry lists what is done and what is not |
+| Z3 | Documents, skills and records | Done | this commit | docs-lint 0 errors; skills-verify -Structure; the entry lists what is done and what is not |
 | C2 | Final certification and close | Register closure done (2026-12-09); certification run, branch cleanup and archive pending | the commits of the entry "C2 register closure" | the entry |
 
 Order (consultant, 2026-12-03): D4, D5, D9, D6, D7, D8, unless a dependency says otherwise.
@@ -248,6 +248,7 @@ shape (ground rule 11), never a new check.
 | R102 | C1 (2026-12-09) | Six test fixtures still probe a container and then bind it: `Auth.Integration`, `Auth.Server`, Chroma, ElasticSearch, `AiSeveralServersSpec`, `RootTrustSpec` | `Koan.Testing` fixtures | Bind first and let the host's node probe it, or take the endpoint from the fixture's own readiness; at `C2` **Deferred (C2, 2026-12-09):** Each fixture change is proved only in a Docker run. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R103 | C1 (2026-12-09) | The 29 Docker suites keep `DisableTestParallelization` for a reason `T4` and `T6` made false (the shared host and the shared state are gone) | the Docker suites' assembly attributes | Remove the attribute per suite and rerun; a suite stays serial only for a named external, singular resource **Deferred (C2, 2026-12-09):** Removal is proved only by a Docker rerun. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R104 | C1 (2026-12-09) | Four convergence regressions found by the whole run: the `DataProviderSelection` probe on the old factory contract, the Weaviate explicit intent (no owner after `V12`), the Couchbase partition hashed case-sensitively (`X2`), and the production provisioning gate reading the process environment (`966764baf`) | various | **Done** (`9b834405b`; `ZG`; `8a67eed84` and `6b8f44b55`; `e4009c6f8`). The cutover `Unspecified` `DateTime` failure predates the convergence and is fixed in `dab4e2fa4` |
+| R105 | Z3 (2026-12-09) | Four [FINDINGS](FINDINGS.md) rows still show their symptom in the current source, and one residual of `R7`. `R4`: Firebird, SQLite and DuckDB `IsMissingStoreError` treats any driver exception as "table absent". `V1`: `VectorMetadataMaterializer` writes an enum as its number while `VectorFilterReader.NormalizeClrScalar` formats the enum name, so an enum metadata filter cannot match a stored value. `D7`: the Mongo, Redis, Sqlite and DuckDB configurators implement `IConfigureOptions<T>` directly, not `AdapterOptionsConfigurator<TOptions>`. `C1`: the payload-limit check is repeated in `EventCoordinator`, `TransportCoordinator` and `FrameworkSignalRuntime` (about five sites). `R7` residual: DuckDB maps every `Constraint` error type to `UniqueConflict` | `Koan.Data.Connector.Firebird`, `Sqlite`, `DuckDb`; `Koan.Data.Vector` (`Runtime`); `Koan.Data.Core` (`Filtering`); the Mongo, Redis, Sqlite and DuckDB option configurators; `Koan.Communication` | **Open** (a `src` change; FINDINGS keeps the rows `Open`) |
 
 ## Owner decisions
 
@@ -5916,6 +5917,23 @@ copies, the `Z1` bridges, the `V16` vector bridge). Dated records (`docs/initiat
 
 **Proof.** `pwsh scripts/docs-lint.ps1` 0 errors and `pwsh scripts/skills-verify.ps1 -Structure` pass (recorded in the
 commit that carries this entry).
+
+**Completed (Z3, second pass).**
+- `FINDINGS.md`: every row has a status checked against the current source and its card. Four rows stay `Open` (`R4`,
+  `V1`, `D7`, `C1`) with one residual of `R7`; register row `R105` carries them. The rest are `Done` with their card
+  commit.
+- `docs/engineering/adapter-standards.md` and `adding-a-connector.md` are rewritten onto the converged contracts
+  (`IDataStoreFactory`/`IDataStore`, `StoreProfile`, `WindowSupport` with null placement, the one read executor, the
+  HTTP source tool, `AdapterGraph.Reach` for `auto` and `zen-garden://`, failure by code) for all nine kinds.
+- The adapter skill: `SKILL.md` and `data.md`, `document.md`, `vector.md`, `ai.md` are rewritten (the status notes are
+  gone); `key-value.md`, `storage.md`, `cache.md`, `messaging.md` and `auth.md` are new.
+- `docs/guides/ai-vector-howto.md` and the `Koan.Data.Vector.Abstractions` README and TECHNICAL no longer name
+  `VectorCaps` or `GetCapabilities`; they use `Vector<T>.IsAvailable`, `Vector<T>.FilterSupport` and the store
+  contracts.
+- `docs/reference/package-quality.json` and `connector-matrix.md` regenerated with their scripts, and the `koan` skill
+  snapshots with `scripts/update-agent-skills.ps1`.
+- Still not done: `R4`, `V1`, `D7`, `C1` and the `R7` residual are `src` changes (`R105`); `.codex/skills` has no
+  adapter skill; no test or build ran (docs only).
 
 ### 2026-12-09 — Phase 5 (C2): register closure
 

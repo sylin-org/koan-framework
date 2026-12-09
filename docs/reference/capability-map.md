@@ -213,6 +213,7 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 | Deterministic Job tests | `Sylin.Koan.Jobs.Testing` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/jobs/index.md) |
 | Entity events and snapshot transport (including commit-safe `Lifecycle.Emits` / `EmitsOnRemove`) | `Sylin.Koan.Communication` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Communication/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/communication/index.md) |
 | RabbitMQ carriage | `Sylin.Koan.Communication.Connector.RabbitMq` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Communication/RabbitMq/README.md) |
+| Redis broadcast carriage (best-effort) | `Sylin.Koan.Communication.Connector.Redis` | a Redis server | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Communication/Redis/README.md) |
 
 ## State and content
 

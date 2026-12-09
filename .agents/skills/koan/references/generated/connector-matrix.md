@@ -4,7 +4,7 @@ domain: framework
 title: "Koan connector matrix"
 audience: [ai-agents, developers, architects]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
   status: generated
@@ -26,7 +26,7 @@ the capability map. Once the answer is yes, the map carries the exact package an
 | Object storage | Local · S3 |
 | Cache tier | Redis · SQLite |
 | Sign-in provider | Atproto · Discord · Google · Microsoft · Test |
-| Message transport | RabbitMQ |
+| Message transport | RabbitMQ · Redis |
 
 **⚠ carries no product claim.** It is installable and documented, and nothing has been promised
 about it. Say so plainly when recommending one; the

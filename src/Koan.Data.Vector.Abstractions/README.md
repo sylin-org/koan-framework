@@ -2,9 +2,9 @@
 
 Supported provider-neutral contracts behind Koan's Entity Vector runtime and provider packages.
 
-Provider-neutral contracts for Koan vector search: adapter factories, repositories, capabilities, query and match
-shapes, export batches, schema descriptions, and provider-selection annotations. Referencing this package alone does
-not register a vector runtime or select a backend.
+Provider-neutral contracts for Koan vector search: the store factory and store a provider implements, the search request
+and result shapes, the vector space plan and shape, write and export batches, schema descriptions, and the
+provider-selection annotation. Referencing this package alone does not register a vector runtime or select a backend.
 
 ## Install
 
@@ -17,32 +17,34 @@ when authoring a vector provider, shared query library, or projection that must 
 
 ## Smallest meaningful use
 
-A provider-neutral library can construct the exact query handed to every vector repository:
+A provider-neutral library can construct the exact search handed to the runtime:
 
 ```csharp
 using Koan.Data.Vector.Abstractions;
 
-var query = new VectorQueryOptions(
-    Query: embedding,
-    TopK: 10,
-    SearchText: "annual revenue",
-    Alpha: 0.65);
+var request = new VectorSearchRequest(
+    Embedding: embedding,
+    Top: 10,
+    Text: "annual revenue",
+    SemanticWeight: 0.65);
 ```
 
-Provider authors implement `IVectorAdapterFactory` and return `IVectorSearchRepository<TEntity,TKey>` instances.
-`VectorAdapterAttribute` is the explicit entity-level provider request; `VectorCaps` describes optional repository
-behavior without pretending every backend has the same guarantees.
+A provider implements `IVectorStoreFactory` (a `StoreProfile`, a `VectorProfile` and `CreateStore`) and returns an
+`IVectorStore<TKey>` of five operations: write, read, remove, nearest and clear, over a `VectorSpace`. Optional
+mechanics are separate interfaces the store implements only when the backend has them: `IVectorSpaceShape`,
+`IFilteredNearest<TNode>` and `IVisibilityBarrier`. `VectorAdapterAttribute` is the explicit entity-level provider
+request.
 
 ## Guarantees and boundaries
 
 - This package depends on entity/filter/naming vocabulary from `Sylin.Koan.Data.Abstractions`; it does not depend on
   Data.Core, dependency injection, the vector runtime, or any provider client.
-- Query options express intent. Hybrid text, filtering, continuation, export, flush, and embedding retrieval remain
-  provider capabilities and may be unsupported.
-- Repository default methods fail with `NotSupportedException` for optional operations rather than simulating them.
-- Provider election, memoization, physical collection naming, active-participation health, and entity facades belong
-  to `Sylin.Koan.Data.Vector`.
-- Score scale, consistency, indexing latency, dimensionality, and distance behavior are backend guarantees; this
-  package does not normalize them into false equivalence.
+- A store implements only what its backend does. Hybrid text search, filter pushdown, continuation, export and
+  visibility waits are declared by the interfaces and profile members a store implements; the runtime supplies what a
+  store lacks where it can, and a request the store cannot serve fails with a corrective `NotSupportedException`.
+- Provider election, naming of vector spaces, storage-id issuing, embedding validation, batching, residual filtering,
+  canonical similarity, ordering and entity facades belong to `Sylin.Koan.Data.Vector`.
+- Score scale, consistency, indexing latency, dimensionality, and distance behavior are backend guarantees; a store
+  maps its native score into the canonical scale once, in `ToCanonical`.
 
 See [TECHNICAL.md](./TECHNICAL.md) for the complete SPI and schema boundary.
