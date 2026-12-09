@@ -59,7 +59,7 @@ also delivered to `ARGV` in declaration order.
 ## Honest boundaries
 
 - No `KEYS`/`SCAN` Entity path and no portable source inspection claim.
-- No `ProviderBoundedPaging`; `AllStream` and `QueryStream` reject before yielding.
+- No `ProviderBoundedPaging`; `AllStream` and `QueryStream` are served by Koan over one read of the candidates (the `koan-judged` read-plan fact).
 - No atomic Entity batch or generated-key claim.
 - Native single-key TTL and optimistic conditional replacement are supported.
 - Bulk and managed-query limits are correctness boundaries, not tuning hints.

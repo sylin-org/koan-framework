@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Collections.Frozen;
 using Koan.Core.Capabilities;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
@@ -10,6 +9,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Routing;
@@ -1415,9 +1415,10 @@ public sealed class EntityTransferDslSpec : IClassFixture<EntityTransferDslSpec.
     }
 
     /// <summary>
-    /// A store over containers of JSON snapshots. Its knobs describe a store: <see cref="AdvertiseBoundedPaging"/> is
-    /// what it declares, <see cref="HandlePagination"/> whether it takes the page it is asked for (without it, it returns
-    /// its candidates whole and says so). The hooks run inside the next store call, against that call's container.
+    /// A store over containers of JSON snapshots. Its knobs describe a store: it declares it judges every order's window
+    /// when <see cref="AdvertiseBoundedPaging"/> and <see cref="HandlePagination"/> (whether it takes the page it is asked
+    /// for) both hold, and judges none otherwise, so a store that cannot page is sent no window and returns its
+    /// candidates whole. The hooks run inside the next store call, against that call's container.
     /// </summary>
     private interface IResettableStore
     {
@@ -1470,7 +1471,7 @@ public sealed class EntityTransferDslSpec : IClassFixture<EntityTransferDslSpec.
 
         public FilterSupport FilterSupport => FilterSupport.Full;
         public FilterExecutionProfile FilterExecution { get; } = new(FilterExecutionKind.Native, SupportsBoundedCandidates: true);
-        public bool SupportsBoundedPaging => AdvertiseBoundedPaging;
+        public WindowSupport Window => new(_ => AdvertiseBoundedPaging && HandlePagination, NullPlacement.Low);
         public int? MaxItems => null;
 
         /// <summary>The row as stored in a partition's container, without the pipeline's load lifecycle.</summary>
@@ -1585,9 +1586,11 @@ public sealed class EntityTransferDslSpec : IClassFixture<EntityTransferDslSpec.
             IEnumerable<TEntity> selected = Set(container.Value).Values.Select(Materialize);
             if (query.Filter is not null)
                 selected = selected.Where(InMemoryFilterEvaluator.Compile<TEntity>(query.Filter));
+            long? total = query.CountStrategy is null ? null : selected.Count();
+            if (query.Seek is not null)
+                selected = selected.Where(InMemoryFilterEvaluator.Compile<TEntity>(query.SeekFilter()!));
             var ordered = Koan.Data.Core.Sorting.InMemorySorter.Apply(selected.ToArray(), query.Sort);
-            long? total = query.CountStrategy is null ? null : ordered.Count;
-            var pages = query.HasPagination && AdvertiseBoundedPaging && HandlePagination;
+            var pages = query.HasPagination;
             IReadOnlyList<TEntity> page = pages
                 ? ordered.Skip(query.EffectiveOffset()).Take(query.EffectivePageSize()).ToArray()
                 : ordered;
@@ -1598,8 +1601,7 @@ public sealed class EntityTransferDslSpec : IClassFixture<EntityTransferDslSpec.
                 FilterHandled = query.Filter is not null,
                 TotalCount = total,
                 CountExecution = total is null ? CountExecutionKind.None : CountExecutionKind.Exact,
-                PaginationHandled = pages,
-                SortHandled = query.Sort.ToFrozenSet()
+                WindowApplied = query.HasWindow
             });
         }
 

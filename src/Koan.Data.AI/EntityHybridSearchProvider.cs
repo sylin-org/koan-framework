@@ -8,6 +8,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Core;
+using Koan.Data.Core.Querying;
 using Koan.Data.Vector;
 
 namespace Koan.Data.AI;
@@ -95,34 +96,6 @@ internal sealed class EntityHybridSearchProvider : IEntityHybridSearchProvider
             ? new FilterSplit(null, null)
             : VectorFilterableMetadata.SplitForVector(scope, filterSupport, typeof(TEntity));
 
-        const int maxFetch = 1000;
-        var fetchLimit = split.Residual is null ? limit : Math.Clamp(limit * 4, limit, maxFetch);
-
-        var vectorResults = await Vector<TEntity>.Search(
-            queryEmbedding,
-            vq =>
-            {
-                vq.Top(fetchLimit);
-                if (split.Pushable is not null)
-                    vq.Where(split.Pushable);
-            },
-            ct).ConfigureAwait(false);
-
-        if (vectorResults.Items.Count == 0)
-            return [];
-
-        var ids = vectorResults.Items.Select(static item => item.Id).Distinct(StringComparer.Ordinal).ToArray();
-        var loaded = await Data<TEntity, string>.GetMany(ids, ct).ConfigureAwait(false);
-        var byId = new Dictionary<string, TEntity>(loaded.Count, StringComparer.Ordinal);
-        foreach (var entity in loaded)
-        {
-            if (entity is not null)
-                byId[entity.Id] = entity;
-        }
-
-        if (byId.Count == 0)
-            return [];
-
         Func<TEntity, bool>? residualPredicate = null;
         if (split.Residual is not null)
         {
@@ -130,32 +103,60 @@ internal sealed class EntityHybridSearchProvider : IEntityHybridSearchProvider
             residualPredicate = InMemoryFilterEvaluator.Compile<TEntity>(split.Residual);
         }
 
+        // Vector order cannot seek: a take Koan's residual empties is widened by the one widen rule.
+        var ceiling = Math.Max(limit, 1000);
+        var firstTake = split.Residual is null ? limit : Math.Clamp(limit * 4, limit, ceiling);
         var fields = SearchFieldCache<TEntity>.Fields;
         var terms = SplitTerms(query);
-        var candidates = new List<(EntitySearchHit Hit, int VectorOrder)>(vectorResults.Items.Count);
 
-        for (var i = 0; i < vectorResults.Items.Count; i++)
+        return await WidenRule.Until(firstTake, ceiling, async (take, token) =>
         {
-            var match = vectorResults.Items[i];
-            if (!byId.TryGetValue(match.Id, out var entity)) continue;
-            if (residualPredicate is not null && !residualPredicate(entity)) continue;
+            var vectorResults = await Vector<TEntity>.Search(
+                queryEmbedding,
+                vq =>
+                {
+                    vq.Top(take);
+                    if (split.Pushable is not null)
+                        vq.Where(split.Pushable);
+                },
+                token).ConfigureAwait(false);
 
-            var keywordBoost = ComputeKeywordBoost(entity, fields, terms);
-            var fusedScore = Math.Min(1.0, match.Similarity + keywordBoost);
-            if (minScore.HasValue && fusedScore < minScore.Value) continue;
+            if (vectorResults.Items.Count == 0)
+                return new WidenRead<IReadOnlyList<EntitySearchHit>>([], 0, true);
 
-            candidates.Add((new EntitySearchHit(entity, fusedScore), i));
-        }
+            var ids = vectorResults.Items.Select(static item => item.Id).Distinct(StringComparer.Ordinal).ToArray();
+            var loaded = await Data<TEntity, string>.GetMany(ids, token).ConfigureAwait(false);
+            var byId = new Dictionary<string, TEntity>(loaded.Count, StringComparer.Ordinal);
+            foreach (var entity in loaded)
+            {
+                if (entity is not null)
+                    byId[entity.Id] = entity;
+            }
 
-        if (candidates.Count == 0)
-            return [];
+            var candidates = new List<(EntitySearchHit Hit, int VectorOrder)>(vectorResults.Items.Count);
+            for (var i = 0; i < vectorResults.Items.Count; i++)
+            {
+                var match = vectorResults.Items[i];
+                if (!byId.TryGetValue(match.Id, out var entity)) continue;
+                if (residualPredicate is not null && !residualPredicate(entity)) continue;
 
-        return candidates
-            .OrderByDescending(static entry => entry.Hit.Score)
-            .ThenBy(static entry => entry.VectorOrder)
-            .Take(limit)
-            .Select(static entry => entry.Hit)
-            .ToArray();
+                var keywordBoost = ComputeKeywordBoost(entity, fields, terms);
+                var fusedScore = Math.Min(1.0, match.Similarity + keywordBoost);
+                if (minScore.HasValue && fusedScore < minScore.Value) continue;
+
+                candidates.Add((new EntitySearchHit(entity, fusedScore), i));
+            }
+
+            IReadOnlyList<EntitySearchHit> hits = candidates
+                .OrderByDescending(static entry => entry.Hit.Score)
+                .ThenBy(static entry => entry.VectorOrder)
+                .Take(limit)
+                .Select(static entry => entry.Hit)
+                .ToArray();
+            // Only a residual drops candidates the caller would otherwise have ranked, so only it asks for a wider take.
+            return new WidenRead<IReadOnlyList<EntitySearchHit>>(hits, vectorResults.Items.Count,
+                split.Residual is null || candidates.Count >= limit);
+        }, ct).ConfigureAwait(false);
     }
 
     private static async Task<float[]> EmbedQuery(

@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Capabilities;
 using System.ComponentModel.DataAnnotations.Schema;
 using Koan.Core;
 using Koan.Core.Diagnostics;
@@ -71,9 +72,8 @@ public sealed class SqliteColumnsBrownfieldSpec
                 .WithSort<EfCustomer>(s => s.OrderBy(c => c.DisplayName).ThenBy(c => c.Id))
                 .WithPagination(1, 2);
             var paged = await queryRepo.Query(pagedQuery);
-            paged.MaterializedAllCandidates.Should().BeFalse();
-            paged.PaginationHandled.Should().BeTrue();
-            paged.SortFullyHandled(pagedQuery).Should().BeTrue();
+            paged.WindowApplied.Should().BeTrue();
+            DataCapabilities.For(queryRepo).Window.Judges(pagedQuery.Sort).Should().BeTrue("the store declares it judges this order's window, so it orders and takes the page itself");
 
             // 3. Save / Insert write native raw forms (INTEGER enum & bool, TEXT decimal/Guid/JSON).
             var secondGuid = Guid.Parse("11112222-3333-4444-8555-666677778888");

@@ -41,10 +41,10 @@ does not care about paging deserializes an ordinary array.
 | `X-Total-Pages` | pages at that size; absent when `IncludeCount = false` |
 | `X-Total-Count` | matching rows; absent when `IncludeCount = false` |
 | `Link` | `first`, `last`, and `prev`/`next` where they exist; absent when `IncludeCount = false` |
-| `Koan-InMemory-Paging` | `true` when the adapter could not page the query and the framework paged the materialized result |
 
-That last header is the one worth alerting on: it means the whole matching set crossed the process
-boundary before being cut down.
+The page is cut by the one read executor, not by the endpoint: where the store could not take the window, the
+read plan's single fact for that read names it (`koan-judged`), and `/.well-known/Koan/facts` shows it. The
+endpoint never pages a second time.
 
 ## Choosing the shape
 

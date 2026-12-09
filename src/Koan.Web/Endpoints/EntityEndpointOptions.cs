@@ -21,8 +21,9 @@ public sealed class EntityEndpointOptions
     public int RelationshipMaxResults { get; set; } = KoanWebConstants.Defaults.MaxPageSize;
 
     /// <summary>
-    /// Optional candidate bound for scan-backed relationship expansion. Null is the safe default:
-    /// scan providers are rejected until the application explicitly chooses a finite budget.
+    /// The examination cap for one relationship read: the most candidates the read examines. A store that answers the
+    /// read whole examines the rows it returns, so the cap bounds those too. Null falls back to <see cref="RelationshipMaxResults"/>.
+    /// A read that crosses it is refused as <c>fallback-candidate-limit</c>.
     /// </summary>
     public int? RelationshipFallbackMaxCandidates { get; set; }
 

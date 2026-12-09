@@ -8,6 +8,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Execution;
 using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Pipeline.Reads;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Scope;
 
@@ -115,92 +116,33 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     }
 
     // --- structured query ---
+    // Every structured read is the read executor's (card RW4, ReadExecutor.cs): this surface hands it the read whole.
 
     public async Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
     {
-        using var partition = EntityContext.With(partition: query.Partition);
-        query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
-        if (Lifecycle is { HasLoad: true } && query.HasSelect)
-            query = query.WithSelect(null);
-        var support = _path.Capabilities.Bound.FilterSupport;
-        var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(query, support, typeof(TEntity));
-        var result = await QueryCandidates(adapterQuery, ct);
-        var finalized = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, result);
-        await ApplyLoadLifecycle(finalized.Page, ct);
-        DataQueryExecution<TEntity, TKey>.ValidateEvidence(result.ReadEvidence, finalized.Page);
-        return new RepositoryQueryResult<TEntity>
+        var read = await ReadWindow(new WindowRequest(VerbOf(query), query), admit: null, ct);
+        return Receipt(query, read);
+    }
+
+    /// <summary>The verb a bare definition asks: a keyset continuation where it carries a seek, a numbered page where it
+    /// carries a take, else a list.</summary>
+    private static ReadVerb VerbOf(QueryDefinition query)
+        => query.Seek is not null ? ReadVerb.Keyset : query.HasPagination ? ReadVerb.Page : ReadVerb.List;
+
+    /// <summary>A finished read as a receipt that says the whole definition was applied.</summary>
+    private static RepositoryQueryResult<TEntity> Receipt(QueryDefinition query, WindowRead<TEntity> read)
+        => new()
         {
-            Items = finalized.Page,
-            FilterHandled = true,
-            SortHandled = query.Sort.ToHashSet(),
-            PaginationHandled = query.HasPagination,
-            ProjectionHandled = result.ProjectionHandled,
-            TotalCount = query.CountStrategy is null ? null : finalized.TotalCount,
+            Items = read.Items,
+            FilterHandled = query.Filter is not null,
+            WindowApplied = query.HasWindow,
+            ProjectionHandled = query.HasSelect && read.Projected,
+            TotalCount = query.CountStrategy is null ? null : read.Total,
             CountExecution = query.CountStrategy is null ? CountExecutionKind.None :
-                finalized.IsEstimate ? CountExecutionKind.Fast : CountExecutionKind.Exact,
-            IsEstimate = query.CountStrategy is not null && finalized.IsEstimate,
-            MaterializedAllCandidates = result.MaterializedAllCandidates || finalized.FellBackInMemory,
-            ReadEvidence = result.ReadEvidence
+                read.IsEstimate ? CountExecutionKind.Fast : CountExecutionKind.Exact,
+            IsEstimate = query.CountStrategy is not null && read.IsEstimate,
+            ReadEvidence = read.Evidence
         };
-    }
-
-    private async Task<RepositoryQueryResult<TEntity>> QueryCandidates(
-        QueryDefinition query,
-        CancellationToken ct)
-    {
-        using var partition = EntityContext.With(partition: query.Partition);
-        await using var operationScope = await Guard(DataOperationEffect.Read, "entity query", ct);
-        var scope = operationScope.Scope;
-        var context = TransformContextFor(scope);
-        if (Lifecycle is { HasLoad: true } && query.HasSelect)
-            query = query.WithSelect(null);
-        if (Filter.HasCounterpart(query.Filter))
-        {
-            var counterpartResult = await ExecuteCounterpartRead(query, scope, async bound =>
-            {
-                var result = await _path.Query(scope, bound.Query, ct);
-                QueryReceiptValidator.Validate(bound.Query, result);
-                result.ReadEvidence = bound.Evidence(result.Items);
-                return result;
-            }, ct);
-            return Reverse(counterpartResult, in context);
-        }
-        var managed = ReadScopeFilter(scope);
-        var nonIsoResidual = FoldNonIsolationScope(scope);
-        if (nonIsoResidual is not null && query.HasSelect &&
-            FilterSplitter.Split(nonIsoResidual, _filterCaps, typeof(TEntity)).Residual is { } nonIsoSplitResidual)
-        {
-            query = FilterPushdownCoordinator.EnsureProjectionFields(query, nonIsoSplitResidual, typeof(TEntity));
-        }
-        var effectiveQuery = managed is null ? query : ApplyManaged(query, managed);
-        var raw = await _path.Query(scope, effectiveQuery, ct);
-        if (nonIsoResidual is not null && raw.Items.Count > 0)
-        {
-            if (FilterSplitter.Split(nonIsoResidual, _filterCaps, typeof(TEntity)).Residual is not null)
-            {
-                var pred = InMemoryFilterEvaluator.Compile<TEntity>(nonIsoResidual);
-                raw = new RepositoryQueryResult<TEntity>
-                {
-                    Items = raw.Items.Where(pred).ToArray(),
-                    FilterHandled = raw.FilterHandled,
-                    TotalCount = raw.TotalCount,
-                    IsEstimate = raw.IsEstimate,
-                    CountExecution = raw.CountExecution,
-                    SortHandled = raw.SortHandled,
-                    PaginationHandled = raw.PaginationHandled,
-                    ProjectionHandled = raw.ProjectionHandled,
-                    MaterializedAllCandidates = raw.MaterializedAllCandidates,
-                    ReadEvidence = raw.ReadEvidence
-                };
-            }
-        }
-        return Reverse(raw, in context);
-    }
-
-    Task<RepositoryQueryResult<TEntity>> IDataQueryBoundary<TEntity, TKey>.QueryCandidates(
-        QueryDefinition query,
-        CancellationToken ct)
-        => QueryCandidates(query, ct);
 
     Task IDataQueryBoundary<TEntity, TKey>.MaterializeVisible(
         IReadOnlyList<TEntity> entities,
@@ -219,15 +161,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         using var partition = EntityContext.With(partition: query.Partition);
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = Array.Empty<Koan.Data.Abstractions.Sorting.SortSpec>() };
 
-        // A counterpart filter is answered by the ordered stream; every other read uses the store's lazy Scan.
+        // A counterpart filter is answered by the read executor's stream; every other read uses the store's lazy Scan.
         if (Filter.HasCounterpart(query.Filter))
         {
-            var facts = _services?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
-            var provider = _sourcePlan.Adapter ?? _path.Capabilities.Name;
-            await foreach (var item in QueryStreamCoordinator.Execute<TEntity, TKey>(
-                               this, query, provider, requestedBatchSize: 128, facts,
-                               enterContext: static () => AggregateNoOpDisposable.Instance, ct)
-                           .WithCancellation(ct).ConfigureAwait(false))
+            await foreach (var item in StreamWindow(query, 128, enter: null, admit: null, planned: null, lapsed: false, ct)
+                               .WithCancellation(ct).ConfigureAwait(false))
                 yield return item;
             yield break;
         }
@@ -265,28 +203,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         _ = await Lifecycle.ApplyLoad(entity, ct);
     }
 
-    public async Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
-    {
-        using var partition = EntityContext.With(partition: query.Partition);
-        await using var operationScope = await Guard(DataOperationEffect.Read, "entity count", ct);
-        if (Filter.HasCounterpart(query.Filter))
-        {
-            return await ExecuteCounterpartRead(query, operationScope.Scope,
-                bound => _path.Count(operationScope.Scope, bound.Query, ct), ct);
-        }
-        var scope = operationScope.Scope;
-        var managed = ReadScopeFilter(scope);
-        var nonIso = FoldNonIsolationScope(scope);
-        if (nonIso is not null && FilterSplitter.Split(nonIso, _filterCaps, typeof(TEntity)).Residual is not null)
-        {
-            var effective = managed is null ? query : ApplyManaged(query, managed);
-            var candidates = await _path.Query(scope, effective.WithoutPagination().WithCountStrategy(null), ct);
-            var pred = InMemoryFilterEvaluator.Compile<TEntity>(nonIso);
-            var count = candidates.Items.LongCount(pred);
-            return CountResult.Exact(count);
-        }
-        return await _path.Count(scope, managed is null ? query : ApplyManaged(query, managed), ct);
-    }
+    public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
+        => CountWindow(query, admit: null, ct);
 
     public async Task<object?> Aggregate(
         QueryDefinition query,
@@ -341,41 +259,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             ? fallbackQuery.WithSelect([FieldPath.Of(_idField), canonicalField])
             : fallbackQuery.WithSelect(null);
 
+        // The store cannot aggregate this read: the read executor streams it, and its plan's fact says how it was read.
         var accumulator = new ScalarAccumulator(kind, resultType);
-        if (_path.Capabilities.Bound.BoundedPaging &&
-            QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey)))
-        {
-            var facts = _services?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
-            var provider = _sourcePlan.Adapter ?? _path.Capabilities.Name;
-            await foreach (var entity in QueryStreamCoordinator.Execute<TEntity, TKey>(
-                               this,
-                               fallbackQuery,
-                               provider,
-                               requestedBatchSize: null,
-                               facts,
-                               enterContext: static () => AggregateNoOpDisposable.Instance,
-                               ct).WithCancellation(ct).ConfigureAwait(false))
-            {
-                accumulator.Add(resolved.GetValue(entity));
-            }
-        }
-        else
-        {
-            var result = await Query(fallbackQuery, ct).ConfigureAwait(false);
-            foreach (var entity in result.Items)
-            {
-                accumulator.Add(resolved.GetValue(entity));
-            }
-        }
+        await foreach (var entity in StreamWindow(fallbackQuery, requestedBatchSize: null, enter: null, admit: null, planned: null, lapsed: false, ct)
+                           .WithCancellation(ct).ConfigureAwait(false))
+            accumulator.Add(resolved.GetValue(entity));
 
-        QueryFallbackFacts.Record<TEntity>(filter: false, sort: false, pagination: false, materialized: true, aggregate: true);
         return accumulator.Complete();
-    }
-
-    private sealed class AggregateNoOpDisposable : IDisposable
-    {
-        public static readonly AggregateNoOpDisposable Instance = new();
-        public void Dispose() { }
     }
 
     private struct ScalarAccumulator
@@ -457,60 +347,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             };
         }
     }
-
-    public async Task<BoundedQueryResult<TEntity>> QueryBoundedCandidates(
-        QueryDefinition query,
-        int maxCandidates,
-        CancellationToken ct = default)
-    {
-        using var partition = EntityContext.With(partition: query.Partition);
-        var result = await QueryBoundedCandidatesRaw(query, maxCandidates, ct);
-        await ApplyLoadLifecycle(result.Items, ct);
-        DataQueryExecution<TEntity, TKey>.ValidateEvidence(result.ReadEvidence, result.Items);
-        return result;
-    }
-
-    private async Task<BoundedQueryResult<TEntity>> QueryBoundedCandidatesRaw(
-        QueryDefinition query,
-        int maxCandidates,
-        CancellationToken ct)
-    {
-        using var partition = EntityContext.With(partition: query.Partition);
-        await using var operationScope = await Guard(DataOperationEffect.Read, "entity bounded query", ct);
-        var scope = operationScope.Scope;
-        var context = TransformContextFor(scope);
-        if (Filter.HasCounterpart(query.Filter))
-        {
-            if (!_path.Capabilities.BoundedCandidates)
-                throw new NotSupportedException("The selected connector cannot bound counterpart query candidates.");
-            var counterpartResult = await ExecuteCounterpartRead(query, scope, async bound =>
-            {
-                var result = await _path.QueryBoundedCandidates(scope, bound.Query, maxCandidates, ct);
-                if (result.Items.Count > maxCandidates)
-                    throw new InvalidOperationException("The connector exceeded the counterpart candidate bound.");
-                return result with { ReadEvidence = bound.Evidence(result.Items) };
-            }, ct);
-            ReverseItems(counterpartResult.Items, in context);
-            return counterpartResult;
-        }
-        var managed = ReadScopeFilter(scope);
-        if (!_path.Capabilities.BoundedCandidates)
-            throw new NotSupportedException(
-                $"The adapter backing {typeof(TEntity).Name} does not support provider-enforced bounded candidate reads.");
-        var result = await _path.QueryBoundedCandidates(
-            scope,
-            managed is null ? query : ApplyManaged(query, managed),
-            maxCandidates,
-            ct);
-        ReverseItems(result.Items, in context);
-        return result;
-    }
-
-    Task<BoundedQueryResult<TEntity>> IDataQueryBoundary<TEntity, TKey>.QueryBoundedCandidatesRaw(
-        QueryDefinition query,
-        int maxCandidates,
-        CancellationToken ct)
-        => QueryBoundedCandidatesRaw(query, maxCandidates, ct);
 
     // --- raw query escape hatch ---
     // The managed predicate CANNOT cover an opaque raw query (DATA-0105 §3.5): RLS is the backstop. With no

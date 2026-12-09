@@ -215,7 +215,7 @@ public sealed class EntityScopeAndSearchSpec
         (await GuidKeyTask.Get(g2.Id)).Should().BeNull();
         (await GuidKeyTask.Get(g3.Id)).Should().BeNull();
 
-        // int key on InMemory (FilterPushdownCoordinator fallback + CLR residual)
+        // int key on InMemory (Koan residual + CLR filter)
         await new IntKeyTask { Id = 1, Category = "ALPHA", Archived = true }.Save();
         await new IntKeyTask { Id = 2, Category = "beta", Archived = true }.Save();
         await new IntKeyTask { Id = 3, Category = "ALPHA", Archived = false }.Save();

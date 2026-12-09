@@ -200,7 +200,7 @@ public sealed record FieldFilter(FieldPath Field, FilterOperator Operator, Filte
 /// <summary>
 /// An opaque CLR predicate the front-end could not lower into a translatable node
 /// (e.g. an arbitrary lambda body from raw LINQ). It is never pushed down — it is the
-/// residual the <c>FilterPushdownCoordinator</c> evaluates in memory via
+/// residual Koan's read executor evaluates in memory via
 /// <c>InMemoryFilterEvaluator</c>. Retains the original expression so it stays inspectable.
 /// </summary>
 public sealed record ClrFilter(LambdaExpression Predicate) : Filter;

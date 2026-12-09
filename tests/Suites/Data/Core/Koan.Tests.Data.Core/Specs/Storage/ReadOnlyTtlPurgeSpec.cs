@@ -49,6 +49,37 @@ public sealed class ReadOnlyTtlPurgeSpec
         (await writable.PurgeExpired(now, BatchSize, ct)).Should().Be(1);
     }
 
+    [Fact]
+    public async Task The_purge_reads_the_rows_the_not_expired_scope_hides_across_batches_and_keeps_the_rest()
+    {
+        await using var host = await KoanIntegrationHost.Configure()
+            .WithSetting("Koan:Environment", "Test")
+            .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
+            .ConfigureServices(services => services.AddKoan())
+            .Start(TestContext.Current.CancellationToken);
+        using var scope = host.Enter();
+        var ct = TestContext.Current.CancellationToken;
+        var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var binding = host.Services.GetRequiredService<SourceBindings>().For(typeof(ExpiringNote));
+        var operation = DataOperationContext.Capture(DataScopeBinding.Empty, "seed TTL purge fixture", binding.Variants, null, ct);
+        var raw = binding.Path<ExpiringNote, string>();
+        var expired = Enumerable.Range(1, 5)
+            .Select(index => new ExpiringNote { Code = $"expired-{index}", ExpiresAt = now.AddDays(-index) }).ToArray();
+        var kept = new ExpiringNote { Code = "kept", ExpiresAt = null };
+        foreach (var note in expired) await raw.Upsert(operation, StoreCall.None, note, ct);
+        await raw.Upsert(operation, StoreCall.None, kept, ct);
+
+        var pipeline = (ITtlPurgeableRepository)host.Services.GetRequiredService<IDataService>()
+            .GetRepository<ExpiringNote, string>();
+        // A batch of two over five lapsed rows: the feed continues by seek past every batch it deleted.
+        var purged = await pipeline.PurgeExpired(now, 2, ct);
+
+        purged.Should().Be(5);
+        foreach (var note in expired)
+            (await raw.Get(operation, note.Id, ct)).Should().BeNull("a lapsed row is purged though the scope hides it from reads");
+        (await raw.Get(operation, kept.Id, ct)).Should().NotBeNull("a row with no expiry is not lapsed");
+    }
+
     private sealed class ExpiringNote : Entity
     {
         public string Code { get; set; } = "";

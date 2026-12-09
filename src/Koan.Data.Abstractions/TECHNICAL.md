@@ -18,7 +18,7 @@ validation:
 - `IDataRepository<TEntity, TKey>` owns key reads, writes, bulk operations, readiness, and repository
   creation semantics.
 - `IQueryRepository<TEntity, TKey>` accepts one structured `QueryDefinition` and returns a
-  `RepositoryQueryResult<TEntity>` that reports which query axes the provider handled.
+  `RepositoryQueryResult<TEntity>` that carries the receipt Koan checks the store against (filter, window, count).
 - Adapters declare optional behavior through typed interfaces and `DataCapabilities`; consumers
   negotiate those facts instead of inferring support from a provider name.
 
@@ -149,11 +149,14 @@ validation:
 
 - Data.Core plans pushdown and residual work. An adapter translates and executes the filter it is
   given; it does not invent a second query planner.
-- An adapter reports filter, sort, pagination, projection, total, and count execution independently. Data validates
-  the receipt before fallback or public materialization. A false handled flag is a contract failure, not permission
-  for a silent retry.
-- Data owns the only correctness order: provider candidates, residual predicate, unhandled sort, true total,
-  pagination, projection, then application-visible Lifecycle. Candidate rows discarded by those stages do not emit
+- The read window (order, seek and take) is one axis. A store declares per order, through `IStoreQuery.Window`
+  (`WindowSupport`), whether it judges that order and where it places nulls. Data sends the window only for an order
+  the store declared; the store applies the order, the seek and the take whole and reports `WindowApplied`. Koan judges
+  every window the store declines. No adapter reports a sort or a page on its own.
+- An adapter reports filter, window, projection, total, and count execution. Data validates the receipt before
+  fallback or public materialization. A false handled flag is a contract failure, not permission for a silent retry.
+- Data owns the only correctness order: provider candidates, residual predicate, a declined window's order, true
+  total, pagination, projection, then application-visible Lifecycle. Candidate rows discarded by those stages do not emit
   load callbacks.
 - `QueryDefinition.CountStrategy == null` means no total was requested. Pagination alone must not
   cause an adapter to add count work.

@@ -208,6 +208,10 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
         return walked.MatchesNone ? new BsonDocument("$expr", false) : (walked.Node ?? new BsonDocument());
     }
 
+    /// <summary>Whether MongoDB orders by every term of <paramref name="order"/> (the window is applied whole or not at all).</summary>
+    internal bool Orders(IReadOnlyList<SortSpec> order)
+        => order.Count == 0 || Sort(order, enveloped: false).HandledCount == order.Count;
+
     internal MongoQueryPlan Compile(
         QueryDefinition query,
         Func<CounterpartQueryTarget, string>? resolveCounterpart,
@@ -217,7 +221,11 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
         var relational = Filter.HasCounterpart(query.Filter);
         if (!relational)
         {
-            var walked = query.Filter is null ? null : FilterWalker.Walk(query.Filter, this, typeof(TEntity));
+            // The window (order, seek, take) is applied whole: the order spelled in full, the seek joined to the filter.
+            var (orderCount, sortDef, computed, sortDoc) = Sort(query.Sort, enveloped: false);
+            var canSort = orderCount == query.Sort.Count;
+            var filter = canSort ? Koan.Data.Core.Querying.StoreWindow.FilterWithSeek(query) : query.Filter;
+            var walked = filter is null ? null : FilterWalker.Walk(filter, this, typeof(TEntity));
             if (walked is { MatchesNone: true })
             {
                 return new MongoQueryPlan(
@@ -226,8 +234,7 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
                     0,
                     0,
                     FilterHandled: true,
-                    query.Sort.ToFrozenSet(),
-                    query.HasPagination,
+                    WindowApplied: query.HasWindow && canSort,
                     query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
                     new BsonDocument("$expr", false),
                     null,
@@ -239,12 +246,9 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
 
             var filterHandled = walked?.Residual is null;
             var filterDoc = walked?.Node ?? new BsonDocument();
-            var (orderCount, sortDef, computed, sortDoc) = Sort(query.Sort, enveloped: false);
-            var canSort = orderCount == query.Sort.Count;
-            var handledSort = canSort ? query.Sort.ToFrozenSet() : FrozenSet<SortSpec>.Empty;
-            var canPage = filterHandled && canSort;
-            var limit = hardLimit ?? (query.HasPagination && canPage ? query.EffectivePageSize() : (int?)null);
-            var skip = hardLimit is null && query.HasPagination && canPage ? query.EffectiveOffset() : 0;
+            var windowApplied = query.HasWindow && canSort && filterHandled;
+            var limit = hardLimit ?? (query.HasPagination && windowApplied ? query.EffectivePageSize() : (int?)null);
+            var skip = hardLimit is null && query.HasPagination && windowApplied ? query.EffectiveOffset() : 0;
             var projection = BuildProjection(query.Select);
             return new MongoQueryPlan(
                 filterDoc,
@@ -252,8 +256,7 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
                 skip,
                 limit,
                 filterHandled,
-                handledSort,
-                query.HasPagination && canPage,
+                windowApplied,
                 filterHandled && query.CountStrategy is not null ? CountExecutionKind.Exact : CountExecutionKind.None,
                 filterDoc,
                 computed,
@@ -268,7 +271,7 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
         {
             new("$replaceRoot", new BsonDocument("newRoot", new BsonDocument(Envelope, "$$ROOT")))
         };
-        if (MandatoryRowPredicate(query.Filter!) is { } mandatory)
+        if (MandatoryRowPredicate(Koan.Data.Core.Querying.StoreWindow.FilterWithSeek(query)!) is { } mandatory)
             prefixStages.Insert(0, new BsonDocument("$match", TranslateSimpleFilter(mandatory)));
 
         var leaves = new Dictionary<BoundSameIdInFilter, string>();
@@ -321,7 +324,7 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
             _ => throw new NotSupportedException($"MongoDB does not support filter node '{f.GetType().Name}'.")
         };
 
-        var matchDoc = VisitCounterpart(query.Filter!);
+        var matchDoc = VisitCounterpart(Koan.Data.Core.Querying.StoreWindow.FilterWithSeek(query)!);
         prefixStages.Add(new BsonDocument("$match", matchDoc));
 
         var (cpOrderCount, cpSortDef, cpComputed, cpSortDoc) = Sort(query.Sort, enveloped: true);
@@ -336,8 +339,7 @@ internal sealed class MongoBsonSpelling<TEntity, TKey>(
             cpSkip,
             cpLimit,
             FilterHandled: true,
-            query.Sort.ToFrozenSet(),
-            query.HasPagination,
+            WindowApplied: query.HasWindow,
             query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
             matchDoc,
             cpComputed,
@@ -513,8 +515,7 @@ internal sealed record MongoQueryPlan(
     int Skip,
     int? Limit,
     bool FilterHandled,
-    IReadOnlySet<SortSpec> SortHandled,
-    bool PaginationHandled,
+    bool WindowApplied,
     CountExecutionKind CountExecution,
     BsonDocument FilterDocument,
     BsonDocument? Computed,

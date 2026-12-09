@@ -6,7 +6,7 @@ namespace Koan.Data.Connector.DynamoDb.Tests.Specs.Filtering;
 /// DynamoDB derivation of the shared filter oracle (ARCH-0079). The adapter answers the whole corpus itself —
 /// it scans the table and evaluates every operator, element-LIKE included, with the framework's evaluator — so
 /// convergence is hosted unconditionally. The pushdown guard is NOT hosted, by design: DynamoDB executes no
-/// filter for this adapter, every receipt says <c>MaterializedAllCandidates</c>, and the framework records the
+/// filter for this adapter, its store judges no window, and the framework records the
 /// unbounded read as a <c>koan.data.query.fallback</c> fact. That fact is the declared limit, and the
 /// residual-honesty cell below proves it is recorded — silence would be the defect.
 /// </summary>

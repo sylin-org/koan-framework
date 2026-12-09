@@ -1,6 +1,7 @@
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sorting;
 
 namespace Koan.Data.Abstractions.Stores;
 
@@ -11,7 +12,13 @@ public interface IStoreQuery<TEntity, TKey>
 {
     FilterSupport FilterSupport { get; }
     FilterExecutionProfile FilterExecution { get; }
-    bool SupportsBoundedPaging => false;
+    /// <summary>
+    /// The orders this store judges, whole: the comparison (the order and a seek over its members) and the take with
+    /// it. <see cref="Query"/> receives a window only for an order this declares, applies all of it, and reports
+    /// <see cref="RepositoryQueryResult{TEntity}.WindowApplied"/>; any other order Koan judges over the store's
+    /// filtered candidates.
+    /// </summary>
+    WindowSupport Window { get; }
     bool SupportsOptimizedCount => false;
     bool SupportsProjection => false;
 

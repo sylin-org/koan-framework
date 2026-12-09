@@ -1,15 +1,22 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Core.Execution;
+using Koan.Data.Core.Pipeline.Reads;
 
 namespace Koan.Data.Core.Polymorphism;
 
 /// <summary>
 /// Exact-variant CRUD view over one root semantic repository. It never selects or constructs a physical adapter.
+/// <para>A variant's set read is its root's read (R86): the root's read executor answers it, with the variant's membership
+/// and the caller's filter (named in the variant's own members) as a Koan-only predicate after the cut. Set mutations
+/// (<c>DeleteAll</c>, <c>RemoveAll</c>) stay the root's alone.</para>
 /// </summary>
 internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
     IDataRepository<TVariant, TKey>,
     IInsertOnlyRepository<TVariant, TKey>,
     IQueryRepository<TVariant, TKey>,
+    IDataQueryBoundary<TVariant, TKey>,
     IHasDataCapabilities,
     Routing.IRoutedRepository
     where TRoot : class, IEntity<TKey>
@@ -122,15 +129,87 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
     public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
         => throw SetOperation(nameof(RemoveAll));
 
-    public Task<RepositoryQueryResult<TVariant>> Query(
+    private IDataQueryBoundary<TRoot, TKey> Reader
+        => _root() as IDataQueryBoundary<TRoot, TKey>
+           ?? throw new NotSupportedException(
+               $"The root repository for {typeof(TVariant).Name} is not the Entity pipeline, so it cannot read the variant's rows.");
+
+    /// <summary>The variant's membership and the caller's filter over the variant, as one Koan-only predicate over root rows;
+    /// <paramref name="also"/> is a predicate the caller adds.</summary>
+    private static Func<TRoot, bool> Admit(Filter? filter, Func<TVariant, bool>? also = null)
+    {
+        var matches = filter is null ? null : InMemoryFilterEvaluator.Compile<TVariant>(filter);
+        return row => row is TVariant variant && (matches is null || matches(variant)) && (also is null || also(variant));
+    }
+
+    /// <summary>The root's definition of a variant read: the window and partition stay, the filter becomes Koan's.</summary>
+    private static QueryDefinition RootQuery(QueryDefinition query) => query.Where(null);
+
+    public async Task<RepositoryQueryResult<TVariant>> Query(
         QueryDefinition query,
         CancellationToken ct = default)
-        => throw SetOperation(nameof(Query));
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var read = await Read(new WindowRequest(
+            query.Seek is not null ? ReadVerb.Keyset : query.HasPagination ? ReadVerb.Page : ReadVerb.List, query), null, ct)
+            .ConfigureAwait(false);
+        return new RepositoryQueryResult<TVariant>
+        {
+            Items = read.Items,
+            FilterHandled = query.Filter is not null,
+            WindowApplied = query.HasWindow,
+            TotalCount = query.CountStrategy is null ? null : read.Total,
+            CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
+            ReadEvidence = read.Evidence
+        };
+    }
 
     public Task<CountResult> Count(
         QueryDefinition query,
         CancellationToken ct = default)
-        => throw SetOperation(nameof(Count));
+        => Count(query, null, ct);
+
+    public async Task<WindowRead<TVariant>> Read(WindowRequest request, Func<TVariant, bool>? admit = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var read = await Reader.Read(request with { Query = RootQuery(request.Query) }, Admit(request.Query.Filter, admit), ct)
+            .ConfigureAwait(false);
+        return read.As<TVariant>();
+    }
+
+    public async IAsyncEnumerable<TVariant> Stream(
+        QueryDefinition query,
+        int? batchSize,
+        Func<IDisposable>? enter = null,
+        Func<TVariant, bool>? admit = null,
+        Action<ReadPlan>? planned = null,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await foreach (var row in Reader.Stream(RootQuery(query), batchSize, enter, Admit(query.Filter, admit), planned, ct)
+                           .WithCancellation(ct).ConfigureAwait(false))
+            yield return (TVariant)(object)row;
+    }
+
+    public Task<CountResult> Count(QueryDefinition query, Func<TVariant, bool>? admit, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return Reader.Count(RootQuery(query), Admit(query.Filter, admit), ct);
+    }
+
+    public async IAsyncEnumerable<TVariant> UnorderedStream(
+        QueryDefinition query,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await foreach (var row in Stream(query, null, ct: ct).WithCancellation(ct).ConfigureAwait(false))
+            yield return row;
+    }
+
+    public Task MaterializeVisible(IReadOnlyList<TVariant> entities, CancellationToken ct = default)
+        => Reader.MaterializeVisible(entities.Cast<TRoot>().ToArray(), ct);
+
+    public ValueTask MaterializeVisible(TVariant entity, CancellationToken ct = default)
+        => Reader.MaterializeVisible(AsRoot(entity), ct);
 
     public IBatchSet<TVariant, TKey> CreateBatch()
     {

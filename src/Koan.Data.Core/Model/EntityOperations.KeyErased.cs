@@ -109,28 +109,20 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityKeyErased
     {
         ArgumentNullException.ThrowIfNull(foreignKeyFilter);
         ArgumentNullException.ThrowIfNull(admit);
+        // A feed continues by seek past the last row it read, so rows the caller admits not (they are being deleted by
+        // the caller) never hide the admitted rows after them (R85).
         var batchSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
-        while (true)
+        var toDelete = new List<TKey>(batchSize);
+        await foreach (var row in Data<TEntity, TKey>.QueryStream(QueryDefinition.All.Where(foreignKeyFilter), batchSize, ct).ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
-            var query = QueryDefinition.All
-                .Where(foreignKeyFilter)
-                .WithPagination(1, batchSize)
-                .WithCountStrategy(null);
-            var rows = await Data<TEntity, TKey>.All(query, ct).ConfigureAwait(false);
-            if (rows.Count == 0) break;
-
-            var toDelete = new List<TKey>(rows.Count);
-            foreach (var row in rows)
-            {
-                if (admit(row.Id))
-                    toDelete.Add(row.Id);
-            }
-
-            if (toDelete.Count == 0) break;
-            await Data<TEntity, TKey>.DeleteMany(toDelete, ct).ConfigureAwait(false);
-            if (rows.Count < batchSize) break;
+            if (!admit(row.Id)) continue;
+            toDelete.Add(row.Id);
+            if (toDelete.Count < batchSize) continue;
+            await Data<TEntity, TKey>.DeleteMany(toDelete.ToArray(), ct).ConfigureAwait(false);
+            toDelete.Clear();
         }
+        if (toDelete.Count > 0)
+            await Data<TEntity, TKey>.DeleteMany(toDelete, ct).ConfigureAwait(false);
     }
 
     public async Task SetNullByParentIds(Filter foreignKeyFilter, Action<object, object?> setForeignKey, CancellationToken ct)
@@ -138,22 +130,17 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityKeyErased
         ArgumentNullException.ThrowIfNull(foreignKeyFilter);
         ArgumentNullException.ThrowIfNull(setForeignKey);
         var batchSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
-        while (true)
+        var rows = new List<TEntity>(batchSize);
+        await foreach (var row in Data<TEntity, TKey>.QueryStream(QueryDefinition.All.Where(foreignKeyFilter), batchSize, ct).ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
-            var query = QueryDefinition.All
-                .Where(foreignKeyFilter)
-                .WithPagination(1, batchSize)
-                .WithCountStrategy(null);
-            var rows = await Data<TEntity, TKey>.All(query, ct).ConfigureAwait(false);
-            if (rows.Count == 0) break;
-
-            foreach (var row in rows)
-                setForeignKey(row, null);
-
-            await Data<TEntity, TKey>.UpsertMany(rows, ct).ConfigureAwait(false);
-            if (rows.Count < batchSize) break;
+            setForeignKey(row, null);
+            rows.Add(row);
+            if (rows.Count < batchSize) continue;
+            await Data<TEntity, TKey>.UpsertMany(rows.ToArray(), ct).ConfigureAwait(false);
+            rows.Clear();
         }
+        if (rows.Count > 0)
+            await Data<TEntity, TKey>.UpsertMany(rows, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> LoadByParentIds<TParent, TParentKey>(

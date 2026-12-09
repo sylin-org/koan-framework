@@ -30,7 +30,7 @@ inherits the specs. Record pass counts and any reasoned skip per spec.
 ### Hosting truth the primer does not tell you
 
 - `FilterConvergence.AssertConverges` (correctness) is unconditional — host it always. `FilterConvergence.AssertPushesDown` (pushdown guard) **fails on any residual**: the coordinator records a `koan.data.query.fallback` fact whenever the floor finishes an axis. A store with declared limits (e.g. no JSON functions) cannot host the guard over the full corpus; host instead (1) convergence, (2) the guard over a scalar-only query set the store really lowers, and (3) a residual-honesty spec proving a collection filter records the fallback fact — silence is the defect, residual is the declared limit.
-- An adapter that answers reads by materializing every candidate (`MaterializedAllCandidates = true`, e.g. a key/value store executing a full Scan) always records the `koan.data.query.fallback` fact. It hosts the convergence and residual-honesty cells and never the pushdown guard.
+- An adapter that answers reads by materializing every candidate (a store with no `IStoreQuery`, e.g. a key/value store answered by a full Scan through `PrimitivePath`) always records the `koan.data.query.fallback` fact. It hosts the convergence and residual-honesty cells and never the pushdown guard.
 - The `ManagedFieldNoLeak` kit expects a scoped delete of another scope's row to report Missing (`false` for a single delete, `BatchItemOutcome.Missing` in a batch), not to throw.
 - `SortPushdownConvergence`: host `AssertScalarOrderingConverges` + `AssertPages` always; `AssertConverges` (collection-aggregate order) only if the store can compute it; `AssertNothingFallsBack` and `AssertStreams` only if streaming is announced.
 - Managed isolation (the AODB row cell) is fail-closed by design: `RepositoryFacade.RequireScopeForRead` refuses a scoped read whose managed predicate is not fully store-pushed. RowScoped is a REQUIRED token — an adapter cannot skip its way out; the managed predicate must lower in SQL.
@@ -157,9 +157,9 @@ interfaces the exemplar carries: `IRawQueryRepository`, `IOptimizedDataRepositor
 when the store holds one native transaction across awaited calls), and
 `ILexicalSearchRepository<TEntity, TKey>` (`IFullTextSearchRepository` in DATA-0175, paired with
 `DataCaps.Query.FullText` / `DataCaps.Query.Lexical` when the store maintains a synchronous
-full-text index over `[Searchable]` properties). (`IBoundedQueryRepository` + the
+full-text index over `[Searchable]` properties). (`IBoundedStoreQuery` + the
 `ProviderBoundedPaging` token are earned streaming — an adapter that does not announce streaming
-fails closed automatically, which the AODB suite proves.) Declare `DataCaps.Retention.TtlIndex` only
+has its streams served by Koan over one read, the `koan-judged` read-plan fact, and refused only when the caller marks bounded paging `Required`.) Declare `DataCaps.Retention.TtlIndex` only
 when the store natively expires `[Ttl]` / `[ExpiresAfter]` / `[Index(Ttl = true)]` rows. The
 substrate consumes — copy the exemplar's wiring, do not reinvent it:
 
@@ -187,9 +187,11 @@ Behavior each repository must show (B-01–B-08): identity/value round-trips wit
 drift; `GetMany` one slot per input in order, `null` for missing; upsert/delete correct outcomes;
 `UpsertMany`/`DeleteMany`/`DeleteAll`/`RemoveAll(strategy)` scoped, cancellable, honest counts;
 `CreateBatch` incl. deferred `Update(id, mutate)` semantics; query/count over the complete pushable
-definition with accurate receipts (`FilterHandled`, `SortHandled`, `PaginationHandled`,
-`CountExecution`); unsupported operations reject before unbounded work. Sort: append the identity as
-stable tiebreaker; state NULLS placement explicitly per dialect. Remove: `Fast` demands
+definition with accurate receipts (`FilterHandled`, `WindowApplied`, `CountExecution`), the window
+(order, seek and take) declared per order through `IStoreQuery.Window` and applied whole or not at all; unsupported operations reject before unbounded work. Sort: append the identity as
+stable tiebreaker; state NULLS placement explicitly per dialect and declare it once as the window's
+`NullPlacement` (`Low` or `High`). Declare it now; from card RW7 a seek continues within or past the null block by it,
+and Koan judges any seek that can meet a null when the store leaves it `Undeclared`. Remove: `Fast` demands
 SchemaOrAdmin; `Optimized` may downgrade honestly.
 
 ### Step 8 — Earned capabilities, each with its cell
@@ -253,5 +255,5 @@ correctively, claims match facts and docs.
   A container fixture whose wait strategy waits for an image HEALTHCHECK that does not exist hangs
   forever with no message — wait on the port or a command instead, and run the xunit v3 exe directly
   for live output when `dotnet test` buffers everything.
-- **Read receipts before believing claims.** `SortHandled`/`PaginationHandled` receipts are the proof
-  pushdown happened; a green suite with silent in-memory fallback proves nothing.
+- **Read the declaration before believing claims.** `IStoreQuery.Window.Judges(order)` and the
+  `WindowApplied` receipt are the proof the store ordered, sought and took the page; a green suite with silent in-memory fallback proves nothing.

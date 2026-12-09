@@ -31,11 +31,6 @@ internal sealed class KoanHeadersOperationTransformer : IOpenApiOperationTransfo
             }
 
             EnsureHeader(response, KoanWebConstants.Headers.KoanTraceId, "Trace correlation id for this response.");
-
-            if (string.Equals(context.Description?.HttpMethod, HttpMethods.Get, StringComparison.OrdinalIgnoreCase))
-            {
-                EnsureHeader(response, "Koan-InMemory-Paging", "true when in-memory pagination fallback occurred.", JsonSchemaType.Boolean);
-            }
         }
 
         return Task.CompletedTask;

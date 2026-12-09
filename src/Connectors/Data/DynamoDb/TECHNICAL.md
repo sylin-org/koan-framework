@@ -57,8 +57,8 @@ exemplar and the Redis key/value exemplar.
   never needs to understand it, because DynamoDB never filters it.
 - **Scan execution, declared.** No `FilterExpression` is pushed. Queries and counts scan the table
   completely and the adapter evaluates the whole filter — managed isolation fields included — with the
-  framework's evaluator, then orders and pages with the framework sorter. The receipts say so
-  (`FilterExecutionKind.Scan`, `MaterializedAllCandidates`). This is the Redis key/value exemplar's
+  framework's evaluator, then orders and pages with the framework sorter. The facts say so
+  (`FilterExecutionKind.Scan`, a materialised read). This is the Redis key/value exemplar's
   posture, and it is what keeps the row-isolation predicate enforced at the adapter rather than in
   caller memory. Bounded by `MaxScanItems`. Because every read materializes all candidates, the framework
   records a `koan.data.query.fallback` fact for it; the filter pushdown guard is therefore not hosted, and a

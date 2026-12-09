@@ -25,7 +25,7 @@ var canStreamByPages = capabilities.BoundedPaging;
 ```
 
 `QueryDefinition` carries the structured candidate filter, sort, projection, page, partition, and count intent.
-`RepositoryQueryResult<TEntity>` reports which axes the provider actually handled. Consumers negotiate those facts;
+`RepositoryQueryResult<TEntity>` carries the rows and the receipt Koan checks the store against (filter, window, count). Consumers negotiate those facts;
 they do not infer guarantees from an adapter name.
 
 Receipts are executable truth. A result reports handled filter, sort, page, projection, and count work separately;

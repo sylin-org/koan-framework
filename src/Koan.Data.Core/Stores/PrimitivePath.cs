@@ -9,6 +9,7 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Core.Failures;
@@ -86,6 +87,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         _binding.AttachLifecycle(store as IDataTargetLifecycle);
 
         var name = store.GetType().Name;
+        var window = _query?.Window ?? WindowSupport.None;
         var filterExecution = _query is not null
             ? _query.FilterExecution
             : new FilterExecutionProfile(
@@ -105,7 +107,10 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
             RawQuery = _rawQuery is not null,
             FilterSupport = _query is not null ? _query.FilterSupport : FilterSupport.Full,
             FilterExecution = filterExecution,
-            BoundedPaging = _query is { SupportsBoundedPaging: true },
+            // A store without a query engine declines every window: Koan judges the order, the seek and the take over the
+            // candidates its scan returns.
+            Window = window,
+            BoundedPaging = window.Judges(IdentityOrder()),
             BoundedCandidates = true,
             FastCount = _fastCount is not null,
             OptimizedCount = _query is { SupportsOptimizedCount: true },
@@ -228,16 +233,17 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         if (_query is { } native)
             return await Call(operation, DataOperationEffect.Read, () => native.Query(query, container, ct)).ConfigureAwait(false);
 
-        var skip = query.EffectiveOffset();
+        // No query engine: the store applies the filter over its scan and declines the window, which Koan judges.
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
         var eligible = new List<TEntity>();
-        await foreach (var record in ScanRecords(operation, new ScanRequest(query.PageSize), container, ct)
+        await foreach (var record in ScanRecords(operation, new ScanRequest(), container, ct)
                            .WithCancellation(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
             if (match is null || match(record)) eligible.Add(record.Entity);
         }
-        return Shape(query, eligible, skip, ct);
+        QueryFallbackFacts.RecordNoQueryEngine<TEntity>();
+        return Candidates(query, eligible);
     }
 
     public async Task<CountResult> Count(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
@@ -269,7 +275,10 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCandidates);
         var skip = query.EffectiveOffset();
-        var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
+        // Koan's bounded read stands in for the store's, so it applies the window whole: the seek joins the filter.
+        var match = (query.HasWindow ? StoreWindow.FilterWithSeek(query) : query.Filter) is { } filter
+            ? StoredRecordFilter.Compile<TEntity>(filter)
+            : null;
         var eligible = new List<TEntity>();
         var examined = 0;
         await foreach (var record in ScanRecords(operation, new ScanRequest(maxCandidates), Container(operation), ct)
@@ -277,11 +286,11 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         {
             ct.ThrowIfCancellationRequested();
             if (examined == maxCandidates)
-                return new([], examined == int.MaxValue ? examined : examined + 1, CandidateLimitExceeded: true);
+                return new([], examined == int.MaxValue ? examined : examined + 1, CandidateLimitExceeded: true) { WindowApplied = query.HasWindow };
             examined++;
             if (match is null || match(record)) eligible.Add(record.Entity);
         }
-        return new(Shape(query, eligible, skip, ct).Items, examined, CandidateLimitExceeded: false);
+        return new(Shape(query, eligible, skip, ct), examined, CandidateLimitExceeded: false) { WindowApplied = query.HasWindow };
     }
 
     public async IAsyncEnumerable<TEntity> Scan(
@@ -298,24 +307,31 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         }
     }
 
-    private static RepositoryQueryResult<TEntity> Shape(
-        QueryDefinition query, List<TEntity> eligible, int skip, CancellationToken ct)
+    /// <summary>The filtered candidates of a store without a query engine: no window applied, a count when one was asked.</summary>
+    private static RepositoryQueryResult<TEntity> Candidates(QueryDefinition query, List<TEntity> eligible)
+        => new()
+        {
+            Items = eligible,
+            FilterHandled = query.HasFilter,
+            TotalCount = query.CountStrategy is null ? null : eligible.Count,
+            CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact
+        };
+
+    /// <summary>A bounded candidate read orders and pages the rows it examined, as its caller asked.</summary>
+    private static IReadOnlyList<TEntity> Shape(QueryDefinition query, List<TEntity> eligible, int skip, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var sorted = QueryStreamCoordinator.EnsureTotalOrder<TEntity, TKey>(query);
+        var sorted = query.WithSort(TotalOrder.Of(typeof(TEntity), query.Sort));
         var ordered = InMemorySorter.Apply(eligible, sorted.Sort);
         ct.ThrowIfCancellationRequested();
-        var page = query.HasPagination ? ordered.Skip(skip).Take(query.EffectivePageSize()).ToArray() : ordered;
-        return new RepositoryQueryResult<TEntity>
-        {
-            Items = page,
-            FilterHandled = query.HasFilter,
-            SortHandled = query.Sort.ToHashSet(),
-            PaginationHandled = query.HasPagination,
-            TotalCount = query.CountStrategy is null ? null : eligible.Count,
-            CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
-            MaterializedAllCandidates = true
-        };
+        return query.HasPagination ? ordered.Skip(skip).Take(query.EffectivePageSize()).ToArray() : ordered;
+    }
+
+    private static IReadOnlyList<SortSpec> IdentityOrder()
+    {
+        var identity = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property;
+        return [new SortSpec(new MemberPath(typeof(TEntity), [identity], identity.PropertyType, traversesCollection: false,
+            collectionSegmentIndex: -1), Desc: false)];
     }
 
     public Task<TResult> Execute<TResult>(DataOperationContext operation, Instruction instruction, CancellationToken ct)

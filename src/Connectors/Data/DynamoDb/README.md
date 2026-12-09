@@ -68,11 +68,11 @@ AWS publishes no prebuilt emulator image; the test project builds one from AWS's
 | Keyed reads and writes (`Get`, `GetMany`, `Save`, `Remove`) | declared; native `GetItem`/`BatchGetItem`/`PutItem`/`DeleteItem`, consistent reads |
 | Bulk upsert / delete | declared; `BatchWriteItem` in chunks of 25, unprocessed items retried with backoff |
 | Filters (full operator set) | declared as **Scan** execution: the adapter reads the whole table and evaluates with the framework's evaluator — DynamoDB filters nothing, and every such read records a `koan.data.query.fallback` fact ("not bounded") |
-| Sort and paging | performed by the adapter over the scanned set (`MaterializedAllCandidates`), not by DynamoDB |
+| Sort and paging | performed by Koan over the scanned set (the read is recorded as materialised), not by DynamoDB |
 | Row, container, and database isolation | declared; the managed isolation predicate is evaluated inside the adapter, guarded writes are conditional on the item fence |
 | Conditional replace | declared; compare-and-set on the item fence |
 | Atomic batch | **not declared** — `BatchWriteItem` commits per item; outcomes are complete |
-| Provider-bounded paging (streams) | **not declared** — streaming rejects before the first item |
+| Provider-bounded paging (streams) | **not declared** — a stream is served by Koan over one read of the candidates (the `koan-judged` read-plan fact), and refused only when the caller marks bounded paging `Required` |
 | Explicit mapping plans | **refused** at construction |
 
 ## Limits

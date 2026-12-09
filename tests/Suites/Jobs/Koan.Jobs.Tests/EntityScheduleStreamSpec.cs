@@ -35,7 +35,7 @@ public sealed class EntityScheduleStreamSpec
         rows.QueryCalls.Should().BeGreaterThan(1, "a batch of two over five rows takes more than one read");
         var fact = StreamFact(host);
         fact.State.Should().Be(KoanFactState.Selected);
-        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.ProviderBoundedPaging);
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.StoreJudgedRead);
     }
 
     [Fact]
@@ -76,10 +76,11 @@ public sealed class EntityScheduleStreamSpec
     private static IEnumerable<StreamedItem> Rows(int count)
         => Enumerable.Range(1, count).Select(index => new StreamedItem { Id = index.ToString("D4"), Active = true });
 
+    /// <summary>The read plan's one fact for the schedule's identity-ordered stream (card RW4).</summary>
     private static KoanFact StreamFact(JobsHarness host)
         => host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts.Single(fact =>
-            fact.Code == Constants.Diagnostics.Codes.StreamExecution
-            && fact.Subject.EndsWith(nameof(StreamedItem), StringComparison.Ordinal));
+            fact.Code == Constants.Diagnostics.Codes.ReadPlan
+            && fact.Subject.EndsWith($"{nameof(StreamedItem)}:stream:+Id", StringComparison.Ordinal));
 
     [DataAdapter(ScheduleStreamStoreFactory.ProviderId)]
     internal sealed class StreamedItem : Entity
@@ -126,15 +127,15 @@ public sealed class EntityScheduleStreamSpec
     {
         public FilterSupport FilterSupport => FilterSupport.Full;
         public FilterExecutionProfile FilterExecution { get; } = new(FilterExecutionKind.Native, SupportsBoundedCandidates: true);
-        public bool SupportsBoundedPaging => true;
+        public Koan.Data.Abstractions.Sorting.WindowSupport Window { get; } = new(static _ => true, Koan.Data.Abstractions.Sorting.NullPlacement.Low);
 
         public Task<RepositoryQueryResult<StreamedItem>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
             rows.QueryCalls++;
             IEnumerable<StreamedItem> selected = rows.Items.ToList();
-            if (query.Filter is not null)
-                selected = selected.Where(InMemoryFilterEvaluator.Compile<StreamedItem>(query.Filter));
+            if (StoreWindow.FilterWithSeek(query) is { } filter)
+                selected = selected.Where(InMemoryFilterEvaluator.Compile<StreamedItem>(filter));
             var ordered = InMemorySorter.Apply(selected.ToList(), query.Sort);
             IReadOnlyList<StreamedItem> page = query.HasPagination
                 ? ordered.Skip(query.EffectiveOffset()).Take(query.EffectivePageSize() + (rows.ReturnOneExtraRow ? 1 : 0)).ToList()
@@ -144,8 +145,7 @@ public sealed class EntityScheduleStreamSpec
                 Items = page,
                 FilterHandled = query.Filter is not null,
                 CountExecution = CountExecutionKind.None,
-                PaginationHandled = query.HasPagination,
-                SortHandled = new HashSet<Koan.Data.Abstractions.Sorting.SortSpec>(query.Sort)
+                WindowApplied = query.HasWindow
             });
         }
 

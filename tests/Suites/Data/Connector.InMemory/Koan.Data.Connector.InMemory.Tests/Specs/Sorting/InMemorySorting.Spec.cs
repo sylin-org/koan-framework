@@ -83,7 +83,7 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
     }
 
     [Fact]
-    public async Task Exact_pages_include_all_eligible_rows_and_bounded_candidates_refuse_a_sorted_prefix()
+    public async Task Exact_pages_include_all_eligible_rows()
     {
         RequireBackingStore();
         await using var host = await Boot();
@@ -97,23 +97,10 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
             new Widget { Id = "0", Priority = 0 }
         ], ct);
 
-        var query = QueryDefinition.All.WithSort<Widget>("Priority").WithPagination(1, 2).WithCountStrategy(CountStrategy.Exact);
         var page = await Widget.Page(1, 2, by => by.OrderBy(widget => widget.Priority), ct);
         page.Select(widget => widget.Id).Should().Equal("0", "1");
         var next = await Widget.Page(2, 2, by => by.OrderBy(widget => widget.Priority), ct);
         next.Select(widget => widget.Id).Should().Equal("2", "3");
-
-        var repository = host.Services.GetRequiredService<IDataService>().GetRepository<Widget, string>();
-        var bounded = (IBoundedQueryRepository<Widget, string>)repository;
-        var overflow = await bounded.QueryBoundedCandidates(query, 2, ct);
-        overflow.CandidateLimitExceeded.Should().BeTrue();
-        overflow.CandidatesExamined.Should().Be(3);
-        overflow.Items.Should().BeEmpty();
-
-        var complete = await bounded.QueryBoundedCandidates(query, 5, ct);
-        complete.CandidateLimitExceeded.Should().BeFalse();
-        complete.CandidatesExamined.Should().Be(5);
-        complete.Items.Select(widget => widget.Id).Should().Equal("0", "1");
     }
 
     [Fact]

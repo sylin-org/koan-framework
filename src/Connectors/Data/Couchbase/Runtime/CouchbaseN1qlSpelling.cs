@@ -183,35 +183,37 @@ internal sealed class CouchbaseN1qlSpelling : IFilterSpelling<string>
         return $"ANY elementValue IN IFMISSINGORNULL({path}, []) SATISFIES elementValue LIKE {Add("%" + EscapeLike(value) + "%")} END";
     }
 
-    internal (string OrderSql, IReadOnlySet<SortSpec> Handled, bool Ordered) BuildOrder(IReadOnlyList<SortSpec> sorts)
+    /// <summary>The ORDER BY of every term of <paramref name="sorts"/> and the identity, or the identity alone with
+    /// <c>Ordered</c> false when one term cannot be spelled (the window is applied whole or not at all).</summary>
+    internal (string OrderSql, bool Ordered) BuildOrder(IReadOnlyList<SortSpec> sorts)
     {
         if (sorts.Count == 0)
-            return ("META(doc).id ASC", RepositoryQueryResult<object>.NoSortHandled, true);
+            return ("META(doc).id ASC", true);
 
         var parts = new List<string>(sorts.Count + 1);
         foreach (var sort in sorts)
         {
             if (!TypeClassification.IsSimple(sort.Path.ValueType))
-                return ("META(doc).id ASC", RepositoryQueryResult<object>.NoSortHandled, false);
+                return ("META(doc).id ASC", false);
 
             string expr;
             if (sort.Path.TraversesCollection || sort.Aggregation != SortAggregation.None)
             {
                 var aggregate = CollectionOrderValue(sort.Path, sort.Aggregation);
                 if (aggregate is null)
-                    return ("META(doc).id ASC", RepositoryQueryResult<object>.NoSortHandled, false);
+                    return ("META(doc).id ASC", false);
                 expr = aggregate;
             }
             else if (!TryResolveOrderField(sort, out expr))
             {
-                return ("META(doc).id ASC", RepositoryQueryResult<object>.NoSortHandled, false);
+                return ("META(doc).id ASC", false);
             }
 
             parts.Add(expr + (sort.Desc ? " DESC" : " ASC"));
         }
 
         parts.Add("META(doc).id ASC");
-        return (string.Join(", ", parts), sorts.ToHashSet(), true);
+        return (string.Join(", ", parts), true);
     }
 
     internal string ResolveIndexTerm(FieldPath path)

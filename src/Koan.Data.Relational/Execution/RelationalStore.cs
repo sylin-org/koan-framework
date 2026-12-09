@@ -6,6 +6,7 @@ using Koan.Core.Capabilities;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
@@ -141,7 +142,14 @@ public sealed partial class RelationalStore<TEntity, TKey> :
     }
 
     public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
-    public bool SupportsBoundedPaging => true;
+    /// <summary>
+    /// The orders this store judges whole (<see cref="JudgesOrder"/>). Every dialect orders nulls low: one that does not by
+    /// default has its order terms spell <c>NULLS FIRST</c> ascending and <c>NULLS LAST</c> descending
+    /// (<see cref="RelationalDialectExtensions.FormatOrderTerm"/>), so nulls are declared low for all seven stores (owner
+    /// decision O4).
+    /// </summary>
+    public WindowSupport Window => _window ??= new WindowSupport(JudgesOrder, NullPlacement.Low);
+    private WindowSupport? _window;
     public bool SupportsProjection => true;
 
     bool IDataTargetLifecycle.ProvisionConsent => _bindingPlan.BaseSchemaPolicy.AllowProductionDdl;

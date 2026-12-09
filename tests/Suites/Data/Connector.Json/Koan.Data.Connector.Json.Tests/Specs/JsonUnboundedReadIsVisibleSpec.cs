@@ -10,6 +10,9 @@ namespace Koan.Data.Connector.Json.Tests.Specs;
 /// compose. The defect was silence. Because the floor applies every axis itself, no axis fell back, so the
 /// coordinator's in-memory-fallback fact never fired for precisely the adapter where everything is in memory.
 /// An application could not tell a bounded read from an unbounded one by asking.</para>
+///
+/// <para>The floor declines the window, so a sorted page is two decisions made in two places, and two facts: the floor
+/// says it holds no query engine, and Koan says which axes it finished. Neither replaces the other.</para>
 /// </summary>
 public sealed class JsonUnboundedReadIsVisibleSpec(JsonFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<JsonFixture>(fixture, output)
@@ -25,9 +28,14 @@ public sealed class JsonUnboundedReadIsVisibleSpec(JsonFixture fixture, ITestOut
 
         _ = await Data<SortedWidget, string>.Page(1, 2, "Name");
 
-        PushdownGuard.Fallbacks(host.Services).Should().ContainSingle()
+        var facts = PushdownGuard.Fallbacks(host.Services);
+        facts.Should().HaveCount(2);
+        facts.Should().ContainSingle(fact => fact.StartsWith("store:", StringComparison.Ordinal))
             .Which.Should().Contain("was not bounded")
             .And.Contain("no query engine",
                 "the floor materializes every candidate, and the fact must say that rather than name a layer");
+        PushdownGuard.Fallbacks<SortedWidget>(host.Services).Should().ContainSingle()
+            .Which.Should().Contain("was not bounded")
+            .And.Contain("sort, pagination", "Koan judged the window the floor declined");
     }
 }

@@ -2,15 +2,13 @@ using System.Globalization;
 using System.Reflection;
 using Koan.Core.Diagnostics;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core.Model;
-using Koan.Data.Core.Querying;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Core.Relationships;
 
-internal sealed class RelationshipQueryExecutor(IServiceProvider services, IDataService data) : IRelationshipQueryExecutor
+internal sealed class RelationshipQueryExecutor(IServiceProvider services) : IRelationshipQueryExecutor
 {
     public async Task<RelationshipQueryResult<TChild, TKey>> LoadChildren<TParent, TChild, TKey>(
         IReadOnlyCollection<TKey> parentIds,
@@ -64,29 +62,10 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
         var provider = AdapterResolver.ResolveDecisionForEntity<TChild>(services, services.GetRequiredService<DataSourceRegistry>()).Adapter;
         var subject = $"relationship:{typeof(TParent).Name}->{typeof(TChild).Name}.{referenceProperty}";
         var correlation = string.IsNullOrWhiteSpace(correlationId) ? subject : correlationId;
-        var repo = data.GetRepository<TChild, TChildKey>();
-        var queryRepo = repo as IQueryRepository<TChild, TChildKey>
-            ?? throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                Infrastructure.Constants.Diagnostics.Reasons.MissingExecutionProfile,
-                "Route the child entity to a query-capable data adapter.");
-
-        var capabilities = DataCapabilities.For(repo, provider);
-        var filterSupport = capabilities.FilterSupport;
-        var execution = capabilities.FilterExecution;
-
         if (ids.Length == 0)
-        {
-            var emptyMode = execution.Kind switch
-            {
-                FilterExecutionKind.Native => RelationshipExecutionMode.Native,
-                FilterExecutionKind.InMemory => RelationshipExecutionMode.InMemory,
-                FilterExecutionKind.Scan => RelationshipExecutionMode.BoundedScan,
-                _ => RelationshipExecutionMode.BoundedFallback
-            };
             return new RelationshipQueryResult<TParentKey, TChild, TChildKey>(
                 new Dictionary<TParentKey, IReadOnlyList<TChild>>(),
-                new RelationshipExecutionDecision(emptyMode, provider, 0, 0, 0, policy.MaxFallbackCandidates));
-        }
+                new RelationshipExecutionDecision(provider, 0, 0, policy.MaxFallbackCandidates));
 
         var parentDescriptor = EntityDescriptor.For<TParent>();
         var fkEffectiveType = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
@@ -100,107 +79,31 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
         var filter = additionalFilter is null
             ? relationshipFilter
             : Filter.All(relationshipFilter, additionalFilter);
-        var query = QueryDefinition.All.Where(filter);
-        var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(query, filterSupport, typeof(TChild));
 
-        IReadOnlyList<TChild> items;
-        IQueryReadEvidence? readEvidence = null;
-        RelationshipExecutionMode mode;
-        int? candidatesExamined = null;
-
-        switch (execution.Kind)
+        // One read through the Entity verb: the read executor places the filter, judges the comparison, bounds the
+        // examination by the caller's candidate limit (else its result limit) and loads the rows it returns. Where it
+        // judged is the read plan's own fact; this executor decides nothing about the read.
+        var cap = policy.MaxFallbackCandidates ?? policy.MaxResults;
+        var read = await Data<TChild, TChildKey>
+            .QueryWithoutCount(QueryDefinition.All.Where(filter), ct, cap)
+            .ConfigureAwait(false);
+        if (read.ExceededSafetyLimit)
         {
-            case FilterExecutionKind.Native when residual is null:
-                mode = RelationshipExecutionMode.Native;
-                if (policy.MaxResults is { } nativeLimit)
-                {
-                    var count = await queryRepo.Count(adapterQuery, ct).ConfigureAwait(false);
-                    if (count.Value > nativeLimit)
-                        throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                            Infrastructure.Constants.Diagnostics.Reasons.ResultLimit,
-                            $"Narrow the relationship or raise its explicit result limit above {nativeLimit}.", nativeLimit);
-                }
-                var native = await DataQueryExecution<TChild, TChildKey>
-                    .QueryCandidates(repo, queryRepo, adapterQuery, ct)
-                    .ConfigureAwait(false);
-                items = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, native).Page;
-                readEvidence = native.ReadEvidence;
-                break;
-
-            case FilterExecutionKind.InMemory:
-            {
-                mode = RelationshipExecutionMode.InMemory;
-                var raw = await DataQueryExecution<TChild, TChildKey>
-                    .QueryCandidates(repo, queryRepo, adapterQuery, ct)
-                    .ConfigureAwait(false);
-                items = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, raw).Page;
-                break;
-            }
-
-            case FilterExecutionKind.Scan:
-            {
-                if (policy.MaxFallbackCandidates is not { } scanLimit)
-                    throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                        Infrastructure.Constants.Diagnostics.Reasons.UnboundedScan,
-                        "Opt in with RelationshipQueryPolicy.Bounded(maxCandidates), or route the child entity to a native-filter provider.");
-
-                var bounded = repo as IBoundedQueryRepository<TChild, TChildKey>;
-                if (bounded is null || !execution.SupportsBoundedCandidates)
-                    throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                        Infrastructure.Constants.Diagnostics.Reasons.MissingExecutionProfile,
-                        "Use an adapter that advertises provider-enforced bounded candidates or native filtering.");
-
-                var result = await DataQueryExecution<TChild, TChildKey>
-                    .QueryBoundedCandidates(repo, bounded, adapterQuery, scanLimit, ct)
-                    .ConfigureAwait(false);
-                candidatesExamined = result.CandidatesExamined;
-                if (result.CandidateLimitExceeded)
-                    throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                        Infrastructure.Constants.Diagnostics.Reasons.FallbackLimit,
-                        $"Narrow the data set, raise the explicit candidate limit above {scanLimit}, or use native filtering.", scanLimit);
-
-                var raw = AsRepositoryResult(result.Items, adapterQuery.Filter is not null);
-                items = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, raw).Page;
-                mode = RelationshipExecutionMode.BoundedScan;
-                break;
-            }
-
-            case FilterExecutionKind.Native:
-            {
-                var fallbackLimit = policy.MaxFallbackCandidates;
-                if (fallbackLimit is null)
-                    throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                        Infrastructure.Constants.Diagnostics.Reasons.UnboundedScan,
-                        "The adapter cannot push the complete relationship predicate. Opt in to a bounded fallback or use a natively supported predicate.");
-
-                var count = await queryRepo.Count(adapterQuery, ct).ConfigureAwait(false);
-                candidatesExamined = checked((int)Math.Min(count.Value, int.MaxValue));
-                if (count.Value > fallbackLimit.Value)
-                    throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                        Infrastructure.Constants.Diagnostics.Reasons.FallbackLimit,
-                        $"Narrow the predicate, raise the explicit candidate limit above {fallbackLimit.Value}, or use native filtering.", fallbackLimit);
-
-                var raw = await DataQueryExecution<TChild, TChildKey>
-                    .QueryCandidates(repo, queryRepo, adapterQuery, ct)
-                    .ConfigureAwait(false);
-                items = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, raw).Page;
-                mode = RelationshipExecutionMode.BoundedFallback;
-                break;
-            }
-
-            default:
+            if (policy.MaxFallbackCandidates is { } candidateLimit)
                 throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
-                    Infrastructure.Constants.Diagnostics.Reasons.MissingExecutionProfile,
-                    "Use an adapter that declares whether relationship filters are native, in-memory, or safely bounded scans.");
+                    Infrastructure.Constants.Diagnostics.Reasons.FallbackLimit,
+                    $"Narrow the data set, raise the explicit candidate limit above {candidateLimit}, or use native filtering.", candidateLimit);
+            throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
+                Infrastructure.Constants.Diagnostics.Reasons.ResultLimit,
+                $"Narrow the relationship or raise its explicit result limit above {policy.MaxResults}.", policy.MaxResults);
         }
+        var items = read.Items;
+        var readEvidence = read.ReadEvidence;
 
         if (policy.MaxResults is { } resultLimit && items.Count > resultLimit)
             throw Reject<TChild, TChildKey>(provider, subject, correlation, referenceProperty,
                 Infrastructure.Constants.Diagnostics.Reasons.ResultLimit,
                 $"Narrow the relationship or raise its explicit result limit above {resultLimit}.", resultLimit);
-
-        await DataQueryExecution<TChild, TChildKey>.MaterializeVisible(repo, items, ct).ConfigureAwait(false);
-        DataQueryExecution<TChild, TChildKey>.ValidateEvidence(readEvidence, items);
 
         var buckets = ids.ToDictionary(id => id, _ => new List<TChild>());
         foreach (var item in items)
@@ -215,21 +118,9 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
             pair => pair.Key,
             pair => (IReadOnlyList<TChild>)pair.Value.ToArray());
 
-        var reason = mode switch
-        {
-            RelationshipExecutionMode.Native => Infrastructure.Constants.Diagnostics.Reasons.NativeFilter,
-            RelationshipExecutionMode.InMemory => Infrastructure.Constants.Diagnostics.Reasons.InMemoryFilter,
-            RelationshipExecutionMode.BoundedScan => Infrastructure.Constants.Diagnostics.Reasons.BoundedScan,
-            _ => Infrastructure.Constants.Diagnostics.Reasons.BoundedFallback
-        };
-        Record(subject, correlation, KoanFactState.Selected,
-            $"Selected {mode} relationship execution for {typeof(TParent).Name} to {typeof(TChild).Name}.",
-            reason, null);
-
         return new RelationshipQueryResult<TParentKey, TChild, TChildKey>(
             grouped,
-            new RelationshipExecutionDecision(mode, provider, ids.Length, items.Count, candidatesExamined,
-                policy.MaxFallbackCandidates)) { ReadEvidence = readEvidence };
+            new RelationshipExecutionDecision(provider, ids.Length, items.Count, policy.MaxFallbackCandidates)) { ReadEvidence = readEvidence };
     }
 
     internal static object CoerceForForeignKey(object parentKey, Type fkEffectiveType)
@@ -299,14 +190,4 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
             correction,
             "Koan.Data.Core.Relationships",
             correlation));
-
-    private static RepositoryQueryResult<TChild> AsRepositoryResult<TChild>(
-        IReadOnlyList<TChild> items,
-        bool filterHandled)
-        => new()
-        {
-            Items = items,
-            FilterHandled = filterHandled,
-            PaginationHandled = false
-        };
 }

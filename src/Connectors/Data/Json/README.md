@@ -81,7 +81,7 @@ multiple Entity roots or partitions. Token values are encoded as safe path segme
 - Read-only writes fail before filesystem mutation.
 - `External` requires an existing directory and never provisions directories or Entity files.
 - Physical `Map<T>` declarations reject because the connector owns its JSON file shapes.
-- Required atomic batches and provider-bounded Entity streams reject before partial work.
+- Required atomic batches reject before partial work; an Entity stream is served by Koan over one read of the candidates (the `koan-judged` read-plan fact) and refused only when bounded paging is `Required`.
 - In Aggregate layout, the 1,025th canonical Entity/partition file in one host rejects; the fixed 1,024-file ceiling
   keeps aggregate snapshots finite. IndividualFiles retains no record-count-proportional registry.
 

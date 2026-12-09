@@ -102,29 +102,28 @@ public sealed class EntityScheduleSpec
     }
 
     /// <summary>
-    /// A schedule reads through the Entity stream, and a stream refusal is the schedule's failure: it is never turned into an
-    /// unbounded read. A variant stream is refused until card RW4 serves it through its root.
+    /// A schedule reads through the Entity stream. A variant's stream is its root's stream with the variant's membership and
+    /// filter applied by Koan (R86, card RW4), so a variant schedule runs on the variant's due rows.
     /// </summary>
     [Fact]
-    public async Task Entity_Schedule_Every_surfaces_a_stream_refusal_instead_of_reading_everything()
+    public async Task Entity_Schedule_Every_over_a_variant_runs_on_the_variants_due_rows()
     {
-        var ran = 0;
+        var ran = new List<string>();
         await using var host = await JobsHarness.StartInMemory(declare: () => Asset.Video.Schedule.Every(
             TimeSpan.FromMinutes(5),
             where: video => video.Due,
-            action: (_, _) =>
+            action: (video, _) =>
             {
-                ran++;
+                ran.Add(video.Id);
                 return Task.CompletedTask;
             }));
 
         await new Asset.Video { Id = "v1", Due = true }.Save();
+        await new Asset.Video { Id = "v2", Due = false }.Save();
 
-        var sweep = () => host.TriggerDue();
+        await host.TriggerDue();
 
-        (await sweep.Should().ThrowAsync<QueryStreamRejectedException>())
-            .Which.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.UnsupportedVariantStream);
-        ran.Should().Be(0);
+        ran.Should().Equal(["v1"], "the schedule reads the variant's rows that match its filter, and no other");
     }
 
     [Fact]

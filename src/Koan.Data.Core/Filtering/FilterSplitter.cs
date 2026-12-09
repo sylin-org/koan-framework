@@ -82,8 +82,8 @@ public static class FilterSplitter
     /// <see cref="FieldFilter"/> arm <b>never calls <see cref="FieldPathResolver"/></b> (vector
     /// metadata has no CLR type to resolve against) — every leaf is treated as a single metadata key,
     /// and capability is the schemaless single-set <see cref="FilterSupport"/> (Scalar==Collection via
-    /// <see cref="FilterSupport.Uniform"/>). The <c>VectorFilterCoordinator</c> treats any non-empty
-    /// residual as a hard error (no in-memory floor for vectors), so this method only decides
+    /// <see cref="FilterSupport.Uniform"/>). The <c>VectorFilterCoordinator</c> hands any non-empty
+    /// residual to Koan, which evaluates it over widening candidates, so this method only decides
     /// pushable-vs-residual; it never evaluates.
     /// </summary>
     public static FilterSplit Split(Filter filter, FilterSupport caps)

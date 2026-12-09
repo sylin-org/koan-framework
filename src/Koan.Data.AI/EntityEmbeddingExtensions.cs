@@ -5,6 +5,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.AI;
 using Koan.Data.Core;
+using Koan.Data.Core.Querying;
 using Koan.Data.Vector;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -82,11 +83,11 @@ public static class EntityEmbeddingExtensions
 
         var snapshot = Filter.Snapshot(filter);
         FilterSplit split;
-        int fetchLimit;
+        int firstTake, ceiling;
         if (snapshot is null)
         {
             split = new FilterSplit(null, null);
-            fetchLimit = limit;
+            firstTake = ceiling = limit;
         }
         else
         {
@@ -94,84 +95,93 @@ public static class EntityEmbeddingExtensions
             split = VectorFilterableMetadata.SplitForVector(snapshot, filterSupport, typeof(TEntity));
             if (split.Residual is null)
             {
-                fetchLimit = limit;
+                firstTake = ceiling = limit;
             }
             else
             {
                 var maxTop = (AppHost.Current?.GetService<IOptions<VectorDefaultsOptions>>()?.Value ?? new VectorDefaultsOptions()).MaxTop;
                 var targetFetch = Math.Max(limit * 4, Math.Min(100, maxTop));
-                fetchLimit = limit <= maxTop ? Math.Min(maxTop, Math.Min(1000, targetFetch)) : limit;
+                ceiling = limit <= maxTop ? Math.Min(maxTop, 1000) : limit;
+                firstTake = limit <= maxTop ? Math.Min(ceiling, targetFetch) : limit;
             }
         }
 
-        var vectorResults = await Vector<TEntity>.Search(
-            queryEmbedding,
-            vectorQuery =>
-            {
-                if (split.Pushable is not null)
-                    vectorQuery.Where(split.Pushable);
-                vectorQuery.Top(fetchLimit);
-            },
-            ct).ConfigureAwait(false);
-
-        var candidateMatches = vectorResults.Items.Where(m => m.Similarity >= threshold).ToList();
-        if (candidateMatches.Count == 0)
-            return [];
-
-        using var _ = string.IsNullOrEmpty(partition) ? null : EntityContext.Partition(partition);
-
-        if (split.Residual is null && snapshot is null)
+        // Vector order cannot seek: a take Koan's residual or the threshold empties is widened by the one widen rule.
+        return await WidenRule.Until(firstTake, ceiling, async (take, token) =>
         {
-            var matches = new List<(TEntity Entity, double Similarity)>(Math.Min(limit, candidateMatches.Count));
-            foreach (var match in candidateMatches)
-            {
-                var entity = await Data<TEntity, string>.Get(match.Id, ct).ConfigureAwait(false);
-                if (entity is not null)
+            var vectorResults = await Vector<TEntity>.Search(
+                queryEmbedding,
+                vectorQuery =>
                 {
-                    matches.Add((entity, match.Similarity));
-                    if (matches.Count >= limit) break;
-                }
-            }
-            return matches;
-        }
+                    if (split.Pushable is not null)
+                        vectorQuery.Where(split.Pushable);
+                    vectorQuery.Top(take);
+                },
+                token).ConfigureAwait(false);
 
-        var candidateIds = candidateMatches.Select(static m => m.Id).Distinct(StringComparer.Ordinal).ToArray();
-        Dictionary<string, TEntity> byId;
-        Func<TEntity, bool>? residualPredicate = null;
+            // Results arrive most similar first: a result under the threshold ends the search, whatever a wider take adds.
+            var candidateMatches = vectorResults.Items.Where(m => m.Similarity >= threshold).ToList();
+            var thresholdReached = candidateMatches.Count < vectorResults.Items.Count;
+            if (candidateMatches.Count == 0)
+                return new WidenRead<List<(TEntity Entity, double Similarity)>>([], vectorResults.Items.Count, true);
 
-        if (split.Residual is not null && Filter.HasCounterpart(split.Residual))
-        {
-            var idField = EntityDescriptor.For<TEntity>().Identity.Name;
-            var idFilter = Filter.In(idField, candidateIds.Cast<object?>().ToArray());
-            var allowed = await Data<TEntity, string>.All(
-                QueryDefinition.All.Where(Filter.And(idFilter, split.Residual)!),
-                ct).ConfigureAwait(false);
-            byId = new Dictionary<string, TEntity>(allowed.Count, StringComparer.Ordinal);
-            foreach (var entity in allowed)
-                byId[entity.Id] = entity;
-        }
-        else
-        {
-            var loaded = await Data<TEntity, string>.GetMany(candidateIds, ct).ConfigureAwait(false);
-            byId = new Dictionary<string, TEntity>(loaded.Count, StringComparer.Ordinal);
-            foreach (var entity in loaded)
+            // The rows are the Entity's, read in its partition; the vector search above is not.
+            using var _ = string.IsNullOrEmpty(partition) ? null : EntityContext.Partition(partition);
+
+            var matches = new List<(TEntity Entity, double Similarity)>(Math.Min(limit, candidateMatches.Count));
+            if (split.Residual is null && snapshot is null)
             {
-                if (entity is not null)
+                foreach (var match in candidateMatches)
+                {
+                    var entity = await Data<TEntity, string>.Get(match.Id, token).ConfigureAwait(false);
+                    if (entity is not null)
+                    {
+                        matches.Add((entity, match.Similarity));
+                        if (matches.Count >= limit) break;
+                    }
+                }
+                return new WidenRead<List<(TEntity Entity, double Similarity)>>(matches, vectorResults.Items.Count,
+                    matches.Count >= limit || thresholdReached);
+            }
+
+            var candidateIds = candidateMatches.Select(static m => m.Id).Distinct(StringComparer.Ordinal).ToArray();
+            Dictionary<string, TEntity> byId;
+            Func<TEntity, bool>? residualPredicate = null;
+
+            if (split.Residual is not null && Filter.HasCounterpart(split.Residual))
+            {
+                var idField = EntityDescriptor.For<TEntity>().Identity.Name;
+                var idFilter = Filter.In(idField, candidateIds.Cast<object?>().ToArray());
+                var allowed = await Data<TEntity, string>.All(
+                    QueryDefinition.All.Where(Filter.And(idFilter, split.Residual)!),
+                    token).ConfigureAwait(false);
+                byId = new Dictionary<string, TEntity>(allowed.Count, StringComparer.Ordinal);
+                foreach (var entity in allowed)
                     byId[entity.Id] = entity;
             }
-            if (split.Residual is not null)
-                residualPredicate = InMemoryFilterEvaluator.Compile<TEntity>(split.Residual);
-        }
+            else
+            {
+                var loaded = await Data<TEntity, string>.GetMany(candidateIds, token).ConfigureAwait(false);
+                byId = new Dictionary<string, TEntity>(loaded.Count, StringComparer.Ordinal);
+                foreach (var entity in loaded)
+                {
+                    if (entity is not null)
+                        byId[entity.Id] = entity;
+                }
+                if (split.Residual is not null)
+                    residualPredicate = InMemoryFilterEvaluator.Compile<TEntity>(split.Residual);
+            }
 
-        var filtered = new List<(TEntity Entity, double Similarity)>(Math.Min(limit, candidateMatches.Count));
-        foreach (var match in candidateMatches)
-        {
-            if (!byId.TryGetValue(match.Id, out var entity)) continue;
-            if (residualPredicate is not null && !residualPredicate(entity)) continue;
-            filtered.Add((entity, match.Similarity));
-            if (filtered.Count >= limit) break;
-        }
-        return filtered;
+            foreach (var match in candidateMatches)
+            {
+                if (!byId.TryGetValue(match.Id, out var entity)) continue;
+                if (residualPredicate is not null && !residualPredicate(entity)) continue;
+                matches.Add((entity, match.Similarity));
+                if (matches.Count >= limit) break;
+            }
+            return new WidenRead<List<(TEntity Entity, double Similarity)>>(matches, vectorResults.Items.Count,
+                matches.Count >= limit || thresholdReached);
+        }, ct).ConfigureAwait(false);
     }
 
     /// <summary>

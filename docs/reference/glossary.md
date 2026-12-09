@@ -93,17 +93,17 @@ from store interfaces and traits once at path construction; non-data families de
 [`CapabilitySet`](../../src/Koan.Core/Capabilities/CapabilitySet.cs).
 
 **Pushdown** — Executing the part of a query the adapter natively supports *in the store*
-(translated to SQL/N1QL/etc.) rather than in process. The coordinator splits a caller's
+(translated to SQL/N1QL/etc.) rather than in process. The read plan splits a caller's
 filter against the adapter's declared support and hands the adapter only the pushable
-portion. Defined and orchestrated by
-[`FilterPushdownCoordinator`](../../src/Koan.Data.Core/Querying/FilterPushdownCoordinator.cs).
+portion. Compiled by
+[`ReadPlan`](../../src/Koan.Data.Core/Pipeline/Reads/ReadPlan.cs).
 
 **Residual** — The remainder of a query that the adapter could *not* push down, evaluated
 in process after the store returns rows. Pagination is applied after the residual filter —
 structurally eliminating the "paginate the unfiltered set, then filter" bug — and this
-lives in exactly one place so no adapter carries fallback logic. Defined alongside pushdown
+lives in exactly one place so no adapter carries fallback logic. Planned alongside pushdown
 in
-[`FilterPushdownCoordinator`](../../src/Koan.Data.Core/Querying/FilterPushdownCoordinator.cs).
+[`ReadPlan`](../../src/Koan.Data.Core/Pipeline/Reads/ReadPlan.cs).
 
 ## Bootstrap and provenance
 

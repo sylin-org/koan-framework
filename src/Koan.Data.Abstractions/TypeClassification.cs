@@ -57,9 +57,8 @@ public static class TypeClassification
 
     public static bool IsSimple(Type t)
     {
-        if (t.IsPrimitive) return true;
         t = Nullable.GetUnderlyingType(t) ?? t;
-        if (t.IsEnum) return true;
+        if (t.IsPrimitive || t.IsEnum) return true;
         if (t == typeof(string) || t == typeof(decimal) || t == typeof(DateTime) || t == typeof(DateTimeOffset) || t == typeof(TimeSpan) || t == typeof(Guid) || t == typeof(DateOnly) || t == typeof(TimeOnly)) return true;
         if (t == typeof(byte[]) || t == typeof(ReadOnlyMemory<byte>) || t == typeof(Memory<byte>)) return true;
         return false;

@@ -22,7 +22,7 @@ Three properties decide most of it.
 
 - **Streaming cost follows what the store does.** A stream in identity order reads in batches. Where the store
   seeks, orders and takes each batch itself, each batch costs the same however deep the read is; where it cannot,
-  Koan does that work over a fuller read, and the `koan.data.stream.execution` fact says which happened.
+  Koan does that work over a fuller read, and the `koan.data.read.plan` fact says which happened.
 - **Order is completed for you.** Koan appends the Entity identifier as a tie-breaker, so equal keys keep one
   order. Ordering by the identifier yourself is the identity order, not a second key.
 - **A stream in identity order holds still under concurrent writes.** Each batch continues after the last identity
@@ -131,7 +131,7 @@ and ordered by Koan before the first row is yielded, so `batchSize` does not bou
 A stream refuses with `QueryStreamRejectedException` (Entity, provider, stable reason, corrective action) only for
 invalid input or a store that misreports what it did: an oversized page, a batch holding the row it continued from,
 a report the validator rejects, a store that stops ordering mid-stream, or a sort key naming a whole object. A
-variant Entity cannot be streamed on its own yet: stream its root and keep the variant's rows.
+variant Entity streams through its root, Koan keeping the variant's rows that match its filter.
 
 A sort key whose type is a portable scalar -- an enum, or `bool`, `byte`, `sbyte`, `short`, `ushort`,
 `int`, `long`, `decimal`, `double`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` -- compares
@@ -139,8 +139,11 @@ the same way on every backend, because the shared adapter matrix proves that val
 contract.
 
 Any other key still streams, stably and completely. What it does not carry is agreement *across*
-backends: a string orders by collation, a nullable column by the provider's null placement. Koan does not
-refuse such an order. No runtime fact names those keys yet; that explanation is open work.
+backends: a string orders by collation, a nullable column by the null placement the provider declares. Koan does not
+refuse such an order. A stream in it continues by seek in the store's batches, through the null block by that declared
+placement; a provider that declares no placement has Koan judge the order, and an order on a collection or aggregate
+term, which has no value a seek continues from, is read once in the store's order. The read plan's fact says which
+side judged the order and why a read was not continued in batches.
 
 Koan separately adds the exact Entity identifier after validating caller ordering. A `string`, `Guid`,
 `int` or `long` key is an opaque provider-stable tie-break in the store's own order of that key (text by
@@ -174,8 +177,10 @@ var page = await Product.Page(ByName, after, 50, product => product.Listed, ct);
 ```
 
 Each page is one range of the order after the last row the page before held, so a row present for the whole reading is read
-once whatever is inserted or removed ahead of it, each page costs the same, and nothing is counted. The store compares and orders;
-a provider that cannot is refused with `NotSupportedException`. A nullable member keeps the list to rows where it is set. A key that
+once whatever is inserted or removed ahead of it, each page costs the same, and nothing is counted. The store compares and orders
+where it can; where it cannot, Koan judges the page over the candidates, and `ByName.Required()` refuses that read with
+`NotSupportedException` instead (DATA-0170, amended 2026-12-09). A member that can hold null keeps its null rows: they
+form one block where the judge places null, and a key on a null row continues within that block or past it. A key that
 leaves the server travels sealed: `SealedCursor.Seal` and `Open` in Koan.Web, and a `[Declared]` controller's collection does this
 for you (DATA-0170).
 
@@ -187,14 +192,15 @@ exactly once, whatever another writer inserts or deletes; a row inserted behind 
 deleted ahead of it is not. Removing each row as it is streamed visits every row. No page number bounds the read.
 It is still not a snapshot: a row updated during the read is returned as it was when its batch was read.
 
-Where the store bounds each batch, each costs the same however deep the read is. Where Koan judges the seek, each
-batch is a fresh read of every candidate: the same guarantee, at a cost that grows with the set. A stream
+Where the store bounds each batch, each costs the same however deep the read is. Where Koan judges the seek, the
+stream is one read of every candidate, ordered and batched by Koan: the same guarantee, at a cost that grows with the set. A stream
 ordered by a caller's own key is one read: it sees the source as that read found it. Use an application-owned
 watermark/snapshot design when the business operation requires more.
 
-How the stream was read appears as `koan.data.stream.execution` in the shared facts envelope
-(`/.well-known/Koan/facts` and `koan://facts`) after the first read: `provider-bounded-paging` when the store bounded
-every batch, `materialized-bulk-read` with the reason and its correction otherwise, or the refusal.
+How the stream was read appears as the read plan's fact, `koan.data.read.plan` on subject
+`read:{Entity}:stream:{order}`, in the shared facts envelope (`/.well-known/Koan/facts` and `koan://facts`) after the
+first read: `store-judged` when the store bounded every batch, `koan-judged` with the reason and its correction
+otherwise, or the refusal. A variant Entity streams through its root, Koan keeping the variant's rows.
 
 ## Guidance
 

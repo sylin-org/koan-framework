@@ -15,6 +15,7 @@ using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Stores;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Stores;
 using Koan.Tests.Data.Core.Support;
 using Microsoft.Extensions.Configuration;
@@ -648,10 +649,12 @@ public sealed class SourcePolicySpec
         public int RemoveManyCalls { get; private set; }
         public int InstructionCalls { get; private set; }
 
-        // The spy neither filters nor counts natively; it pages and orders by identity, which is all it declares.
+        // The spy neither filters nor counts natively; it seeks, orders and pages by ascending identity, which is all it
+        // declares.
         public FilterSupport FilterSupport => FilterSupport.None;
         public FilterExecutionProfile FilterExecution { get; } = new(FilterExecutionKind.InMemory);
-        public bool SupportsBoundedPaging => true;
+        public WindowSupport Window { get; } = new(static order =>
+            order.Count == 1 && order[0].Path.Members is [{ Name: nameof(PolicyEntity.Id) }] && !order[0].Desc);
         public int? MaxItems => null;
 
         public Task<RepositoryQueryResult<PolicyEntity>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
@@ -659,13 +662,14 @@ public sealed class SourcePolicySpec
             QueryCalls++;
             IEnumerable<PolicyEntity> items = Records.Values.Select(static record => record.Entity)
                 .OrderBy(static entity => entity.Id, StringComparer.Ordinal);
+            if (query.Seek is { } seek)
+                items = items.Where(entity => string.CompareOrdinal(entity.Id, (string?)seek.Key[0]) > 0);
             if (query.HasPagination)
                 items = items.Skip(query.EffectiveOffset()).Take(query.EffectivePageSize());
             return Task.FromResult(new RepositoryQueryResult<PolicyEntity>
             {
                 Items = items.ToArray(),
-                PaginationHandled = query.HasPagination,
-                SortHandled = query.Sort.ToFrozenSet()
+                WindowApplied = query.HasWindow
             });
         }
 

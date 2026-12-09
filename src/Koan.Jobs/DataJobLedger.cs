@@ -2,9 +2,11 @@ using System.Linq.Expressions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Failures;
+using Koan.Data.Core.Filtering;
 using Koan.Data.Core.Sorting;
 using Microsoft.Extensions.Options;
 
@@ -533,9 +535,7 @@ internal sealed class DataJobLedger : IJobLedger
     public async Task<long> CountActive(string workType, CancellationToken ct)
     {
         using var storageScope = JobsStorageScope.Enter();
-        return (await JobRecord.QueryWithCount(
-            JobLedgerPredicates.ActiveOf(workType),
-            QueryDefinition.All.WithPagination(1, 1), ct)).TotalCount;
+        return await JobRecord.Count.Where(JobLedgerPredicates.ActiveOf(workType), ct: ct);
     }
 
     public async Task<JobsHealthSnapshot> HealthSnapshot(DateTimeOffset now, CancellationToken ct)
@@ -543,11 +543,9 @@ internal sealed class DataJobLedger : IJobLedger
         using var storageScope = JobsStorageScope.Enter();
         // Cheap + index-served: pushed COUNTs over the single-column Status index + one LIMIT-1 ordered oldest-due seek.
         // No per-lane fan-out — a health probe must not become a scan-storm over the backlog it is meant to observe.
-        var queued = (await JobRecord.QueryWithCount(r => r.Status == JobStatus.Queued, QueryDefinition.All.WithPagination(1, 1), ct)).TotalCount;
-        var running = (await JobRecord.QueryWithCount(r => r.Status == JobStatus.Running, QueryDefinition.All.WithPagination(1, 1), ct)).TotalCount;
-        var reclaim = (await JobRecord.QueryWithCount(
-            r => r.Status == JobStatus.Running && r.LeaseUntil != null && r.LeaseUntil < now,
-            QueryDefinition.All.WithPagination(1, 1), ct)).TotalCount;
+        var queued = await JobRecord.Count.Where(r => r.Status == JobStatus.Queued, ct: ct);
+        var running = await JobRecord.Count.Where(r => r.Status == JobStatus.Running, ct: ct);
+        var reclaim = await JobRecord.Count.Where(r => r.Status == JobStatus.Running && r.LeaseUntil != null && r.LeaseUntil < now, ct: ct);
 
         var age = TimeSpan.Zero;
         if (queued > 0)
@@ -626,17 +624,24 @@ internal sealed class DataJobLedger : IJobLedger
     {
         var batchSize = Math.Max(1, _options.ClaimScanBatch);
         var sort = SortBuilder<JobRecord>.Build(s => s.OrderBy(r => r.VisibleAt).ThenBy(r => r.FirstSubmittedAt));
-        for (var page = 1; ; page++)
+        // The lane's ready set is one stream in the head order, continued by seek past the last row it read (never by page
+        // number, which drifts as rows are claimed); the walk ends at the first claimable row, or when the lane is exhausted.
+        var scan = QueryDefinition.All.WithSort(sort).Where(Filter.Snapshot(LinqFilterCompiler.Compile<JobRecord>(
+            r => r.Status == JobStatus.Queued && r.Lane == lane && r.VisibleAt <= now && r.CancelRequestedAt == null)));
+        var window = new List<JobRecord>(batchSize);
+        await foreach (var r in JobRecord.QueryStream(scan, batchSize, ct))
         {
-            var scan = QueryDefinition.All.WithSort(sort).WithPagination(page, batchSize);
-            var window = await JobRecord.Query(
-                r => r.Status == JobStatus.Queued && r.Lane == lane && r.VisibleAt <= now && r.CancelRequestedAt == null,
-                scan, ct);
-            if (window.Count == 0) return null;
-            await busy.Cover(window, ct);
-            foreach (var r in window)
-                if (IsClaimable(r, owner, now, saturatedLanes, claimablePools, gatedKeys, busy)) return r;
-            if (window.Count < batchSize) return null;   // short page → this lane's ready set is exhausted
+            window.Add(r);
+            if (window.Count < batchSize) continue;
+            if (await Claimable(window) is { } head) return head;
+            window.Clear();
+        }
+        return window.Count == 0 ? null : await Claimable(window);
+
+        async Task<JobRecord?> Claimable(List<JobRecord> candidates)
+        {
+            await busy.Cover(candidates, ct);
+            return candidates.FirstOrDefault(r => IsClaimable(r, owner, now, saturatedLanes, claimablePools, gatedKeys, busy));
         }
     }
 

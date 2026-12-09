@@ -70,7 +70,7 @@ candidate settings without changing the active source.
 | One known Entity | `Todo.Get(id, ct)` | Keyed lookup |
 | A filtered, sorted, or partitioned scope | `Todo.Where(...).Sort("-dueAt").InPartition("inbox")` (`EntityScope<T>`) | Composes `Where`, `InPartition`, `Sort`, `Include`, `Select` (`EntityProjectionScope<T, TResult>`), `Exists`, `Sum`/`Avg`/`Min`/`Max`, `Relatives`, `Page`, `FirstPage`, `Stream`, `First`, `Count`, `Search`, `SearchScored`, and `Remove` without allocating until awaited |
 | One UI or API page | `Todo.FirstPage(size, ct)` or `Todo.Page(number, size, ct)` | Caller supplies the bound |
-| A list a reader continues, page after page | `Todo.Page(Keyset<Todo>.By(o => o.OrderByDescending(t => t.DueAt)), after, size, ct)` → `Items`, `Next` | One range of the order per page; nothing counted; refused where the store cannot compare it ([DATA-0170](../../decisions/DATA-0170-a-list-continues-from-one-sealed-keyset-cursor.md)) |
+| A list a reader continues, page after page | `Todo.Page(Keyset<Todo>.By(o => o.OrderByDescending(t => t.DueAt)), after, size, ct)` → `Items`, `Next` | One range of the order per page; nothing counted; Koan judges it where the store cannot, refused then only when `.Required()` ([DATA-0170](../../decisions/DATA-0170-a-list-continues-from-one-sealed-keyset-cursor.md)) |
 | A large sequential workload | `Todo.AllStream(...)`, `Todo.QueryStream(...)`, or `Todo.Where(...).Stream(...)` | Only on a provider that proves bounded paging |
 | Create or update | `entity.Save(ct)` | One logical write |
 | Create without replacing an existing identity | `entity.Insert(ct: ct)` | Qualified native insertion; conflict leaves the stored row unchanged |

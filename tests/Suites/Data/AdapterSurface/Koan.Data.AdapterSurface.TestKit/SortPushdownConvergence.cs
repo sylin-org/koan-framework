@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Capabilities;
 using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
@@ -140,8 +141,9 @@ public static class SortPushdownConvergence
                 var specs = SortSpecParser.ParseStrict<SortedWidget>(sort);
                 var result = await repository.Query(new QueryDefinition().WithSort(specs), CancellationToken.None);
 
-                result.SortHandled.Should().HaveCount(specs.Count,
-                    $"'{sort}' is a plain column and the store must order it");
+                DataCapabilities.For(repository).Window.Judges(specs).Should().BeTrue(
+                    $"'{sort}' is a plain column and the store must judge its window");
+                result.WindowApplied.Should().BeTrue();
 
                 // Collected rather than asserted one at a time: the first divergence is rarely the whole story,
                 // and knowing which types disagree is what decides the floor.
@@ -203,7 +205,7 @@ public static class SortPushdownConvergence
             var specs = SortSpecParser.ParseStrict<SortedWidget>(sort);
             var result = await repository.Query(new QueryDefinition().WithSort(specs), CancellationToken.None);
 
-            result.SortHandled.Should().HaveCount(specs.Count,
+            DataCapabilities.For(repository).Window.Judges(specs).Should().BeTrue(
                 $"'{sort}' is an aggregate over a nested array, which this store can express — declining it " +
                 "makes the framework materialize the whole result to answer one order key");
 

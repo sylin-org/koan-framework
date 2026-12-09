@@ -89,39 +89,48 @@ public static partial class Data<TEntity, TKey>
                 ? new FilterSplit(null, null)
                 : FilterSplitter.Split(snapshotScope, filterSupport, typeof(TEntity));
 
-            var fetchLimit = split.Residual is null && !needsPostVerification
+            var firstTake = split.Residual is null && !needsPostVerification
                 ? limit
                 : Math.Min(LexicalQuery.MaximumSize, Math.Max(limit * 4, 100));
-
-            var lexicalQuery = BuildLexicalQuery(parsed, fetchLimit);
-            if (lexicalQuery is null) return [];
-
-            var matches = await fts.Search(lexicalQuery, split.Pushable, ct).ConfigureAwait(false);
-            if (matches.Count == 0) return [];
-
-            var loaded = await repo.GetMany(matches.Select(static m => m.Id), ct).ConfigureAwait(false);
             var residualPredicate = split.Residual is null
                 ? null
                 : InMemoryFilterEvaluator.Compile<TEntity>(split.Residual);
 
-            var hits = new List<EntitySearchHit<TEntity>>(Math.Min(limit, matches.Count));
-            for (var i = 0; i < matches.Count && hits.Count < limit; i++)
+            // The index ranks by score and cannot seek, so a take Koan's filters empty is widened by the one widen rule.
+            return await WidenRule.Until(firstTake, LexicalQuery.MaximumSize, async (take, token) =>
             {
-                var entity = i < loaded.Count ? loaded[i] : null;
-                if (entity is null) continue;
-                if (residualPredicate is not null && !residualPredicate(entity)) continue;
-                if (needsPostVerification &&
-                    !Bm25Scorer.MatchesClauses(entity, searchable.Fields, parsed))
-                {
-                    continue;
-                }
+                var lexicalQuery = BuildLexicalQuery(parsed, take);
+                if (lexicalQuery is null) return new WidenRead<IReadOnlyList<EntitySearchHit<TEntity>>>([], 0, true);
 
-                var match = matches[i];
-                if (minScore is { } minThreshold && match.Score < minThreshold) continue;
-                var snippet = match.Snippet ?? SearchSnippetBuilder.Build(entity, searchable.Fields, parsed);
-                hits.Add(new EntitySearchHit<TEntity>(entity, match.Score, snippet));
-            }
-            return hits;
+                var matches = await fts.Search(lexicalQuery, split.Pushable, token).ConfigureAwait(false);
+                if (matches.Count == 0) return new WidenRead<IReadOnlyList<EntitySearchHit<TEntity>>>([], 0, true);
+
+                var loaded = await repo.GetMany(matches.Select(static m => m.Id), token).ConfigureAwait(false);
+                var hits = new List<EntitySearchHit<TEntity>>(Math.Min(limit, matches.Count));
+                // Matches arrive best score first: a match under the minimum ends the result, whatever a wider take adds.
+                var belowMinimum = false;
+                for (var i = 0; i < matches.Count && hits.Count < limit; i++)
+                {
+                    var entity = i < loaded.Count ? loaded[i] : null;
+                    if (entity is null) continue;
+                    if (residualPredicate is not null && !residualPredicate(entity)) continue;
+                    if (needsPostVerification &&
+                        !Bm25Scorer.MatchesClauses(entity, searchable.Fields, parsed))
+                    {
+                        continue;
+                    }
+
+                    var match = matches[i];
+                    if (minScore is { } minThreshold && match.Score < minThreshold)
+                    {
+                        belowMinimum = true;
+                        break;
+                    }
+                    var snippet = match.Snippet ?? SearchSnippetBuilder.Build(entity, searchable.Fields, parsed);
+                    hits.Add(new EntitySearchHit<TEntity>(entity, match.Score, snippet));
+                }
+                return new WidenRead<IReadOnlyList<EntitySearchHit<TEntity>>>(hits, matches.Count, hits.Count >= limit || belowMinimum);
+            }, ct).ConfigureAwait(false);
         }
 
         // Tier 3: Portable filter + multi-field BM25 fallback across all queryable stores.

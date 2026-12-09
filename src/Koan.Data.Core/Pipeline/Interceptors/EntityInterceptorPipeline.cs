@@ -43,7 +43,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     IDataRepository<TEntity, TKey>,
     IQueryRepository<TEntity, TKey>,
     IAggregateRepository<TEntity, TKey>,
-    IBoundedQueryRepository<TEntity, TKey>,
     IRawQueryRepository<TEntity, TKey>,
     IHasDataCapabilities,
     IConditionalWriteRepository<TEntity, TKey>,
@@ -450,6 +449,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     public bool SupportsQuery => _path.Capabilities.Bound.Query;
     public FilterSupport FilterSupport => _path.Capabilities.Bound.FilterSupport;
+    /// <summary>The orders the store judges whole, with their seek and take.</summary>
+    internal Abstractions.Sorting.WindowSupport Window => _path.Capabilities.Bound.Window;
     public FilterExecutionProfile FilterExecution => _path.Capabilities.Bound.FilterExecution;
     public bool SupportsBoundedPaging => _path.Capabilities.Bound.BoundedPaging;
     public bool SupportsFastCount => _path.Capabilities.Bound.FastCount;

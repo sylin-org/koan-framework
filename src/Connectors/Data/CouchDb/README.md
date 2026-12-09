@@ -53,7 +53,7 @@ prefix per source.
 |---|---|
 | Scalar filters + collection operators (`Has`/`HasAny`/`HasAll`/`HasNone`/`Size`) | declared and store-executed (Mango `_find`, bookmark-paginated) |
 | Element-LIKE inside arrays (`HasContains`) | **not declared** — Mango `$regex` does not cross array elements; `PrimitivePath` answers it and records a runtime fallback fact |
-| Sort lowering & bounded paging | **not declared** — CouchDB gates `_find` sort on a matching index (`SupportsBoundedPaging => false`); `PrimitivePath` sorts and pages |
+| Sort lowering & bounded paging | **not declared** — CouchDB gates `_find` sort on a matching index, so the store judges no window (`Window => WindowSupport.None`); Koan sorts, seeks and pages |
 | Atomic multi-doc batch | **not declared** — `_bulk_docs` commits per document (`ReportsItemOutcomes = true`, chunked at 2,000) |
 | Dictionary keys with literal backslashes (`\`) | Mango `parse_field` cannot address object keys containing `\`; evaluated locally in `CouchDbStore` so all keys converge |
 

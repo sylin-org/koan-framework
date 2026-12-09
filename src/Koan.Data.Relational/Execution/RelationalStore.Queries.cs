@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
@@ -6,6 +5,7 @@ using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.Filtering;
+using Koan.Data.Core.Querying;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
@@ -58,14 +58,15 @@ public sealed partial class RelationalStore<TEntity, TKey>
         var bounded = query with { Page = 1, PageSize = checked(maxCandidates + 1), CountStrategy = null };
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         var result = await QueryCore(session, route, bounded, ct).ConfigureAwait(false);
-        if (!result.PaginationHandled || !result.SortFullyHandled(bounded))
+        if (!result.WindowApplied)
             throw new NotSupportedException(
                 $"{ProviderName} bounded candidates require a fully provider-handled order and page.");
         var exceeded = result.Items.Count > maxCandidates;
         return new BoundedQueryResult<TEntity>(
             exceeded ? result.Items.Take(maxCandidates).ToArray() : result.Items,
             result.Items.Count,
-            exceeded);
+            exceeded)
+        { WindowApplied = result.WindowApplied };
     }
 
     public async Task<RepositoryQueryResult<TEntity>> QueryRaw(
@@ -100,7 +101,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
         return new RepositoryQueryResult<TEntity>
         {
             Items = items,
-            PaginationHandled = paged && !full,
+            WindowApplied = paged && !full,
             CountExecution = CountExecutionKind.None
         };
     }
@@ -141,37 +142,82 @@ public sealed partial class RelationalStore<TEntity, TKey>
         QueryDefinition query,
         CancellationToken ct)
     {
-        var (where, values) = Where(route, query.Filter, rowQualifier: route.QualifiedTable.Quoted);
-        var (order, handledSort) = Order(route, query.Sort);
-        var sortComplete = query.Sort.Count == 0 || handledSort.Count == query.Sort.Count;
-        var paged = query.HasPagination && sortComplete;
+        // The window (order, seek, take) is applied whole or not at all. It arrives only for an order Window judges; the
+        // order is spelled in the store's stored form, so the seek and the order share one judge. Execution checks the same
+        // traits the judge does: an order it cannot keep is not applied, and the receipt refuses the window loudly. That
+        // happens only on the first window of a fresh host, judged from the mapping before the bind (R93, closed by RW4, whose executor binds the store before it compiles the read plan);
+        // the refusal is declared before any row is read, never after reading the whole filtered table.
+        var order = query.HasSort ? OrderClause(route, query.Sort) : route.StableOrder;
+        if (query.HasWindow && order is null)
+            return new RepositoryQueryResult<TEntity>
+            {
+                Items = [],
+                FilterHandled = query.Filter is not null,
+                WindowApplied = false,
+                IsEstimate = false
+            };
+        var windowApplied = query.HasWindow;
+        var (where, values) = Where(route, windowApplied ? StoreWindow.FilterWithSeek(query) : query.Filter,
+            rowQualifier: route.QualifiedTable.Quoted);
+        var paged = windowApplied && query.HasPagination;
         var projection = query.Select is { Count: > 0 }
             ? route.Bound.TryBuildProjection(query.Select, Dialect is IRelationalJsonPaths { MaxDepth: > 1 })
             : null;
         var selectClause = projection?.SelectClause ?? route.SelectList;
         var sql = $"SELECT {selectClause} FROM {route.QualifiedTable.Quoted}" +
                   (where is null ? string.Empty : $" WHERE {where}") +
-                  $" {order}" +
+                  $" {order ?? route.StableOrder}" +
                   (paged ? " " + Dialect.PageClause(query.EffectiveOffset(), query.EffectivePageSize()) : string.Empty);
         var items = projection is not null
             ? await QueryEntities(session, projection.Hydrate, sql, PositionalParameters(values), ct).ConfigureAwait(false)
             : await QueryEntities(session, route, sql, PositionalParameters(values), ct).ConfigureAwait(false);
         long? total = null;
         if (query.CountStrategy is not null)
-            total = paged
-                ? await CountExactCore(session, route, where, values, ct).ConfigureAwait(false)
-                : items.Count;
+        {
+            if (paged)
+            {
+                var (countWhere, countValues) = query.Seek is null
+                    ? (where, values)
+                    : Where(route, query.Filter, rowQualifier: route.QualifiedTable.Quoted);
+                total = await CountExactCore(session, route, countWhere, countValues, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                total = items.Count;
+            }
+        }
         return new RepositoryQueryResult<TEntity>
         {
             Items = items,
             FilterHandled = query.Filter is not null,
             TotalCount = total,
             CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
-            SortHandled = handledSort,
-            PaginationHandled = paged,
+            WindowApplied = windowApplied,
             ProjectionHandled = projection is not null,
             IsEstimate = false
         };
+    }
+
+    /// <summary>
+    /// Whether this store judges <paramref name="order"/>'s window, whole: every term spelled in the store, the seek compared
+    /// by its filter language. A term whose stored form does not keep its order (a Columns-layout column bound to such a
+    /// form) is Koan's to order, so the whole window is. A Columns-layout table's traits come from the catalog, so before it
+    /// is bound the order is judged from its mapping alone; execution checks the bound traits again, and an order the bound
+    /// column cannot keep is not applied, so the receipt refuses that first window loudly, before any row is read, rather
+    /// than ordering it wrongly. The answer is therefore stable only from the first bind; binding before the first
+    /// judgement (RW4, register R93: the executor binds the store before it compiles the read plan) closes that gap.
+    /// </summary>
+    private bool JudgesOrder(IReadOnlyList<SortSpec> order)
+    {
+        if (order.Count == 0) return true;
+        var identity = Core.Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property.Name;
+        if (order.All(term => term.Path.Members.Count == 1 && string.Equals(term.Path.Members[0].Name, identity, StringComparison.Ordinal)))
+            return true;
+        if (!StoreWindow.Compares(order, FilterSupport, typeof(TEntity))) return false;
+        if (_bindingPlan.CurrentBound is not { } bound)
+            return order.All(static term => !term.Path.TraversesCollection && term.Aggregation == SortAggregation.None);
+        var route = GetOrCompileVariant(_bindingPlan.Binding.BaseContainer, bound);
+        return OrderClause(route, order) is not null;
     }
 
     private Task<long> CountExactCore(
@@ -205,13 +251,16 @@ public sealed partial class RelationalStore<TEntity, TKey>
         return (walked.Node.Sql, spelling.Parameters);
     }
 
-    private (string Sql, IReadOnlySet<SortSpec> Handled) Order(
+    /// <summary>
+    /// The ORDER BY of <paramref name="sort"/>, every term spelled, or null when one cannot be: a collection term the dialect
+    /// does not spell, a member the mapping cannot order, or a column whose stored form does not keep its order. A member the
+    /// row converter claims is refused (F6) before any SQL is written.
+    /// </summary>
+    private string? OrderClause(
         RelationalRoutePlan<TEntity, TKey> route,
         IReadOnlyList<SortSpec> sort)
     {
-        if (sort.Count == 0) return (route.StableOrder, RepositoryQueryResult<TEntity>.NoSortHandled);
         var clauses = new List<string>(sort.Count);
-        var handled = new List<SortSpec>(sort.Count);
         foreach (var item in sort)
         {
             if (item.Path.Members.Count != 0 &&
@@ -221,9 +270,8 @@ public sealed partial class RelationalStore<TEntity, TKey>
             if (item.Path.TraversesCollection || item.Aggregation != SortAggregation.None)
             {
                 var term = RelationalCollectionOrder.Term(Dialect, route.Mapping, item, route.QualifiedTable.Quoted);
-                if (term is null) continue;
+                if (term is null) return null;
                 clauses.Add(term);
-                handled.Add(item);
                 continue;
             }
 
@@ -233,15 +281,15 @@ public sealed partial class RelationalStore<TEntity, TKey>
                     MappingPath.Of(item.Path.Members.Select(static member => member.Name).ToArray()),
                     MappingConsumer.Order).Bindings.Single();
                 if (route.Bound.Columns?.Traits.TryGetValue(binding.Id, out var traits) == true && !traits.Orderable)
-                    continue;
+                    return null;
                 var expr = RelationalEnumOrder.Read(Dialect, route.Mapping.EntityType, binding, route.QualifiedTable.Quoted);
                 clauses.Add(Dialect.FormatOrderTerm(expr, item.Desc));
-                handled.Add(item);
             }
-            catch (MappingValueException) { }
+            catch (MappingValueException)
+            {
+                return null;
+            }
         }
-        return clauses.Count == 0
-            ? (route.StableOrder, RepositoryQueryResult<TEntity>.NoSortHandled)
-            : ("ORDER BY " + string.Join(", ", clauses), handled.ToFrozenSet());
+        return clauses.Count == 0 ? route.StableOrder : "ORDER BY " + string.Join(", ", clauses);
     }
 }

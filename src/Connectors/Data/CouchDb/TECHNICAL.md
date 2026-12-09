@@ -39,8 +39,8 @@ Technical reference for maintainers. Status: **supported** (`couchdb-data-provid
   `doc["koan"]`; `Decode` restores them and merges unregistered underscore entries into `StoredRecord.Managed`.
 - **`IRevisionedWrite` + `IInsertOnly`.** Enables `PrimitivePath` CAS, `WriteScoped`, and `ScopedDeleteRace`
   without reimplementing retry or guard logic in the connector.
-- **No explicit `SortHandled` / `SupportsBoundedPaging`.** `_find` sorts require explicit Mango indexes; `PrimitivePath`
-  handles residual sorting and paging visibly.
+- **No window declared (`WindowSupport.None`).** `_find` sorts require explicit Mango indexes; Koan judges the
+  order, the seek and the page visibly.
 
 ## Evidence
 

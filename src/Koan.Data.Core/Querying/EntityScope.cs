@@ -246,7 +246,7 @@ public readonly struct EntityScope<TEntity>
         CancellationToken ct)
     {
         var values = await Select(selector).ToList(ct).ConfigureAwait(false);
-        QueryFallbackFacts.Record<TEntity>(filter: false, sort: false, pagination: false, materialized: true, aggregate: true);
+        QueryFallbackFacts.RecordComputedAggregate<TEntity>();
 
         var resultType = typeof(TResult);
         var underlying = Nullable.GetUnderlyingType(resultType);

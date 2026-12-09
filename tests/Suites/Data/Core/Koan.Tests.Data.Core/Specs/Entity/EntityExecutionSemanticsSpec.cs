@@ -416,47 +416,6 @@ public sealed class EntityExecutionSemanticsSpec
     }
 
     [Fact]
-    public async Task Load_lifecycle_observes_only_the_final_visible_page()
-    {
-        var observed = new List<string>();
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
-        lifecycle.AddAfterLoad(context =>
-        {
-            observed.Add(context.Current.Id);
-            return ValueTask.CompletedTask;
-        });
-        await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
-        var repository = new ReceiptStore
-        {
-            QueryResult = new RepositoryQueryResult<ReceiptEntity>
-            {
-                Items =
-                [
-                    new ReceiptEntity { Id = "discarded", Value = "other" },
-                    new ReceiptEntity { Id = "visible", Value = "keep" },
-                    new ReceiptEntity { Id = "later", Value = "keep" }
-                ]
-            }
-        };
-        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(host.Path(repository), lifecycle: lifecycle);
-        var boundary = (IDataQueryBoundary<ReceiptEntity, string>)facade;
-        var requested = QueryDefinition.All
-            .Where(Filter.Eq(nameof(ReceiptEntity.Value), "keep"))
-            .WithPagination(1, 1);
-        var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(
-            requested,
-            FilterSupport.None,
-            typeof(ReceiptEntity));
-
-        var candidates = await boundary.QueryCandidates(adapterQuery);
-        var finalized = FilterPushdownCoordinator.Finalize(requested, adapterQuery, residual, candidates);
-        await boundary.MaterializeVisible(finalized.Page);
-
-        finalized.Page.Should().ContainSingle().Which.Id.Should().Be("visible");
-        observed.Should().Equal("visible");
-    }
-
-    [Fact]
     public async Task Complete_batch_outcomes_follow_logical_builder_order()
     {
         await using var host = await SpecStores.Host(TestContext.Current.CancellationToken);
@@ -800,6 +759,7 @@ public sealed class EntityExecutionSemanticsSpec
 
         public FilterSupport FilterSupport => FilterSupport.None;
         public FilterExecutionProfile FilterExecution { get; } = new(FilterExecutionKind.InMemory);
+        public Koan.Data.Abstractions.Sorting.WindowSupport Window => Koan.Data.Abstractions.Sorting.WindowSupport.None;
 
         public Task<RepositoryQueryResult<ReceiptEntity>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
             => Task.FromResult(QueryResult!);

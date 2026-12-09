@@ -22,6 +22,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Filtering;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Optimization;
+using Koan.Data.Core.Querying;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Stores;
 
@@ -83,7 +84,16 @@ internal sealed class CouchbaseStore<TEntity, TKey>
     public int? MaxKeys => null;
     public FilterSupport FilterSupport => CouchbaseN1qlSpelling.N1qlSupport;
     public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
-    public bool SupportsBoundedPaging => true;
+    /// <summary>
+    /// The orders N1QL spells whole. No null placement is declared: N1QL collates MISSING before NULL, but a seek spelled with
+    /// <c>IS NOT VALUED</c> cannot tell them apart, so inside a null block the store orders by (missing-ness, id) while the seek
+    /// continues by id alone. Koan judges any order a seek can cross a nullable member in until the adapter spells a nullable
+    /// term as <c>IFMISSING(expr, NULL)</c> (register row R93).
+    /// </summary>
+    public WindowSupport Window => _window ??= new WindowSupport(order =>
+        new CouchbaseN1qlSpelling(typeof(TEntity), _mapping).BuildOrder(order).Ordered &&
+        StoreWindow.Compares(order, FilterSupport, typeof(TEntity)));
+    private WindowSupport? _window;
     public bool SupportsOptimizedCount => true;
     bool IDataTargetLifecycle.ProvisionConsent => _provisionConsent;
 
@@ -405,22 +415,25 @@ internal sealed class CouchbaseStore<TEntity, TKey>
         var target = await _resources.Target(_route, ct).ConfigureAwait(false);
         await _schema.EnsureQueryReady(physical, ct).ConfigureAwait(false);
 
+        // The window is applied whole, as in ExecuteQuery: every term spelled, the seek joined to the filter.
         var spelling = new CouchbaseN1qlSpelling(typeof(TEntity), _mapping);
-        var walked = WalkFilter(query.Filter, spelling);
+        var (orderSql, ordered) = spelling.BuildOrder(query.Sort);
+        var windowed = query.HasWindow && ordered;
+        var walked = WalkFilter(windowed ? StoreWindow.FilterWithSeek(query) : query.Filter, spelling);
         if (walked is { MatchesNone: true })
-            return new([], 0, CandidateLimitExceeded: false);
+            return new([], 0, CandidateLimitExceeded: false) { WindowApplied = windowed };
 
         var fullyPushed = walked?.Residual is null;
-        var (orderSql, _, ordered) = spelling.BuildOrder(query.Sort);
+        var windowApplied = windowed && fullyPushed;
         var pushLimit = fullyPushed && ordered ? checked(maxCandidates + 1) : (int?)null;
 
         var docs = await QueryDocs(target, physical, walked?.Node, orderSql, limit: pushLimit, offset: 0, spelling.Parameters, ct)
             .ConfigureAwait(false);
         if (docs.Count > maxCandidates)
-            return new([], checked(maxCandidates + 1), CandidateLimitExceeded: true);
+            return new([], checked(maxCandidates + 1), CandidateLimitExceeded: true) { WindowApplied = windowApplied };
 
         var items = docs.Select(d => Decode(d).Entity).ToList();
-        return new(items, items.Count, CandidateLimitExceeded: false);
+        return new(items, items.Count, CandidateLimitExceeded: false) { WindowApplied = windowApplied };
     }
 
     public async Task<CountResult> Count(
@@ -490,16 +503,18 @@ internal sealed class CouchbaseStore<TEntity, TKey>
         var target = await _resources.Target(_route, ct).ConfigureAwait(false);
         await _schema.EnsureQueryReady(physical, ct).ConfigureAwait(false);
 
+        // The window (order, seek, take) is applied whole: every term spelled, the seek joined to the filter.
         var spelling = new CouchbaseN1qlSpelling(typeof(TEntity), _mapping);
-        var walked = WalkFilter(query.Filter, spelling);
+        var (orderSql, ordered) = spelling.BuildOrder(query.Sort);
+        var windowed = query.HasWindow && ordered;
+        var walked = WalkFilter(windowed ? StoreWindow.FilterWithSeek(query) : query.Filter, spelling);
         if (walked is { MatchesNone: true })
         {
             return new RepositoryQueryResult<TEntity>
             {
                 Items = [],
                 FilterHandled = true,
-                SortHandled = query.Sort.ToHashSet(),
-                PaginationHandled = query.HasPagination,
+                WindowApplied = windowed,
                 CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
                 TotalCount = query.CountStrategy is null ? null : 0L,
                 IsEstimate = false
@@ -507,8 +522,8 @@ internal sealed class CouchbaseStore<TEntity, TKey>
         }
 
         var filterHandled = walked?.Residual is null;
-        var (orderSql, sortHandled, ordered) = spelling.BuildOrder(query.Sort);
-        var canPushPage = filterHandled && ordered && query.HasPagination;
+        var windowApplied = windowed && filterHandled;
+        var canPushPage = windowApplied && query.HasPagination;
 
         int? limit = maxCandidates;
         var offset = 0;
@@ -528,9 +543,11 @@ internal sealed class CouchbaseStore<TEntity, TKey>
         {
             if (canPushPage)
             {
-                var whereClause = walked?.Node ?? "META(doc).id IS NOT MISSING";
+                var counting = new CouchbaseN1qlSpelling(typeof(TEntity), _mapping);
+                var countWalked = WalkFilter(query.Filter, counting);
+                var whereClause = countWalked?.Node ?? "META(doc).id IS NOT MISSING";
                 var countStmt = $"SELECT RAW COUNT(1) FROM {physical.Qualified(_route.Bucket)} AS doc WHERE {whereClause}";
-                totalCount = await ExecuteScalarCount(target, countStmt, spelling.Parameters, ct).ConfigureAwait(false);
+                totalCount = await ExecuteScalarCount(target, countStmt, counting.Parameters, ct).ConfigureAwait(false);
             }
             else
             {
@@ -543,8 +560,7 @@ internal sealed class CouchbaseStore<TEntity, TKey>
         {
             Items = items,
             FilterHandled = filterHandled,
-            SortHandled = sortHandled,
-            PaginationHandled = canPushPage,
+            WindowApplied = windowApplied,
             TotalCount = totalCount,
             CountExecution = countExec,
             IsEstimate = false

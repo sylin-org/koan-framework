@@ -1,6 +1,7 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Stores;
+using Koan.Data.Core.Querying;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Stores;
 
@@ -57,19 +58,17 @@ public static class VectorSearchOrchestrator
             ? Math.Min(maxCandidates, request.Top + 1)
             : Math.Min(maxCandidates, Math.Max(request.Top + 1, request.Top * 2));
 
-        List<RankedHit> surviving;
-        int considered;
-
-        while (true)
+        // The store ranks by score and cannot seek: a take the residual shortens, or that ends inside a tie at the
+        // boundary, is widened by the one widen rule (the same one search uses).
+        var (surviving, considered) = await WidenRule.Until(candidates, maxCandidates, async (take, token) =>
         {
-            ct.ThrowIfCancellationRequested();
-            var nearest = new NearestRequest(request.Embedding, candidates);
+            var nearest = new NearestRequest(request.Embedding, take);
             var hits = invokeNearest is not null
-                ? await invokeNearest(nearest, ct).ConfigureAwait(false)
-                : await store.Nearest(nearest, space, ct).ConfigureAwait(false);
+                ? await invokeNearest(nearest, token).ConfigureAwait(false)
+                : await store.Nearest(nearest, space, token).ConfigureAwait(false);
 
-            surviving = new List<RankedHit>(hits.Count);
-            considered = 0;
+            var kept = new List<RankedHit>(hits.Count);
+            var seen = 0;
 
             for (var i = 0; i < hits.Count; i++)
             {
@@ -77,7 +76,7 @@ public static class VectorSearchOrchestrator
                 if (predicate is not null && !predicate(VectorCanonicalValues.ToMetadataBag(hit.Metadata)))
                     continue;
 
-                considered++;
+                seen++;
                 var canonical = store.ToCanonical(space.Plan.Metric, hit.NativeScore);
                 var similarity = VectorSimilarity.FromCanonical(space.Plan.Metric, canonical);
                 if (request.MinimumSimilarity is { } minimum && similarity < minimum)
@@ -88,10 +87,10 @@ public static class VectorSearchOrchestrator
                     : VectorCanonicalValues.TryReadLogicalId(hit.Metadata)
                       ?? throw new InvalidOperationException(
                           $"Vector hit '{hit.Id.Value}' is missing logical identity metadata.");
-                surviving.Add(new RankedHit(logicalKey, hit.Id.Value, similarity, hit.Metadata));
+                kept.Add(new RankedHit(logicalKey, hit.Id.Value, similarity, hit.Metadata));
             }
 
-            surviving.Sort(static (left, right) =>
+            kept.Sort(static (left, right) =>
             {
                 var similarity = right.Similarity.CompareTo(left.Similarity);
                 return similarity != 0
@@ -99,18 +98,11 @@ public static class VectorSearchOrchestrator
                     : StringComparer.Ordinal.Compare(left.LogicalKey, right.LogicalKey);
             });
 
-            var boundaryTie = surviving.Count > request.Top &&
-                              surviving[request.Top - 1].Similarity == surviving[^1].Similarity;
-            var shortResidual = predicate is not null && surviving.Count < request.Top;
-            if (hits.Count == candidates && candidates < maxCandidates && (shortResidual || boundaryTie))
-            {
-                var next = candidates * 2;
-                candidates = next <= candidates || next > maxCandidates ? maxCandidates : next;
-                continue;
-            }
-
-            break;
-        }
+            var boundaryTie = kept.Count > request.Top &&
+                              kept[request.Top - 1].Similarity == kept[^1].Similarity;
+            var shortResidual = predicate is not null && kept.Count < request.Top;
+            return new WidenRead<(List<RankedHit> Surviving, int Considered)>((kept, seen), hits.Count, !shortResidual && !boundaryTie);
+        }, ct).ConfigureAwait(false);
 
         var count = Math.Min(request.Top, surviving.Count);
         var items = new VectorMatch<TKey>[count];

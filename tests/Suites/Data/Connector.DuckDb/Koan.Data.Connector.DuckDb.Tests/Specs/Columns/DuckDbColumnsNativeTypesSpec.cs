@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Capabilities;
 using DuckDB.NET.Data;
 using Koan.Core;
 using Koan.Data.Abstractions.Annotations;
@@ -119,7 +120,7 @@ public sealed class DuckDbColumnsNativeTypesSpec
             (await NativeEvent.Max(e => e.UpdatedAt)).ToUniversalTime()
                 .Should().Be(new DateTimeOffset(2026, 3, 10, 12, 15, 0, TimeSpan.Zero));
 
-            // 4. Native temporal order receipts: SortHandled and PaginationHandled must be true
+            // 4. Native temporal order receipts: the store judges the order's window
             var queryRepo = (IQueryRepository<NativeEvent, long>)host.Services
                 .GetRequiredService<IDataService>()
                 .GetRepository<NativeEvent, long>();
@@ -127,8 +128,8 @@ public sealed class DuckDbColumnsNativeTypesSpec
                 .WithSort<NativeEvent>(s => s.OrderByDescending(e => e.UpdatedAt).ThenBy(e => e.Id))
                 .WithPagination(1, 2);
             var receipt = await queryRepo.Query(orderedQuery);
-            receipt.PaginationHandled.Should().BeTrue();
-            receipt.SortFullyHandled(orderedQuery).Should().BeTrue();
+            receipt.WindowApplied.Should().BeTrue();
+            DataCapabilities.For(queryRepo).Window.Judges(orderedQuery.Sort).Should().BeTrue("the store declares it judges this order's window, so it orders and takes the page itself");
             receipt.Items.Select(e => e.EventDate).Should().Equal(new DateOnly(2026, 3, 10), new DateOnly(2026, 3, 5));
         }
         finally

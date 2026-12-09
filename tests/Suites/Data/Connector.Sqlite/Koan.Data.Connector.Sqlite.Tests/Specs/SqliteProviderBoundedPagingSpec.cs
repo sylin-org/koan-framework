@@ -52,8 +52,8 @@ public sealed class SqliteProviderBoundedPagingSpec(SqliteFixture fixture, ITest
             .WithPagination(page: 1, pageSize: 2);
 
         var bounded = await queryRepository.Query(boundedQuery);
-        bounded.PaginationHandled.Should().BeTrue();
-        bounded.SortFullyHandled(boundedQuery).Should().BeTrue();
+        bounded.WindowApplied.Should().BeTrue();
+        DataCapabilities.For(repository).Window.Judges(boundedQuery.Sort).Should().BeTrue("the store declares it judges this order's window, so it orders and takes the page itself");
         bounded.Items.Select(static probe => probe.Rank).Should().Equal(1, 2);
         bounded.TotalCount.Should().BeNull("numbered paging alone does not request a total");
 
@@ -65,8 +65,8 @@ public sealed class SqliteProviderBoundedPagingSpec(SqliteFixture fixture, ITest
             .WithPagination(page: 1, pageSize: 2);
 
         var nestedSort = await queryRepository.Query(nestedSortQuery);
-        nestedSort.PaginationHandled.Should().BeTrue("the compiled mapping lowers nested structured paths to SQLite JSON");
-        nestedSort.SortFullyHandled(nestedSortQuery).Should().BeTrue();
+        nestedSort.WindowApplied.Should().BeTrue();
+        DataCapabilities.For(repository).Window.Judges(nestedSortQuery.Sort).Should().BeTrue("the compiled mapping lowers nested structured paths to SQLite JSON");
         nestedSort.Items.Select(static probe => probe.Detail.Rank).Should().Equal(10, 20);
         nestedSort.TotalCount.Should().BeNull();
     }

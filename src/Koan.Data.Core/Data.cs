@@ -22,6 +22,7 @@ using Koan.Data.Core.Querying;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Sorting;
 using Koan.Data.Core.Execution;
+using Koan.Data.Core.Pipeline.Reads;
 using Koan.Data.Core.Transactions;
 using Koan.Data.Core.Transfers;
 
@@ -103,9 +104,6 @@ public static partial class Data<TEntity, TKey>
         return repo as TCapability;
     }
 
-    private static FilterSupport ResolveFilterSupport(IDataRepository<TEntity, TKey> repo)
-        => DataCapabilities.For(repo, repo.GetType().Name).FilterSupport;
-
     private static IQueryRepository<TEntity, TKey> RequireQuery(IDataRepository<TEntity, TKey> repo)
         => repo as IQueryRepository<TEntity, TKey>
            ?? throw new NotSupportedException(
@@ -125,9 +123,7 @@ public static partial class Data<TEntity, TKey>
     private static Filter Lower(Expression<Func<TEntity, bool>> predicate) => LinqFilterCompiler.Compile(predicate);
 
     // ------------------------------------------------------------------
-    // The one materialized-result execution path: plan (split vs caps) → adapter → finalize
-    // (residual + sort-fallback + paginate-after), centrally. Provider-bounded async streams use
-    // QueryStreamCoordinator because their candidate-page semantics are intentionally different.
+    // Every read verb below is answered by one executor, the read executor of the routed repository (card RW4).
     // ------------------------------------------------------------------
     public static Task<QueryResult<TEntity>> QueryWithCount(
         QueryDefinition query,
@@ -159,92 +155,44 @@ public static partial class Data<TEntity, TKey>
         using var partition = EntityContext.With(partition: query.Partition);
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
         var repo = Repo;
-        var q = repo as IQueryRepository<TEntity, TKey> ?? RequireQuery(repo);
-        var filterSupport = ResolveFilterSupport(repo);
         query = query.WithCountStrategy(countStrategy);
-
         var hasPagination = query.HasPagination;
-        var safetyPageSize = absoluteMaxRecords == int.MaxValue
-            ? int.MaxValue
-            : absoluteMaxRecords + 1;
-        var plannedQuery = !hasPagination && countStrategy is null && safetyPageSize is > 0
-            ? query.WithPagination(1, safetyPageSize.Value)
-            : query;
-        var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(plannedQuery, filterSupport, typeof(TEntity));
 
-        // Safety cap on unpaged queries: count first, refuse if over the cap.
-        if (!hasPagination && absoluteMaxRecords.HasValue && countStrategy is not null)
+        // The read executor answers the read whole (card RW4): it places each filter, judges the comparison and the take,
+        // and bounds an unpaged read by its examination cap.
+        var read = await Reader(repo).Read(new WindowRequest(hasPagination ? ReadVerb.Page : ReadVerb.List, query)
         {
-            // Only a clean count when nothing residual; otherwise we must materialize to know the true total.
-            if (residual is null)
-            {
-                var pre = ValidateCountResult(
-                    await q.Count(adapterQuery, ct),
-                    countStrategy.Value,
-                    DataCapabilities.For(repo, repo.GetType().Name));
-                if (pre.Value > absoluteMaxRecords.Value)
-                    return Exceeded(pre.Value, pre.IsEstimate);
-            }
-        }
+            ExaminationCap = hasPagination ? null : absoluteMaxRecords,
+        }, admit: null, ct).ConfigureAwait(false);
+        if (read.Exceeded)
+            return Exceeded(read.Total ?? 0, read.IsEstimate);
 
-        RepositoryQueryResult<TEntity> adapterResult;
-        if (!hasPagination && absoluteMaxRecords.HasValue && residual is not null)
+        long total;
+        var isEstimate = read.IsEstimate;
+        if (read.Total is { } known)
+            total = known;
+        else if (countStrategy is not null)
         {
-            if (repo is not IBoundedQueryRepository<TEntity, TKey> bounded)
-                throw new NotSupportedException(
-                    $"The adapter backing {typeof(TEntity).Name} cannot enforce the requested residual-query safety bound. " +
-                    "Use a natively pushable filter, explicit provider-bounded paging, or a bounded-capable adapter.");
-            var candidateLimit = absoluteMaxRecords.Value == int.MaxValue
-                ? int.MaxValue
-                : absoluteMaxRecords.Value + 1;
-            var boundedResult = await DataQueryExecution<TEntity, TKey>.QueryBoundedCandidates(
-                repo, bounded, adapterQuery, candidateLimit, ct);
-            if (boundedResult.CandidateLimitExceeded || boundedResult.CandidatesExamined > candidateLimit)
-                return Exceeded(candidateLimit, estimate: false);
-            adapterResult = new RepositoryQueryResult<TEntity>
-            {
-                Items = boundedResult.Items,
-                FilterHandled = adapterQuery.Filter is not null
-            };
+            var counted = ValidateCountResult(await Reader(repo).Count(query.WithoutWindow(), admit: null, ct).ConfigureAwait(false),
+                countStrategy.Value, DataCapabilities.For(repo, repo.GetType().Name));
+            total = counted.Value;
+            isEstimate = counted.IsEstimate;
         }
         else
-        {
-            adapterResult = await DataQueryExecution<TEntity, TKey>.QueryCandidates(repo, q, adapterQuery, ct);
-        }
-        var finalized = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, adapterResult);
+            total = read.Items.Count;
 
-        if (!hasPagination && absoluteMaxRecords.HasValue && finalized.TotalCount > absoluteMaxRecords.Value)
-            return Exceeded(finalized.TotalCount, finalized.IsEstimate);
-
-        await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repo, finalized.Page, ct);
-        DataQueryExecution<TEntity, TKey>.ValidateEvidence(adapterResult.ReadEvidence, finalized.Page);
-
-        if (!hasPagination)
-        {
-            return new QueryResult<TEntity>
-            {
-                ReadEvidence = adapterResult.ReadEvidence,
-                Items = finalized.Page,
-                TotalCount = finalized.TotalCount,
-                Page = 1,
-                PageSize = finalized.Page.Count,
-                RepositoryHandledPagination = adapterResult.PaginationHandled,
-                ExceededSafetyLimit = false,
-                IsEstimate = finalized.IsEstimate
-            };
-        }
+        if (!hasPagination && absoluteMaxRecords.HasValue && total > absoluteMaxRecords.Value)
+            return Exceeded(total, isEstimate);
 
         return new QueryResult<TEntity>
         {
-            ReadEvidence = adapterResult.ReadEvidence,
-            Items = finalized.Page,
-            TotalCount = finalized.TotalCount,
-            Page = query.EffectivePage(),
-            PageSize = query.EffectivePageSize(),
-            // The coordinator guarantees Items is the correct page (adapter-native or paginated-after).
-            RepositoryHandledPagination = true,
+            ReadEvidence = read.Evidence,
+            Items = read.Items,
+            TotalCount = total,
+            Page = hasPagination ? query.EffectivePage() : 1,
+            PageSize = hasPagination ? query.EffectivePageSize() : read.Items.Count,
             ExceededSafetyLimit = false,
-            IsEstimate = finalized.IsEstimate
+            IsEstimate = isEstimate
         };
 
         static QueryResult<TEntity> Exceeded(long total, bool estimate) => new()
@@ -253,11 +201,16 @@ public static partial class Data<TEntity, TKey>
             TotalCount = total,
             Page = 1,
             PageSize = 0,
-            RepositoryHandledPagination = false,
             ExceededSafetyLimit = true,
             IsEstimate = estimate
         };
     }
+
+    /// <summary>The routed repository's read executor: the Entity pipeline's, or a variant's over its root's (R86).</summary>
+    private static IDataQueryBoundary<TEntity, TKey> Reader(IDataRepository<TEntity, TKey> repo)
+        => repo as IDataQueryBoundary<TEntity, TKey>
+           ?? throw new NotSupportedException(
+               $"The repository backing {typeof(TEntity).Name} is not an Entity pipeline, so Koan cannot read it.");
 
     private static async Task<IReadOnlyList<TEntity>> QueryItems(
         QueryDefinition query,
@@ -276,22 +229,11 @@ public static partial class Data<TEntity, TKey>
         using var partition = EntityContext.With(partition: query.Partition);
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
         var repo = Repo;
-        var q = RequireQuery(repo);
-        var filterSupport = ResolveFilterSupport(repo);
-        query = query.WithCountStrategy(strategy);
-        var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(query, filterSupport, typeof(TEntity));
-        if (residual is null)
-            return ValidateCountResult(
-                await q.Count(adapterQuery, ct),
-                strategy,
-                DataCapabilities.For(repo, repo.GetType().Name)).Value;
-
-        // Residual present → adapter count would be wrong; materialize the pushable set + finalize.
-        var adapterResult = await DataQueryExecution<TEntity, TKey>.QueryCandidates(
-            repo, q, adapterQuery.WithoutPagination(), ct);
-        var unpaged = query.WithoutPagination();
-        var finalized = FilterPushdownCoordinator.Finalize(unpaged, adapterQuery.WithoutPagination(), residual, adapterResult);
-        return finalized.TotalCount;
+        // The count terminal is the read executor's: the store counts what it filters whole, Koan counts the rest.
+        return ValidateCountResult(
+            await Reader(repo).Count(query.WithCountStrategy(strategy).WithoutWindow(), admit: null, ct).ConfigureAwait(false),
+            strategy,
+            DataCapabilities.For(repo, repo.GetType().Name)).Value;
     }
 
     public static async Task<TResult> Aggregate<TResult>(
@@ -703,9 +645,19 @@ public static partial class Data<TEntity, TKey>
         if (repo is EntityInterceptorPipeline<TEntity, TKey> pipeline)
             return await pipeline.DeleteWhere(filter, ct).ConfigureAwait(false);
 
-        var items = await QueryItems(QueryDefinition.All.Where(filter), ct).ConfigureAwait(false);
-        if (items.Count == 0) return 0;
-        return await DeleteMany(items.Select(static e => e.Id), ct).ConfigureAwait(false);
+        // A repository that is not the Entity pipeline (a variant view) deletes what its stream reads, in bounded batches:
+        // the stream seeks past its last row, so a batch deleted while the stream runs never moves the continuation.
+        var batch = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
+        var ids = new List<TKey>(batch);
+        long deleted = 0;
+        await foreach (var row in QueryStream(QueryDefinition.All.Where(filter), batch, ct).ConfigureAwait(false))
+        {
+            ids.Add(row.Id);
+            if (ids.Count < batch) continue;
+            deleted += await DeleteMany(ids.ToArray(), ct).ConfigureAwait(false);
+            ids.Clear();
+        }
+        return ids.Count == 0 ? deleted : deleted + await DeleteMany(ids, ct).ConfigureAwait(false);
     }
 
     public static Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
@@ -1199,93 +1151,42 @@ public static partial class Data<TEntity, TKey>
     }
 
     /// <summary>
-    /// Read every matching Entity for a <b>bulk</b> operation — a transfer, an export — using the strongest
-    /// strategy the routed provider supports (DATA-0113).
+    /// Read every matching Entity for a <b>bulk</b> operation — a transfer, an export (DATA-0113). It is the stream: the read
+    /// executor continues it in store batches where the store judges the identity order, and reads the candidates once
+    /// where it does not (card RW4).
     ///
-    /// <para>A provider that advertises <c>ProviderBoundedPaging</c> is streamed, so a bulk operation over a
-    /// large table stays provider-bounded exactly as DATA-0107 requires. A provider that does not is read with
-    /// one explicitly materialized query: the stream would serve it too, but each of its batches would read every
-    /// candidate after the last identity, so one read is the cheaper whole read. The adapters this reaches keep
-    /// their whole set resident or local, so the materialized read costs what every other read on them already
-    /// costs.</para>
-    ///
-    /// <para>A bounded provider is materialized too when the Entity's key is not a proven stream tie-breaker
-    /// (<see cref="QueryStreamCoordinator.IsProviderStableIdentifierType"/>: string, Guid, int and long keys). The
-    /// stream would also read such a key once and order it in Koan; reading it here lets the caller be told why
-    /// (NK-016). The streamed read continues each page after the last identity it returned, so a row present for
-    /// the whole read is read exactly once even while other writers change the source (NK-205, NK-306).</para>
-    ///
-    /// <para>The choice is never silent: it records a <c>koan.data.stream.execution</c> fact either way, and
-    /// <paramref name="onMaterialized"/> lets a caller add its own user-facing notice. This lives here, not in
-    /// each consumer, so the next bulk consumer inherits the decision instead of re-deriving it.</para>
+    /// <para>The choice is never silent: the read's own fact records it, and <paramref name="onMaterialized"/> lets a caller
+    /// add its own user-facing notice when the candidates are read whole. This lives here, not in each consumer, so the
+    /// next bulk consumer inherits the decision instead of re-deriving it.</para>
     /// </summary>
     /// <param name="predicate">Optional filter; <see langword="null"/> reads everything.</param>
-    /// <param name="batchSize">Bound for the streamed path's candidate page.</param>
+    /// <param name="batchSize">Bound for each store batch of the stream.</param>
     /// <param name="onMaterialized">Invoked once, before the first item, only when the read is materialized,
     /// with the reason as a clause ("the routed provider does not ...").</param>
-    /// <param name="ct">Cancellation observed between items on both paths.</param>
-    internal static async IAsyncEnumerable<TEntity> BulkRead(
+    /// <param name="ct">Cancellation observed between items.</param>
+    internal static IAsyncEnumerable<TEntity> BulkRead(
         Expression<Func<TEntity, bool>>? predicate,
         int? batchSize,
         Action<string>? onMaterialized,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        CancellationToken ct)
     {
-        var (bounded, provider, facts) = ResolveBulkStrategy();
-        var streamableKey = QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey));
-        if (bounded && streamableKey)
+        var query = predicate is null ? QueryDefinition.All : QueryDefinition.All.Where(Lower(predicate));
+        return StreamCore(query, batchSize, ct, onMaterialized is null ? null : plan =>
         {
-            var stream = predicate is null ? AllStream(batchSize, ct) : QueryStream(predicate, batchSize, ct);
-            await foreach (var entity in stream.WithCancellation(ct).ConfigureAwait(false))
-                yield return entity;
-            yield break;
-        }
-
-        var reason = bounded
-            ? $"Koan proves a provider-bounded stream order only for string, Guid, int and long identifiers, and {typeof(TEntity).Name} " +
-              $"is keyed by {typeof(TKey).Name} (DATA-0107)"
-            : "the routed provider does not advertise provider-bounded paging (DATA-0107)";
-        onMaterialized?.Invoke(reason);
-        QueryStreamCoordinator.RecordMaterializedBulkRead<TEntity>(facts, provider, reason,
-            "Stream it instead by routing an Entity keyed by a string, Guid, int or long to an adapter that advertises provider-bounded paging.");
-
-        var materialized = predicate is null
-            ? await All(ct).ConfigureAwait(false)
-            : await Query(predicate, ct).ConfigureAwait(false);
-        foreach (var entity in materialized)
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return entity;
-        }
-    }
-
-    /// <summary>
-    /// Resolve, once, whether the Entity's routed provider can stream, and the provider/fact channel used to
-    /// report the choice. Asked before any read: catching <c>QueryStreamRejectedException</c> instead would
-    /// also swallow unsupported-sort and offset-overflow rejections, which are real errors.
-    /// </summary>
-    private static (bool Bounded, string Provider, IKoanRuntimeFactRecorder? Facts) ResolveBulkStrategy()
-    {
-        var dataService = Service; // Preserve the standard missing/disposed-host failure contract.
-        var services = AppHost.Current!;
-        var carrierRegistry = services.GetService(typeof(KoanContextCarrierRegistry)) as KoanContextCarrierRegistry;
-        var facts = services.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
-
-        // Resolve under the caller's ambient context: routing is context-sensitive, so the capability answer
-        // must come from the repository the read would actually use.
-        using (EnterCapturedContext(EntityContext.Current, carrierRegistry, carrierRegistry?.Capture()))
-        {
-            var repo = dataService.GetRepository<TEntity, TKey>();
-            var sourceRegistry = (DataSourceRegistry?)services.GetService(typeof(DataSourceRegistry))
-                ?? throw new InvalidOperationException("Data source registry is unavailable. Compose the host with AddKoan() during startup.");
-            var (provider, _) = AdapterResolver.ResolveForEntity<TEntity>(services, sourceRegistry);
-            return (DataCapabilities.For(repo, provider).BoundedPaging, provider, facts);
-        }
+            if (plan.Comparison == ReadJudge.Koan)
+                onMaterialized("the routed provider does not judge the identity order's window in its store " +
+                               "(provider-bounded paging, DATA-0107)");
+            else if (plan.ReadsWhole)
+                onMaterialized($"Koan proves a provider-bounded stream order only for string, Guid, int and long identifiers, " +
+                               $"and {typeof(TEntity).Name} is keyed by {typeof(TKey).Name} (DATA-0107)");
+        });
     }
 
     private static async IAsyncEnumerable<TEntity> StreamCore(
         QueryDefinition query,
         int? batchSize,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
+        Action<ReadPlan>? planned = null)
     {
         using var partition = EntityContext.With(partition: query.Partition);
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
@@ -1296,23 +1197,15 @@ public static partial class Data<TEntity, TKey>
         var capturedCarriers = carrierRegistry?.Capture();
 
         IDataRepository<TEntity, TKey> repo;
-        string provider;
         using (EnterCapturedContext(capturedDataContext, carrierRegistry, capturedCarriers))
-        {
             repo = dataService.GetRepository<TEntity, TKey>();
-            var sourceRegistry = (DataSourceRegistry?)services.GetService(typeof(DataSourceRegistry))
-                ?? throw new InvalidOperationException("Data source registry is unavailable. Compose the host with AddKoan() during startup.");
-            (provider, _) = AdapterResolver.ResolveForEntity<TEntity>(services, sourceRegistry);
-        }
-        var facts = services.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
 
-        await foreach (var item in QueryStreamCoordinator.Execute<TEntity, TKey>(
-                           repo,
+        await foreach (var item in Reader(repo).Stream(
                            query,
-                           provider,
                            batchSize,
-                           facts,
                            () => EnterCapturedContext(capturedDataContext, carrierRegistry, capturedCarriers),
+                           admit: null,
+                           planned,
                            ct).ConfigureAwait(false))
             yield return item;
     }
@@ -1399,11 +1292,8 @@ public static partial class Data<TEntity, TKey>
     internal static async Task<TEntity?> Top(Action<ISortBuilder<TEntity>> sort, CancellationToken ct)
     {
         var query = QueryDefinition.All.WithSort<TEntity>(sort).WithPagination(1, 1);
-        var repo = Repo;
-        var found = await DataQueryExecution<TEntity, TKey>.QueryCandidates(repo, repo as IQueryRepository<TEntity, TKey> ?? RequireQuery(repo), query, ct).ConfigureAwait(false);
-        var page = FilterPushdownCoordinator.Finalize(query, query, null, found).Page;
-        await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repo, page, ct).ConfigureAwait(false);
-        return page.FirstOrDefault();
+        var read = await Reader(Repo).Read(new WindowRequest(ReadVerb.Top, query), admit: null, ct).ConfigureAwait(false);
+        return read.Items.FirstOrDefault();
     }
 
     private static async Task<IReadOnlyList<TEntity>> PageCore(int page, int size, QueryDefinition query, CancellationToken ct)
@@ -1433,46 +1323,29 @@ public static partial class Data<TEntity, TKey>
 
     /// <summary>The page of at most <paramref name="size"/> rows of <paramref name="query"/>'s filter and partition after
     /// <paramref name="after"/> in <paramref name="order"/>, or the first page where it is null, and the key the next page continues from.
-    /// The order replaces any sort the query names. A provider that cannot apply the whole filter and the seek in its store, or apply the
-    /// order and the page itself, refuses with <see cref="NotSupportedException"/> rather than paging in memory.</summary>
+    /// The order replaces any sort the query names. The page is served on every provider (DATA-0170, amended 2026-12-09): the store
+    /// judges the comparison where it declares this order's window, Koan applies what the store cannot and continues by seek until the
+    /// page fills, and where the store cannot compare Koan judges the comparison over the candidates. Only an order marked
+    /// <see cref="Keyset{TEntity}.Required"/> refuses, with <see cref="NotSupportedException"/>, a page the store does not judge in bounded calls.</summary>
     public static async Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, QueryDefinition? query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(order);
         if (size <= 0) throw new ArgumentOutOfRangeException(nameof(size));
         query ??= QueryDefinition.All;
         using var partition = EntityContext.With(partition: query.Partition);
-        var repo = Repo;
-        var q = repo as IQueryRepository<TEntity, TKey> ?? RequireQuery(repo);
-        var provider = (repo as Axes.IAxisScopeDiagnostics)?.AdapterName ?? repo.GetType().Name;
-        var capabilities = DataCapabilities.For(repo, provider);
-        if (!order.Pushes(capabilities.FilterSupport))
-            throw new NotSupportedException(
-                $"The adapter {provider} backing {typeof(TEntity).Name} cannot compare a keyset order's members in its store, so it cannot continue a list " +
-                "from a key. Use a provider that pushes comparisons, or read the rows with a numbered page.");
-        if (!capabilities.BoundedPaging)
-            throw new NotSupportedException(
-                $"The adapter {provider} backing {typeof(TEntity).Name} does not expose provider-bounded paging ({DataCapabilityIds.QueryProviderBoundedPaging}), so a keyset page would materialize the set in memory. Use a provider-bounded adapter or numbered Page().");
+        var reader = Reader(Repo);
 
-        // One row past the page says whether a next page exists, and the page itself is the key it continues from.
+        // One row past the page says whether a next page exists, and the page itself is the key it continues from. The row past
+        // the page is never handed out, so it is never loaded (READ-WINDOW §4 g).
         var read = order.Continue(query with { Filter = Filter.Snapshot(query.Filter) }, after, checked(size + 1));
-        var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(read, ResolveFilterSupport(repo), typeof(TEntity));
-        // A residual would take the page in memory over every row past the key; the whole filter answers in the store, or nothing is read.
-        if (residual is not null)
-            throw new NotSupportedException(
-                $"The adapter {provider} backing {typeof(TEntity).Name} cannot apply the whole filter of a keyset page in its store, so the page " +
-                "would be taken in memory over every row after the key. Narrow by what the provider compares in its store, or use a provider that applies the filter.");
-        var result = await DataQueryExecution<TEntity, TKey>.QueryCandidates(repo, q, adapterQuery, ct).ConfigureAwait(false);
-        if (result.MaterializedAllCandidates || !result.SortFullyHandled(adapterQuery) || !result.PaginationHandled)
-            throw new NotSupportedException(
-                $"The adapter {provider} backing {typeof(TEntity).Name} did not apply a keyset order {(result.SortFullyHandled(adapterQuery) ? "page" : "itself")}, " +
-                "so a page in memory could repeat or skip a row the store orders differently. Use a provider that orders and pages in its store.");
-        var finalized = FilterPushdownCoordinator.Finalize(read, adapterQuery, null, result);
-
-        await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repo, finalized.Page, ct).ConfigureAwait(false);
-        DataQueryExecution<TEntity, TKey>.ValidateEvidence(result.ReadEvidence, finalized.Page);
-        if (finalized.Page.Count <= size) return new KeysetPage<TEntity>(finalized.Page, null, result.ReadEvidence);
-        var items = finalized.Page.Take(size).ToArray();
-        return new KeysetPage<TEntity>(items, order.KeyOf(items[^1]), result.ReadEvidence);
+        var found = await reader.Read(new WindowRequest(ReadVerb.Keyset, read) { Load = false, BoundedRequired = order.IsRequired },
+            admit: null, ct).ConfigureAwait(false);
+        var items = found.Items.Count <= size ? found.Items : found.Items.Take(size).ToArray();
+        await reader.MaterializeVisible(items, ct).ConfigureAwait(false);
+        DataQueryExecution<TEntity, TKey>.ValidateEvidence(found.Evidence, items);
+        return found.Items.Count <= size
+            ? new KeysetPage<TEntity>(items, null, found.Evidence)
+            : new KeysetPage<TEntity>(items, order.KeyOf(items[^1]), found.Evidence);
     }
 
     // ------------------------------------------------------------------

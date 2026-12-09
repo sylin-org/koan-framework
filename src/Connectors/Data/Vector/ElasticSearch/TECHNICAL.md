@@ -38,7 +38,8 @@ The mapping stores:
 
 The nested projection hashes logical property paths and stores canonical typed values. This avoids dynamic mapping
 growth while supporting equality, range, set, collection, size, existence, and boolean composition. A filter outside
-the declared subset throws `VectorFilterUnsupportedException` before a query is sent.
+the declared subset is not an error: the shared vector layer evaluates it as a residual over widening candidates. A
+declared clause the adapter cannot spell exactly throws `NotSupportedException` before a query is sent.
 
 ## Search and score truth
 

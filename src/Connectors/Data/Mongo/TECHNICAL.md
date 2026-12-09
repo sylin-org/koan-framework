@@ -44,7 +44,7 @@ do not necessarily have a native unique index. Ordinary `Save` remains an upsert
 storage. Constrained bulk requests containing create-classified items reject before persistence. This contract does
 not close the separate race between authorization of an existing row and its subsequent ordinary update.
 
-`MongoBsonSpelling` (`IFilterSpelling<BsonDocument>` over Data's `FilterWalker`) lowers the declared filter floor, nested canonical paths, exact sort prefixes, explicit pages, and counts to driver definitions over physical BSON names. Unsupported CLR residuals stay out of the store (`PrimitivePath` evaluates them on the framework side). Identity batches are bounded; bulk writes are ordered and require acknowledged driver receipts.
+`MongoBsonSpelling` (`IFilterSpelling<BsonDocument>` over Data's `FilterWalker`) lowers the declared filter floor, nested canonical paths, the read window (an order it spells whole, with its seek and take, or none of it), and counts to driver definitions over physical BSON names. Unsupported CLR residuals stay out of the store (`PrimitivePath` evaluates them on the framework side). Identity batches are bounded; bulk writes are ordered and require acknowledged driver receipts.
 
 Guarded upserts include Koan's managed-field write scope. A duplicate `_id` produced by an attempted cross-scope upsert
 is surfaced as a corrective cross-scope failure. Conditional writes combine identity, caller predicate, and managed

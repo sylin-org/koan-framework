@@ -138,3 +138,27 @@ lives.
 - `DeclaredOperationsSpec` (Koan.Mcp.Verbs.Tests, real HTTP and real `tools/call`): the collection's tool takes its input, `after` and
   `size` with its bound as the host's page policy reads it, and a page holds at most that bound on both doors; a list continues from
   the `next` its page answered, alike on both doors, and a cursor that does not open is refused naming `after`.
+
+## Amendment (2026-12-09): a keyset page is served; only a Required order refuses
+
+Adapter convergence phase 5, card RW4 (register S1-Q1). Decision 3 refused a keyset page whenever the store could not push
+the comparison or the caller's whole filter, so the same `Page(order, after, size)` worked on one store and threw on another.
+That held every store to what the strongest could do and contradicts the architectural law that a missing capability is
+supplied by a framework mechanism, or warned about once, and fails only when the caller marks it `Required`. A keyset page is
+now a `Keyset` read of the one read executor, which runs the compiled `ReadPlan` (READ-WINDOW §3):
+
+- **Decision 3 is replaced.** Where the store judges the order's window, it receives the seek, the order and a batch of
+  `size + 1`; a filter it cannot apply whole is Koan's residual, and the page continues by seek after the last *candidate* until
+  it holds `size + 1` rows or the store's batch comes back short. Every store call is still a bounded range of the order.
+  Where the store does not judge the window (it cannot compare a member, does not order, or does not page), Koan judges the
+  comparison, the order and the take over the candidates, and the read plan's fact (`koan.data.read.plan`, reason
+  `koan-judged`) says so once per read shape. A receipt that misreports the order or the seek is still refused.
+- **`Keyset<T>.Required()`** marks bounded paging Required. A Required page whose comparison Koan would judge, or whose
+  candidates would be read whole, is refused with `NotSupportedException` before any row is handed out. A Required page over a
+  residual filter is served, because each store call stays bounded.
+- **Rows are loaded only once kept** (READ-WINDOW §4 g): the extra row that decides `Next` is not loaded.
+
+The Consequences bullet "cannot serve a keyset list, and says so" now reads: such a store serves it, Koan judging the window,
+and says so in the read plan's fact; it refuses only a Required order. Evidence: `KeysetPagesAreServedSpec` (three postures,
+one host each) and the keyset cases of `EntityStreamingSpec` in Koan.Tests.Data.Core, which assert the page served and the
+Required order refused.

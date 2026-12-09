@@ -74,23 +74,19 @@ public sealed class RelationshipPointwiseSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Relatives_preserves_strict_and_explicitly_bounded_child_negotiation_and_facts()
+    public async Task Relatives_reads_children_through_the_entity_verb_under_the_explicit_bound()
     {
         _fixture.BindHost();
         var parent = new JsonParent();
         await parent.Save();
         await new JsonChild { ParentId = parent.Id, Name = "bounded" }.Save();
 
-        await Assert.ThrowsAsync<RelationshipQueryRejectedException>(() =>
-            new[] { parent }.Relatives());
-
         var graphs = await new[] { parent }.Relatives(RelationshipQueryPolicy.Bounded(10, 5));
 
         Children(graphs.Single()).Should().ContainSingle().Which.Name.Should().Be("bounded");
         Facts.Current.Facts.Should().Contain(fact =>
-            fact.Code == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Codes.RelationshipExecution
-            && fact.State == KoanFactState.Selected
-            && fact.ReasonCode == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Reasons.BoundedScan);
+            fact.Code == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Codes.ReadPlan
+            && fact.Subject.Contains(nameof(JsonChild)));
     }
 
     [Fact]

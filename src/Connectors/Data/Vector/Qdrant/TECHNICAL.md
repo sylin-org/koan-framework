@@ -61,8 +61,9 @@ Minimum similarity is converted back to the provider threshold with the inverse 
 expanded until identity ordering can be proven or `MaxSearchCandidates` is reached; the latter fails correctively.
 
 Native filters support nested paths plus `Eq`, `Ne`, `Gt`, `Gte`, `Lt`, `Lte`, `In`, `Nin`, `Has`, `HasAny`,
-`HasAll`, `HasNone`, `Size`, and `Exists`, including `All`, `Any`, and `Not` composition. Case-insensitive and undeclared
-operators throw `VectorFilterUnsupportedException`; there is no client-side fallback.
+`HasAll`, `HasNone`, `Size`, and `Exists`, including `All`, `Any`, and `Not` composition. An undeclared operator is a
+residual Koan evaluates over widening candidates; a declared clause Qdrant cannot spell exactly (a negative `Size`, a null
+range value, an unserializable value) throws `NotSupportedException` before a query is sent.
 
 ## Transport and failure behavior
 

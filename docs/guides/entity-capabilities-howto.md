@@ -470,8 +470,8 @@ await foreach (var reading in SensorReading.QueryStream(
 ```
 
 Every store streams. Each batch is bounded by the store where it seeks, orders and pages the identity (the SQL
-stores, MongoDB); elsewhere Koan finishes the work and the `koan.data.stream.execution` fact says the read was
-materialised. The batch does not promise snapshot consistency, mutation safety, or opaque-driver memory.
+stores, MongoDB); elsewhere Koan finishes the work and the `koan.data.read.plan` fact says Koan judged the
+read. The batch does not promise snapshot consistency, mutation safety, or opaque-driver memory.
 
 **Usage Scenarios**
 
@@ -1627,9 +1627,9 @@ var similar = await MediaItem.Ai.Search("underwater footage", s => s.Top(10), ct
 
 **Cause:** Loading millions of records with `.All()` or `.Query()`
 **Solution:** Stream instead: `AllStream(batchSize: 500, ct)` or `QueryStream()`
-**Prevention:** Ask: "Could this dataset grow unbounded?" Then check the `koan.data.stream.execution` fact: only
-`provider-bounded-paging` means the store bounded every batch; `materialized-bulk-read` names what the store could
-not do and how to correct it.
+**Prevention:** Ask: "Could this dataset grow unbounded?" Then check the `koan.data.read.plan` fact: only
+`store-judged` means the store bounded every batch; `koan-judged` names what the store could not do and how to
+correct it.
 
 ### Symptom: Slow pagination on large tables
 

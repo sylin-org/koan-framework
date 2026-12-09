@@ -475,7 +475,7 @@ keeps the `Filter` nodes and their non-generic construction.
 
 ## Query and mutation receipt ownership
 
-- `FilterPushdownCoordinator` owns the final semantic order. `QueryReceiptValidator` rejects false or impossible
+- The read plan (`ReadPlan`) owns the final semantic order. `QueryReceiptValidator` rejects false or impossible
   filter, sort, pagination, projection, total, and count facts before Lifecycle or public return.
 - Sparse Entity projection is the final Data-owned query stage and uses bounded, compiled member plans. Nested sparse
   object projection rejects correctively; neutral `RecordSet` projection is the intended complex-shape surface.
@@ -616,64 +616,65 @@ keeps the `Filter` nodes and their non-generic construction.
 - `Keyset<TEntity>` (`Querying/Keyset.cs`) is a declared order plus the Entity identity, which breaks ties in the direction of the
   last member named. It is built once (`By(order => ...)` or `By("-Member")`), refusing a member that holds many values or is an
   object, and an identity outside the provider-stable `string`, `Guid`, `int`, `long`.
-- `Data<TEntity, TKey>.Page(order, after, size, query?)` reads `size + 1` rows as page 1, ordered by the keyset, with the query's
-  filter, the rows where each nullable member is set, and the seek after `after`: for each member `k <= v AND (k < v OR rest)`
-  (`>=`/`>` ascending), the identity last as `Id > last`. The extra row decides `Next`, the `KeysetKey` of the last row kept;
-  nothing is counted. The seek must push completely (`Keyset.Pushes`), and the caller's own filter with it (no residual from
-  `FilterPushdownCoordinator.Plan`), both checked before any I/O, and the adapter must report the order and the page as handled;
-  otherwise `NotSupportedException`. Every read is therefore `size + 1` rows the store chose; nothing is paged in memory.
+- `Data<TEntity, TKey>.Page(order, after, size, query?)` is a `Keyset` read of the executor (card `RW4`, DATA-0170 amended
+  2026-12-09): `size + 1` rows after `after` in the keyset's total order, the seek `k <= v AND (k < v OR rest)` per member and
+  the identity last. When the store judges the comparison it receives the seek, the order and a batch; a filter it cannot
+  apply is Koan's residual, and the page continues by seek after the last candidate until it fills or the store's batch
+  comes back short. When the store does not judge the comparison, Koan judges it over the candidates. Either way the page
+  is served. Only `order.Required()` refuses a page Koan would judge (or read whole), with `NotSupportedException`, before
+  any row is handed out. The extra row decides `Next`; nothing is counted; rows are loaded only once they are kept.
 - `KeysetKey` carries the members' values; `Keyset.Write` and `Read` give its text form, typed by the members through
   `System.Text.Json`, so it reads back exactly. Koan.Web's `SealedCursor` seals that text for the wire (DATA-0170).
 
 ## Streaming semantics
 
-`AllStream` and `QueryStream` run one algorithm, `QueryStreamCoordinator.Execute`, over the Entity pipeline. A stream
-never asks for a total. `batchSize` bounds the candidates Koan reads per store call where the store takes a batch; it
-does not describe opaque driver buffers. Consumer pace controls later reads; cancellation and early disposal stop them.
+`AllStream` and `QueryStream` are `Stream` reads of the one read executor (`Pipeline/Reads/ReadExecutor`, card `RW4`), which
+runs the compiled `ReadPlan` for every Entity read: list, numbered page, keyset page, top, count, aggregate fallback and
+stream. A stream never asks for a total. `batchSize` bounds the candidates Koan reads per store call where the store takes
+a batch; it does not describe opaque driver buffers. Consumer pace controls later reads; cancellation and early disposal
+stop them.
 
-- **Identity order** (the default, `Id` or `-Id` first): each batch continues after the last identity
-  (`Id > last`, or `<` descending), always as page 1, so no offset moves under concurrent writes (DATA-0151). The seek
-  and the order are judged on one side, never split (READ-WINDOW rule 1):
-  - **The store judges** when it can compare the identity in its store (`Keyset.Pushes` over its declared
-    `FilterSupport`) and its receipt shows it applied the order. It receives the filter it can apply, the seek, the
-    order and the batch take. Koan applies the rest of the filter to each batch, continues after the last *candidate*
-    the store returned (not the last row it yielded), and ends when the store returns a short batch (READ-WINDOW
-    rule 2). A store that does not take the page returns every candidate after the seek, and Koan takes the batch.
-  - **Koan judges** when the store cannot compare the identity, or its first receipt shows it did not apply the order
-    (CouchDB's Mango over a string identity, which compares by collation). Each read then carries only the filter the
-    store can apply, with no seek, no order and no take; Koan applies the seek, the order, the filter and the batch.
-    Every batch reads the candidates whole: correct, recorded, and quadratic for a long stream.
-- **Any other order**, or an identity that is not a `string`, `Guid`, `int` or `long` (an order not proven alike
-  across stores): one read; Koan finishes the filter and the order and yields from it. `batchSize` does not bound
-  that read. A sorted stream that seeks is card `RW7` (register `R79`, open).
-- **Refusals** are for invalid input or a store that misreports what it did, each a `QueryStreamRejectedException`
-  with a `Rejected` fact: a batch size below 1 (`invalid-stream-batch-size`); a receipt `QueryReceiptValidator`
-  rejects, on any read path including a counterpart read (`provider-stream-receipt-invalid`); more rows than the page
-  the store took (`provider-stream-page-limit-exceeded`); a batch holding the row the seek continued from
-  (`provider-stream-receipt-invalid`); a store that ordered an earlier batch and not a later one, or a whole-object
-  sort key nothing can order (`provider-stream-sort-not-handled`). A variant Entity's stream is refused before it
-  reads (`unsupported-variant-stream`): stream the root and keep the variant's rows, until the read executor serves a
-  variant read through its root (card `RW4`, register `R86`). Nothing is refused because a store lacks a mechanism.
-- **The fact.** `koan.data.stream.execution` on subject `stream:{Entity}` says how the stream was read, once, and
-  again only if the answer changes. `provider-bounded-paging`: the store seeks, orders and takes every batch and does
-  not answer from memory (Koan may finish a filter). `materialized-bulk-read` otherwise; its summary names the
-  condition and its correction answers that condition: the store cannot compare the identity, did not apply the
-  order, did not take the batch, or answered from every candidate in memory; the order does not lead with the
-  identity; or the identity type is not proven.
-- **Ordering.** Koan appends the Entity identifier to every order as the tie-break (`EnsureTotalOrder`). A sort key
-  that `TypeClassification.IsPortableStreamSortScalar` admits (an enum, `bool`, `byte`, `sbyte`, `short`, `ushort`,
-  `int`, `long`, `decimal`, `double`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`) compares identically on
-  every store. Any other key still streams, in the order of whichever side judged it; no fact explains a store-defined
-  collation yet (register `R82`, open: one fact per read, card `RW3`). A business member named `id` does not replace
-  the identifier; models declaring both `Id` and `id` are outside the portable contract. A caller's explicit
-  `OrderBy(Id)` is not yet recognised as the identity order, so it is read once (register `R76`, card `RW3`).
-- Open register rows touching streams: `R79` (sorted streams read once), `R82` (store-defined order not explained),
-  `R83` (a TTL residual makes a store batch look short and ends the stream early), `R86` (variant streams).
+- **The store judges** the comparison when its declared `WindowSupport` judges the order and the order continues by seek:
+  any scalar order over a stable identity (`string`, `Guid`, `int` or `long`). A member that can hold null continues by the
+  placement the store declares (`NullPlacement.Low` or `High`): the seek key carries a null-segment flag and continues within
+  or past the null block. Each batch receives the filter the store can apply, the seek after the last *candidate*, the order
+  and the batch take; Koan finishes the rest of the filter and the stream ends on the store's short batch (READ-WINDOW rule 2).
+  Each batch is checked by `QueryReceiptValidator`: a store that ignored the seek or the order, or returned more than the
+  batch, is refused.
+- **Koan judges** the comparison when the store does not judge the order (it cannot compare, does not order, or does not
+  page), or declares no null placement (`Undeclared`) for an order a seek can cross a nullable member in: one read of the
+  candidates, carrying only the filter the store can apply, and Koan applies the seek, the order, the filter and the batch
+  (READ-WINDOW rule 1), nulls low. Only an order with a collection or aggregate term has no value a seek continues from; it
+  is read once in the store's order, and the `read-window` fact gives the reason.
+- **Variants** (R86): a variant Entity's read is its root's read, the variant's membership and filter applied by Koan.
+- **Refusals** are for invalid input or a store that misreports what it did, each a `QueryStreamRejectedException` with
+  a `Rejected` read-plan fact: a batch size below 1 (`invalid-stream-batch-size`); a receipt the validator rejects
+  (`provider-stream-receipt-invalid`); more rows than the batch the store took (`provider-stream-page-limit-exceeded`);
+  a whole-object sort key nothing can order (`provider-stream-sort-not-handled`). Nothing is refused because a store
+  lacks a mechanism.
+- **The fact** is the read plan's: `koan.data.read.plan` on subject `read:{Entity}:stream:{order}`, reason
+  `store-judged` or `koan-judged`, recorded once per read shape and again only if the answer changes.
+- **Ordering.** One total-order stage (`TotalOrder`, register `R76`) makes every windowed order total for a page, a
+  keyset and a stream alike: the members named up to the identity, then the identity as the tie-break **in the
+  direction of the last member named**, ascending when none is named (`-LastActivityAt` becomes `-LastActivityAt, -Id`;
+  ruling of card `RW3`). The identity is matched by name, so a caller's `OrderBy(Id)` is the identity order, and
+  members after it are dropped. A sort key that `TypeClassification.IsPortableStreamSortScalar` admits (an enum,
+  `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `long`, `decimal`, `double`, `DateTimeOffset`, `DateOnly`,
+  `TimeOnly`, `TimeSpan`) compares identically on every store. Any other key still streams, in the order of whichever
+  side judged it; the read plan's one fact per read says which side that was (register `R82`). A business member named `id` does not replace the identifier; models
+  declaring both `Id` and `id` are outside the portable contract.
+- **The read plan** (`Pipeline/Reads/ReadPlan`, card `RW3`). One immutable plan per host shape and read shape, compiled
+  from the store's declaration (`StoreReadDeclaration`: query engine, filter language, window) and the read
+  (`ReadShape`: verb, order, caller filter, pinned and movable scope, transformed members, examination cap). It places
+  each filter class (pinned to the store or refused, movable split, Koan-only after reverse), names one judge for the
+  comparison, the take kind and the continuation (seek, widen or none), the Koan stages in their fixed order, and one
+  fact (`koan.data.read.plan`, subject `read:{Entity}:{verb}:{order}`). The read executor runs it (card `RW4`).
+- Open register rows touching streams: `R79` (sorted streams read once).
 
 ## Edge cases and limits
 
 - Large result sets need explicit paging or a stream; a stream is bounded per batch only where the store seeks,
-  orders and pages (the `provider-bounded-paging` fact)
+  orders and pages (the `store-judged` read-plan fact)
 - Concurrency and batches → follow transactional batch semantics (see DATA-0007)
 - Adapter capabilities vary. `DataCapabilities.FilterSupport` describes operator semantics;
   `DataCapabilities.FilterExecution` carries `FilterExecutionProfile` (`Native`, `InMemory`, `Scan`, or
@@ -686,16 +687,15 @@ does not describe opaque driver buffers. Consumer pace controls later reads; can
   and sends each child edge to `IRelationshipQueryExecutor` once per bounded source batch.
 - `IRelationshipQueryExecutor` remains the child-edge execution owner used by Entity, graph, Web,
   and MCP paths. A batch of roots becomes one `Filter.In` query per edge.
-- `RelationshipQueryPolicy.Strict` accepts native or already-resident InMemory execution and rejects
-  scans or residual fallback. It is the default for existing Entity method shapes.
-- `RelationshipQueryPolicy.Bounded(maxCandidates, maxResults)` explicitly accepts finite scan or
-  residual work. Providers implementing `IBoundedQueryRepository` refuse before returning partial
-  data when the candidate limit is exceeded.
-- `EntityInterceptorPipeline` applies storage guards and managed/read-scope filters to bounded reads exactly as
-  it does ordinary queries; field transforms are reversed before results leave the facade.
+- An edge is one read through the Entity verb (`Data<TChild>.QueryWithoutCount`): the read executor places the filter,
+  judges the comparison and loads the rows, and the read plan's one fact (`koan.data.read.plan`) says where it was
+  judged. The executor holds no execution-kind taxonomy and no split of its own. Parent keys are coerced to the
+  foreign-key type here, for every key shape.
+- `RelationshipQueryPolicy.Strict` sets no bound. `RelationshipQueryPolicy.Bounded(maxCandidates, maxResults)` is the
+  caller's examination cap (the candidate limit, else the result limit): a read that crosses it is refused before
+  it returns partial data, as `fallback-candidate-limit` or `relationship-result-limit`.
 - `RelationshipQueryRejectedException` carries safe relationship/provider/reason/correction fields.
-  The latest selected or rejected mode is recorded as `koan.data.relationship.execution` in the
-  shared runtime-fact snapshot.
+  A refusal is recorded as `koan.data.relationship.execution` in the shared runtime-fact snapshot.
 - This contract covers direct edges. Recursive graph planning, depth budgets, cross-key-type edges,
   index verification, and fleet-wide performance certification are not included.
 

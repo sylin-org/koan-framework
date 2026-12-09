@@ -34,8 +34,8 @@ Four fixed TAG fields carry hashed path-presence, typed scalar, typed array-elem
 tokens. The schema is created once and never altered: no `FT.ALTER`, no schema lock, and no per-path NUMERIC
 fields. Filter compilation implements the neutral missing/null rules, nested paths, `Eq`, `Ne`, `In`, `Nin`,
 `Has*`, `Size`, `Exists`, `All`, `Any`, and `Not`. Numeric ranges and string-prefix operators are not pushed; the
-shared vector layer evaluates them as residuals and widens candidates, reporting `Approximate`. Unsupported value
-types throw `VectorFilterUnsupportedException`; there is no silent omission.
+shared vector layer evaluates them as residuals and widens candidates, reporting `Approximate`. A value type the
+adapter cannot encode throws `NotSupportedException`; there is no silent omission.
 
 Hash tokens avoid query escaping and prevent one user's metadata value from becoming query syntax.
 

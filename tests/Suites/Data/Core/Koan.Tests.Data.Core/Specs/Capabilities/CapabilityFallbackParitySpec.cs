@@ -6,6 +6,7 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Stores;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Connector.InMemory;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -411,7 +412,7 @@ public sealed class CapabilityFallbackParitySpec
         public bool ReportsItemOutcomes => true;
         public FilterSupport FilterSupport => FilterSupport.Full;
         public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.InMemory, SupportsBoundedCandidates: true);
-        public bool SupportsBoundedPaging => true;
+        public WindowSupport Window { get; } = new(static _ => true, NullPlacement.Low);
         public bool SupportsOptimizedCount => true;
         public bool SupportsProjection => true;
 
@@ -461,23 +462,21 @@ public sealed class CapabilityFallbackParitySpec
         public async Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
             NativeQueryCalls++;
-            var match = query.Filter is { } f ? StoredRecordFilter.Compile<TEntity>(f) : null;
+            var match = StoreWindow.FilterWithSeek(query) is { } f ? StoredRecordFilter.Compile<TEntity>(f) : null;
             var eligible = new List<TEntity>();
             await foreach (var rec in Scan(new ScanRequest(query.PageSize), container, ct))
                 if (match is null || match(rec)) eligible.Add(rec.Entity);
 
-            var sorted = Koan.Data.Core.Sorting.InMemorySorter.Apply(eligible, QueryStreamCoordinator.EnsureTotalOrder<TEntity, TKey>(query).Sort);
+            var sorted = Koan.Data.Core.Sorting.InMemorySorter.Apply(eligible, Koan.Data.Core.Sorting.TotalOrder.Of(typeof(TEntity), query.Sort));
             var skip = query.EffectiveOffset();
             var page = query.HasPagination ? sorted.Skip(skip).Take(query.EffectivePageSize()).ToArray() : sorted;
             return new RepositoryQueryResult<TEntity>
             {
                 Items = page,
                 FilterHandled = query.HasFilter,
-                SortHandled = query.Sort.ToHashSet(),
-                PaginationHandled = query.HasPagination,
+                WindowApplied = query.HasWindow,
                 TotalCount = query.CountStrategy is null ? null : eligible.Count,
-                CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
-                MaterializedAllCandidates = true
+                CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact
             };
         }
 

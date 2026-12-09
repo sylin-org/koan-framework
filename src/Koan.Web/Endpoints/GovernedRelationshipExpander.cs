@@ -206,12 +206,6 @@ internal static class GovernedRelationshipExpander
             return new Dictionary<TParentKey, IReadOnlyList<object>>();
         }
 
-        var fkProp = typeof(TChild).GetProperty(referenceProperty, BindingFlags.Public | BindingFlags.Instance)
-            ?? throw new ArgumentException(
-                $"Relationship reference property '{referenceProperty}' was not found on {typeof(TChild).FullName}.",
-                nameof(referenceProperty));
-        var fkUnderlyingType = Nullable.GetUnderlyingType(fkProp.PropertyType) ?? fkProp.PropertyType;
-
         var visibility = relatedContext.Options.Filter;
         var options = services.GetRequiredService<IOptions<EntityEndpointOptions>>().Value;
         var policy = new RelationshipQueryPolicy
@@ -220,80 +214,7 @@ internal static class GovernedRelationshipExpander
             MaxFallbackCandidates = options.RelationshipFallbackMaxCandidates
         };
 
-        if (typeof(TParentKey) == typeof(TChildKey) && fkUnderlyingType == typeof(TParentKey))
-        {
-            return await LoadSameKeyChildren<TParent, TParentKey, TChild, TChildKey>(
-                services, rootContext, relatedContext, referenceProperty, parentIds, visibility, policy, retainedEvidence, ct);
-        }
-
-        var distinctParentIds = parentIds.Distinct().ToArray();
-        if (distinctParentIds.Length == 0)
-            return new Dictionary<TParentKey, IReadOnlyList<object>>();
-
-        var fkValues = distinctParentIds
-            .Select(id => CoerceForeignKeyValue(id, fkUnderlyingType))
-            .ToArray();
-
-        var fkFilter = fkValues.Length == 1
-            ? Filter.Eq(referenceProperty, fkValues[0])
-            : Filter.In(referenceProperty, fkValues);
-        var combinedFilter = Filter.And(fkFilter, visibility);
-        var query = QueryDefinition.All.Where(Filter.Snapshot(combinedFilter));
-        var proof = EndpointReadProof<TChild, TChildKey>.Prepare(relatedContext, query);
-
-        var result = await Data<TChild, TChildKey>.QueryWithoutCount(query, ct, policy.MaxResults);
-        if (result.ExceededSafetyLimit)
-        {
-            throw new RelationshipQueryRejectedException(
-                typeof(TParent).Name,
-                typeof(TChild).Name,
-                referenceProperty,
-                "data",
-                "result-limit",
-                $"Narrow the relationship or raise its explicit result limit above {policy.MaxResults}.",
-                policy.MaxResults);
-        }
-
-        if (proof is not null)
-        {
-            if (!proof.Bind(result.ReadEvidence, result.Items))
-                throw new NotSupportedException("The child query authorization evidence changed before relationship projection.");
-            retainedEvidence.Add(() => proof.IsValid(relatedContext, result.Items));
-        }
-
-        var parentDescriptor = EntityDescriptor.For<TParent>();
-        var buckets = distinctParentIds.ToDictionary(id => id, _ => new List<object>());
-        foreach (var item in result.Items)
-        {
-            var rawFk = fkProp.GetValue(item);
-            if (rawFk is null) continue;
-            var coercedParentKey = (TParentKey)parentDescriptor.CoerceKey(rawFk);
-            if (buckets.TryGetValue(coercedParentKey, out var bucket))
-                bucket.Add(item);
-        }
-
-        return buckets.ToDictionary(
-            static pair => pair.Key,
-            static pair => (IReadOnlyList<object>)pair.Value.ToArray());
-    }
-
-    // Parent and child share one key type here (the caller checked). The four-argument executor overload is what the
-    // same-key overload delegates to, so the edge loads identically without closing a generic method at run time.
-    private static async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> LoadSameKeyChildren<TParent, TParentKey, TChild, TChildKey>(
-        IServiceProvider services,
-        EntityRequestContext rootContext,
-        EntityRequestContext relatedContext,
-        string referenceProperty,
-        IReadOnlyCollection<TParentKey> parentIds,
-        Filter? visibility,
-        RelationshipQueryPolicy policy,
-        ICollection<Func<bool>> retainedEvidence,
-        CancellationToken ct)
-        where TParent : class, IEntity<TParentKey>
-        where TParentKey : notnull
-        where TChild : class, IEntity<TChildKey>
-        where TChildKey : notnull
-    {
+        // One path for every key shape: the executor coerces the parent key to the child's foreign-key type itself.
         var proof = EndpointReadProof<TChild, TChildKey>.Prepare(relatedContext,
             QueryDefinition.All.Where(Filter.And(Filter.In(referenceProperty, parentIds.Cast<object?>().ToArray()), visibility)));
         var executor = services.GetRequiredService<IRelationshipQueryExecutor>();
@@ -314,28 +235,6 @@ internal static class GovernedRelationshipExpander
         return edge.ByParent.ToDictionary(
             pair => pair.Key,
             pair => (IReadOnlyList<object>)pair.Value.Cast<object>().ToArray());
-    }
-
-    private static object CoerceForeignKeyValue(object parentId, Type targetType)
-    {
-        if (targetType.IsInstanceOfType(parentId)) return parentId;
-        if (targetType == typeof(string))
-            return Convert.ToString(parentId, CultureInfo.InvariantCulture) ?? string.Empty;
-        if (targetType == typeof(Guid))
-        {
-            return parentId is string s
-                ? Guid.Parse(s)
-                : new Guid(parentId.ToString()!);
-        }
-
-        var text = Convert.ToString(parentId, CultureInfo.InvariantCulture);
-        if (text is not null)
-        {
-            var converter = TypeDescriptor.GetConverter(targetType);
-            if (converter.CanConvertFrom(typeof(string)))
-                return converter.ConvertFromInvariantString(text)!;
-        }
-        return Convert.ChangeType(parentId, targetType, CultureInfo.InvariantCulture);
     }
 
     private static async Task<IReadOnlyDictionary<object, object>> ResolveVisibleParents<TParent, TParentKey>(
@@ -364,10 +263,7 @@ internal static class GovernedRelationshipExpander
             relatedContext.Options.Filter);
         var query = QueryDefinition.All.Where(Filter.Snapshot(filter)).WithPagination(1, parentIds.Length);
         var proof = EndpointReadProof<TParent, TParentKey>.Prepare(relatedContext, query);
-        var repository = services.GetRequiredService<IDataService>().GetRepository<TParent, TParentKey>()
-            as IQueryRepository<TParent, TParentKey>
-            ?? throw new NotSupportedException("The selected connector does not support governed parent queries.");
-        var result = await repository.Query(query.WithCountStrategy(null), ct);
+        var result = await Data<TParent, TParentKey>.QueryWithoutCount(query, ct);
         if (proof is not null && !proof.Bind(result.ReadEvidence, result.Items))
             throw new NotSupportedException("The parent query authorization evidence changed before relationship projection.");
         if (proof is not null) retainedEvidence.Add(() => proof.IsValid(relatedContext, result.Items));

@@ -53,6 +53,25 @@ public static class ReadScopeFold
     }
 
     /// <summary>
+    /// The scope by filter class (READ-WINDOW §3), for the read plan (<see cref="Reads.ReadPlan"/>): an isolation
+    /// contributor's predicate is pinned (the store applies it or the read is refused), every other contributor's is
+    /// movable (Koan applies it after the cut when the store cannot). Each class is AND-folded as <see cref="Fold"/> folds.
+    /// </summary>
+    public static (Filter? Pinned, Filter? Movable) Classes(IReadOnlyList<IReadFilterContributor> contributors, ReadScopeInput input)
+    {
+        ArgumentNullException.ThrowIfNull(contributors);
+        Filter? pinned = null, movable = null;
+        for (var i = 0; i < contributors.Count; i++)
+        {
+            var f = contributors[i].ReadFilter(input);
+            if (f is null) continue;
+            if (contributors[i].IsIsolationScope) pinned = Filter.And(pinned, f);
+            else movable = Filter.And(movable, f);
+        }
+        return (pinned, movable);
+    }
+
+    /// <summary>
     /// ARCH-0102 — compose the provenance-tagged <see cref="Aodb"/>: each surviving contributor predicate becomes an
     /// element whose provenance is the OR of the provenances of the managed fields it references (off ⇒ <see cref="Aodb.Empty"/>).
     /// A contributor that excludes its entity from the cache clears the cacheable bit. Consumers realize the store-aware push.

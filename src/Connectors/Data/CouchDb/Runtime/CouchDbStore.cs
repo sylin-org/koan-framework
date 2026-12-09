@@ -4,6 +4,7 @@ using Koan.Core;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
@@ -61,7 +62,8 @@ internal sealed class CouchDbStore<TEntity, TKey>(
 
     public FilterSupport FilterSupport => CouchDbMangoSpelling<TKey>.MangoSupport;
     public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
-    public bool SupportsBoundedPaging => false;
+    /// <summary>Mango answers are read whole here, so CouchDB judges no window: Koan orders, seeks and takes.</summary>
+    public WindowSupport Window => WindowSupport.None;
 
     public DataLifecycleSteps? VariantLifecycle(ContainerName container)
     {
@@ -454,8 +456,6 @@ internal sealed class CouchDbStore<TEntity, TKey>(
             {
                 Items = [],
                 FilterHandled = true,
-                SortHandled = RepositoryQueryResult<TEntity>.NoSortHandled,
-                PaginationHandled = false,
                 CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
                 TotalCount = query.CountStrategy is null ? null : 0L,
                 IsEstimate = false
@@ -476,8 +476,6 @@ internal sealed class CouchDbStore<TEntity, TKey>(
         {
             Items = items,
             FilterHandled = walked?.Residual is null,
-            SortHandled = RepositoryQueryResult<TEntity>.NoSortHandled,
-            PaginationHandled = false,
             CountExecution = CountExecutionKind.None,
             IsEstimate = false
         };

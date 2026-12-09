@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Capabilities;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Globalization;
 using Koan.Core;
@@ -108,9 +109,8 @@ public sealed class SqliteStoredEncodingsSpec
                 .WithSort<LegacyAccount>(s => s.OrderBy(a => a.Opened))
                 .WithPagination(1, 2);
             var page = await queryRepo.Query(byOpened);
-            page.MaterializedAllCandidates.Should().BeFalse();
-            page.PaginationHandled.Should().BeTrue();
-            page.SortFullyHandled(byOpened).Should().BeTrue("yyyyMMdd text orders like the date it encodes");
+            page.WindowApplied.Should().BeTrue();
+            DataCapabilities.For(queryRepo).Window.Judges(byOpened.Sort).Should().BeTrue("yyyyMMdd text orders like the date it encodes");
             page.Items.Select(a => a.Id).Should().Equal("a2", "a1");
 
             // Min/Max ride on order and decode the stored scalar through the declared codec, not a generic conversion.
@@ -222,6 +222,61 @@ public sealed class SqliteStoredEncodingsSpec
             var summer = (await LegacyAccount.Get("s1"))!;
             summer.OpenedAt.Offset.Should().Be(TimeSpan.FromHours(2));
             summer.OpenedAt.UtcDateTime.Should().Be(new DateTime(2024, 8, 10, 21, 15, 0, DateTimeKind.Utc));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task The_first_read_of_a_fresh_host_never_orders_by_a_stored_form_that_does_not_keep_order()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"koan-sqlite-stored-first-{Guid.CreateVersion7():n}.db");
+        var cs = $"Data Source={dbPath};Pooling=False";
+        try
+        {
+            await Execute(cs, $"""
+                CREATE TABLE {AccountsTable} (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    active TEXT NOT NULL,
+                    opened_on TEXT NOT NULL,
+                    last_login_ms INTEGER NOT NULL,
+                    status_code TEXT NOT NULL,
+                    nickname TEXT NOT NULL,
+                    branch_code CHAR(10) NOT NULL,
+                    opened_at
+                );
+                INSERT INTO {AccountsTable} (id, active, opened_on, last_login_ms, status_code, nickname, branch_code, opened_at) VALUES
+                    ('f1', 'Y', '20240301', 0, 'A', '', 'F1        ', '2024-08-10 23:15:00'),
+                    ('f2', 'Y', '20240302', 0, 'A', '', 'F2        ', '2024-02-10 23:15:00'),
+                    ('f3', 'Y', '20240303', 0, 'A', '', 'F3        ', '2024-05-10 23:15:00');
+                """);
+
+            await using var host = await StartHost(cs);
+            using var scope = host.Enter();
+
+            // The Paris wall time is stored as text whose order is not the instant's (Orderable = false). Before the table
+            // is bound the store judges the order from its mapping; execution then checks the bound traits, so the first
+            // read is refused loudly or ordered right, never ordered by the stored text and called applied (R93; RW4
+            // binds before the first judgement and turns the refusal into the right order).
+            var byOpenedAt = QueryDefinition.All
+                .WithSort<LegacyAccount>(s => s.OrderBy(a => a.OpenedAt))
+                .WithPagination(1, 10);
+            var queryRepo = (IQueryRepository<LegacyAccount, string>)host.Services
+                .GetRequiredService<IDataService>()
+                .GetRepository<LegacyAccount, string>();
+            IReadOnlyList<string>? first = null;
+            var refusal = await Record.ExceptionAsync(async () =>
+                first = (await queryRepo.Query(byOpenedAt)).Items.Select(a => a.Id).ToArray());
+            if (refusal is null)
+                first.Should().Equal(["f2", "f3", "f1"], "a first read that is answered is answered in the instant's order");
+
+            DataCapabilities.For(queryRepo).Window.Judges(byOpenedAt.Sort)
+                .Should().BeFalse("the bound column's stored form does not keep its order");
+            (await queryRepo.Query(byOpenedAt)).Items.Select(a => a.Id)
+                .Should().Equal(["f2", "f3", "f1"], "once bound, Koan orders what the store declines");
         }
         finally
         {

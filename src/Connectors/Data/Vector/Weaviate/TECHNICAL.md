@@ -43,8 +43,8 @@ Weaviate schema.
 
 Search uses native `nearVector` and GraphQL `where` before ranking. Equal/NotEqual, In/Nin, Has/HasAny/HasAll/HasNone,
 Size, Exists, And, Or, and Not translate to exact `ContainsAny`, `ContainsAll`, and `ContainsNone` operations over the
-fixed token set. Unsupported operators fail through `VectorFilterUnsupportedException`; there is no full scan or
-post-kNN residual filter.
+fixed token set. An operator Weaviate does not declare (negation, ranges, case-insensitive comparison) is a residual Koan evaluates over widening
+candidates; a declared clause it cannot spell exactly throws `NotSupportedException`.
 
 Raw Weaviate distance becomes Koan similarity as follows:
 

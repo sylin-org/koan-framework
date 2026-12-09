@@ -126,14 +126,11 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
             page.CountExecution.Should().Be(CountExecutionKind.None);
             var count = await ((IQueryRepository<Catalog, string>)repository).Count(query);
             count.Value.Should().Be(2);
-            var bounded = await ((IBoundedQueryRepository<Catalog, string>)repository).QueryBoundedCandidates(query, 1);
-            bounded.Items.Should().ContainSingle();
-            bounded.CandidateLimitExceeded.Should().BeTrue();
             var keyed = await ((IQueryRepository<Catalog, string>)repository).Query(query.Where(Filter.All(sameId, Filter.Eq("Id", "a"))));
             keyed.Items.Single().Id.Should().Be("a");
             var commands = await database.GetCollection<BsonDocument>("system.profile")
                 .Find(new BsonDocument("command.aggregate", collection)).ToListAsync();
-            commands.Should().HaveCount(4);
+            commands.Should().HaveCount(3);
             var pipelines = commands.Select(command => command["command"]["pipeline"].AsBsonArray).ToArray();
             pipelines.Count(pipeline => pipeline.Any(stage => stage.AsBsonDocument.Contains("$count"))).Should().Be(1);
             foreach (var pipeline in pipelines)
@@ -261,15 +258,12 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
             .GetRepository<LoadedCatalog, string>();
         await FluentActions.Invoking(() => repository.Query(query))
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Counterpart read evidence*");
-        await FluentActions.Invoking(() => ((IBoundedQueryRepository<LoadedCatalog, string>)repository)
-                .QueryBoundedCandidates(query, 10))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Counterpart read evidence*");
         await FluentActions.Invoking(async () =>
         {
             await foreach (var row in LoadedCatalog.QueryStream(query, batchSize: 10))
                 throw new InvalidOperationException("An unqualified row was emitted by the stream.");
         }).Should().ThrowAsync<InvalidOperationException>().WithMessage("*Counterpart read evidence*");
-        loads.Should().Be(4, "only the selected outer row is hydrated for each rejected query");
+        loads.Should().Be(3, "only the selected outer row is hydrated for each rejected query");
         mutateIdentity = false;
         var result = await Data<LoadedCatalog, string>.QueryWithCount(query);
         result.Items.Single().Id.Should().Be("a");

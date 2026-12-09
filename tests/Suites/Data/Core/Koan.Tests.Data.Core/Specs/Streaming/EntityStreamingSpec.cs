@@ -56,7 +56,9 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
         result.Select(record => record.Sequence).Should().Equal(1, 2, 3, 4, 5);
         _store.QueryCalls.Select(query => query.EffectivePage()).Should().Equal(1, 1, 1);
-        _store.QueryCalls.Select(query => query.Filter).Should().Equal(
+        _store.QueryCalls.Select(query => query.Filter).Should().OnlyContain(filter => filter == null,
+            "the seek is a window axis, never part of the filter");
+        _store.QueryCalls.Select(Sent).Should().Equal(
             [null, Seek("0002"), Seek("0004")], Filter.Equivalent);
         _store.QueryCalls.Select(query => query.EffectivePageSize()).Should().OnlyContain(size => size == 2);
         _store.QueryCalls.Should().OnlyContain(query => query.CountStrategy == null);
@@ -65,8 +67,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
         var fact = StreamFact(_host);
         fact.State.Should().Be(KoanFactState.Selected);
-        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.ProviderBoundedPaging);
-        fact.Summary.Should().Contain(nameof(StreamingRecord)).And.Contain("2");
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.StoreJudgedRead);
+        fact.Summary.Should().Contain(nameof(StreamingRecord)).And.Contain("continues by seek in store batches");
     }
 
     /// <summary>
@@ -82,8 +84,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
         result.Select(record => record.Sequence).Should().Equal(1, 3, 4, 5);
         _store.QueryCalls.Should().OnlyContain(query => query.EffectivePage() == 1);
-        _store.QueryCalls[1].Filter.Should().BeOfType<AllOf>()
-            .Which.Operands.Should().HaveCount(2).And.Contain(operand => Filter.Equivalent(operand, Seek("0003")));
+        Filter.Equivalent(_store.QueryCalls[1].SeekFilter(), Seek("0003")).Should().BeTrue();
+        _store.QueryCalls[1].Filter.Should().NotBeNull("the caller's filter goes to the store beside the seek");
     }
 
     [Fact(Timeout = Bound)]
@@ -96,7 +98,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         result.Select(record => record.Sequence).Should().Equal(3, 2, 1);
         _store.QueryCalls.Should().HaveCount(2);
         _store.QueryCalls[0].Sort.Should().ContainSingle().Which.Desc.Should().BeTrue();
-        Filter.Equivalent(_store.QueryCalls[1].Filter,
+        Filter.Equivalent(Sent(_store.QueryCalls[1]),
             new FieldFilter(FieldPath.Of(nameof(StreamingRecord.Id)), FilterOperator.Lt, FilterValue.Of("0002")))
             .Should().BeTrue("a descending read continues before the last identity it returned");
     }
@@ -173,7 +175,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         bySequence.Read(bySequence.Write(first.Next!)).Should().Be(first.Next, "a key reads back exactly as it was written");
         _store.QueryCalls.Should().OnlyContain(query => query.EffectivePage() == 1 && query.EffectivePageSize() == 3 && query.CountStrategy == null);
         _store.QueryCalls[0].Sort.Select(spec => spec.Path.DotPath).Should().Equal(nameof(StreamingRecord.Sequence), nameof(StreamingRecord.Id));
-        Filter.Equivalent(_store.QueryCalls[1].Filter, Filter.All(
+        Filter.Equivalent(Sent(_store.QueryCalls[1]), Filter.All(
                 new FieldFilter(FieldPath.Of(nameof(StreamingRecord.Sequence)), FilterOperator.Gte, FilterValue.Of(2)),
                 Filter.Any(
                     new FieldFilter(FieldPath.Of(nameof(StreamingRecord.Sequence)), FilterOperator.Gt, FilterValue.Of(2)),
@@ -182,15 +184,24 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         _store.CountCalls.Should().Be(0);
     }
 
+    /// <summary>S1-Q1 (card RW4, DATA-0170 amended): a keyset page over a store that does not judge the order is served, Koan
+    /// judging the comparison over the candidates; only an order marked Required refuses it, before any row is handed out.</summary>
     [Fact(Timeout = Bound)]
-    public async Task A_keyset_page_on_a_provider_that_does_not_apply_the_order_is_refused()
+    public async Task A_keyset_page_on_a_provider_that_does_not_judge_the_order_is_served_and_refused_only_when_required()
     {
-        _store.Reset(Rows(1, 2, 3), sortHandled: false);
+        _store.Reset(Rows(3, 1, 2), sortHandled: false);
         var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
 
-        var read = () => StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
+        var first = await StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
+        var second = await StreamingRecord.Page(bySequence, first.Next, 2, TestContext.Current.CancellationToken);
 
-        (await read.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("did not apply");
+        first.Items.Select(record => record.Sequence).Should().Equal(1, 2);
+        second.Items.Select(record => record.Sequence).Should().Equal(3);
+        second.Next.Should().BeNull();
+        _store.QueryCalls.Should().OnlyContain(query => !query.HasWindow, "the store judges no part of a window it declined");
+
+        var required = () => StreamingRecord.Page(bySequence.Required(), null, 2, TestContext.Current.CancellationToken);
+        (await required.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("does not judge");
     }
 
     [Fact]
@@ -266,39 +277,25 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         _store.CountCalls.Should().Be(0);
     }
 
-    /// <summary>A store that does not take the page it is asked for returns its candidates whole; the framework takes the batch.</summary>
+    /// <summary>
+    /// A store that cannot take the page it is asked for declines the whole window (READ-WINDOW §3): it is sent neither the
+    /// seek nor the order nor the batch, each read returns its candidates whole, and Koan judges all three.
+    /// </summary>
     [Fact(Timeout = Bound)]
-    public async Task A_store_that_does_not_page_is_paged_by_the_framework()
+    public async Task A_store_that_does_not_page_declines_the_window_and_the_framework_judges_it()
     {
         _store.Reset(Rows(1, 2, 3), paginationHandled: false);
 
         var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
         result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
-        _store.QueryCalls.Should().HaveCount(2);
-        Filter.Equivalent(_store.QueryCalls[1].Filter, Seek("0002")).Should().BeTrue("Koan took a batch of two");
+        _store.QueryCalls.Should().ContainSingle("Koan judges the comparison over the candidates read once")
+            .Which.Should().Match<QueryDefinition>(query => !query.HasWindow && query.Filter == null);
         _store.CountCalls.Should().Be(0);
         var fact = StreamFact(_host);
-        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-        fact.Summary.Should().Contain("did not take the batch");
-        fact.Correction.Should().Contain("applies the requested page");
-    }
-
-    /// <summary>A memory-resident store answers each batch from every candidate it holds; the stream still seeks in batches,
-    /// and the fact says the read was materialised in the store's memory, with that condition's own correction.</summary>
-    [Fact(Timeout = Bound)]
-    public async Task A_memory_resident_store_is_streamed_in_batches_and_its_materialised_read_is_recorded()
-    {
-        _store.Reset(Rows(1, 2, 3), materializesAllCandidates: true);
-
-        var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
-
-        result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
-        _store.QueryCalls.Select(query => query.Filter).Should().Equal([null, Seek("0002")], Filter.Equivalent);
-        var fact = StreamFact(_host);
-        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-        fact.Summary.Should().Contain("holds in memory");
-        fact.Correction.Should().Contain("A memory-resident store reads this way");
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
+        fact.Summary.Should().Contain("Koan judges the comparison");
+        fact.Correction.Should().Contain("Route the Entity to a store that judges");
     }
 
     [Fact(Timeout = Bound)]
@@ -324,16 +321,15 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
         result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
         _store.CountCalls.Should().Be(0);
-        var fact = StreamFact(_host);
-        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-        fact.Summary.Should().Contain($"the order leads with '{nameof(StreamingRecord.Sequence)}'");
-        fact.Correction.Should().Contain("Order by the identity").And.Contain("RW7");
+        var fact = StreamFact(_host, order: "+Sequence,+Id");
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
+        fact.Summary.Should().Contain("Koan judges the comparison");
+        fact.Correction.Should().Contain("Route the Entity to a store that judges");
     }
 
     /// <summary>
-    /// A store that returns its candidates whole and unordered gives Koan the comparison: after the first read, which
-    /// carries no seek, every read asks for the candidates without the seek and without an order, and Koan applies the
-    /// seek, the order and the batch.
+    /// A store that declares it does not order gives Koan the comparison: every read asks for the candidates without the
+    /// seek, the order or the batch, and Koan applies all three.
     /// </summary>
     [Fact(Timeout = Bound)]
     public async Task An_identity_stream_over_a_store_that_does_not_order_is_seeked_and_ordered_by_the_framework()
@@ -343,14 +339,13 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
         result.Select(record => record.Sequence).Should().Equal(1, 2, 3, 4, 5);
-        _store.QueryCalls.Should().HaveCount(3);
-        SortOf(_store.QueryCalls[0]).Should().Be(nameof(StreamingRecord.Id));
-        _store.QueryCalls.Skip(1).Should().OnlyContain(query => query.Filter == null && !query.HasPagination && !query.HasSort,
+        _store.QueryCalls.Should().ContainSingle("Koan reads the candidates once and judges the seek and the order itself");
+        _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasWindow,
             "a seek the store compared would not stand beside Koan's order");
         var fact = StreamFact(_host);
-        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-        fact.Summary.Should().Contain("did not apply the identity order");
-        fact.Correction.Should().Contain("orders by the identity in its store");
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
+        fact.Summary.Should().Contain("Koan judges the comparison");
+        fact.Correction.Should().Contain("Route the Entity to a store that judges");
     }
 
     /// <summary>
@@ -367,19 +362,20 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         var koanJudged = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
         koanJudged.Select(record => record.Id).Should().Equal("B", "D", "a", "c");
-        _store.QueryCalls.Skip(1).Should().OnlyContain(query => query.Filter == null);
+        _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasWindow);
 
         _store.Reset(Keyed("a", "B", "c", "D"), caseInsensitiveIds: true);
 
         var storeJudged = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
         storeJudged.Select(record => record.Id).Should().Equal("a", "B", "c", "D");
-        Filter.Equivalent(_store.QueryCalls[1].Filter, Seek("B")).Should().BeTrue();
-        StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.ProviderBoundedPaging);
+        Filter.Equivalent(Sent(_store.QueryCalls[1]), Seek("B")).Should().BeTrue();
+        StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.StoreJudgedRead);
     }
 
-    /// <summary>A store that ordered the first batch and not a later one has judged part of the stream; Koan cannot judge the
-    /// rest without mixing the two, so the stream is refused rather than continued from the other side's key.</summary>
+    /// <summary>A store that ordered the first batch and not a later one did not apply a window it declared it judges; Koan
+    /// cannot judge the rest without mixing the two, so the stream is refused as an invalid receipt rather than continued
+    /// from the other side's key.</summary>
     [Fact(Timeout = Bound)]
     public async Task A_store_that_stops_ordering_during_the_stream_is_refused()
     {
@@ -388,8 +384,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         var exception = await Reject(StreamingRecord.AllStream(batchSize: 2));
 
         AssertCorrective(exception, 2);
-        exception.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.StreamSortNotHandled);
-        exception.Correction.Should().Contain("every read");
+        exception.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.InvalidStreamReceipt);
+        exception.Correction.Should().Contain("did not apply it");
         _store.QueryCalls.Should().HaveCount(2);
     }
 
@@ -404,7 +400,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
         AssertCorrective(exception, 2);
         exception.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.InvalidStreamReceipt);
-        exception.Correction.Should().Contain("did not fully apply");
+        exception.Correction.Should().Contain("did not apply it");
         _store.QueryCalls.Should().ContainSingle();
         var fact = StreamFact(_host);
         fact.State.Should().Be(KoanFactState.Rejected);
@@ -440,8 +436,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
         streamed.Select(record => record.Sequence).Should().Equal(1, 2, 3);
         _store.QueryCalls.Select(query => SortOf(query)).Should().OnlyContain(sort => sort == nameof(StreamingRecord.Id));
-        _store.QueryCalls.Select(query => query.Filter).Should().Equal([null, Seek("0002")], Filter.Equivalent);
-        StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.ProviderBoundedPaging);
+        _store.QueryCalls.Select(Sent).Should().Equal([null, Seek("0002")], Filter.Equivalent);
+        StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.StoreJudgedRead);
     }
 
     /// <summary>
@@ -459,7 +455,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         result.Select(record => record.Id).Should().Equal(1.5m, 2m, 10m);
         _customStore.QueryCalls.Should().ContainSingle().Which.HasPagination.Should().BeFalse();
         var fact = StreamFact(_host, nameof(CustomKeyRecord));
-        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
         fact.Summary.Should().Contain("Decimal");
         fact.Correction.Should().Contain("Key the Entity by a string, Guid, int or long");
     }
@@ -588,7 +584,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
     public void Portable_stream_sort_floor_is_exact(Type type, bool expected)
     {
         TypeClassification.IsPortableStreamSortScalar(type).Should().Be(expected);
-        QueryStreamCoordinator.IsProviderStableIdentifierType(type).Should().Be(
+        Koan.Data.Core.Sorting.TotalOrder.IsProviderStableIdentifierType(type).Should().Be(
             type == typeof(string) || type == typeof(Guid) || type == typeof(int) || type == typeof(long));
     }
 
@@ -741,8 +737,9 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         private readonly IntegrationHost _host = fixture.Host;
 
         /// <summary>
-        /// A store without provider-bounded paging is served by the framework, not refused (ARCH-0151 §5): the stream
-        /// returns every row in order, and the facts say the read was materialised.
+        /// A store without provider-bounded paging declines the window and is served by the framework, not refused
+        /// (ARCH-0151 §5): each read returns the candidates whole, the stream returns every row in order, and the facts
+        /// say the read was materialised.
         /// </summary>
         [Fact(Timeout = Bound)]
         public async Task A_store_without_bounded_paging_is_streamed_and_the_materialised_read_is_recorded()
@@ -752,27 +749,29 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
             result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
-            // Koan took a batch of two from the whole candidates, then continued after the last identity it yielded.
-            _store.QueryCalls.Should().HaveCount(2).And.OnlyContain(query => query.CountStrategy == null);
-            Filter.Equivalent(_store.QueryCalls[1].Filter, Seek("0002")).Should().BeTrue();
+            // Koan read the candidates once, whole, and judged the seek, the order and the batch itself.
+            _store.QueryCalls.Should().ContainSingle().And.OnlyContain(query => query.CountStrategy == null && !query.HasWindow);
             _store.CountCalls.Should().Be(0);
 
             var fact = StreamFact(_host);
             fact.State.Should().Be(KoanFactState.Selected);
-            fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-            fact.Correction.Should().Contain("applies the requested page");
+            fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
+            fact.Correction.Should().Contain("Route the Entity to a store that judges");
         }
 
+        /// <summary>S1-Q1: served by Koan over the candidates; refused only when the caller marks bounded paging Required.</summary>
         [Fact(Timeout = Bound)]
-        public async Task A_keyset_page_on_a_provider_without_bounded_paging_is_refused_before_it_reads()
+        public async Task A_keyset_page_on_a_provider_without_bounded_paging_is_served_and_refused_only_when_required()
         {
             _store.Reset(Rows(1, 2, 3));
             var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
 
-            var read = () => StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
+            var page = await StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
 
-            (await read.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("provider-bounded paging");
-            _store.QueryCalls.Should().BeEmpty();
+            page.Items.Select(record => record.Sequence).Should().Equal(1, 2);
+            page.Next.Should().NotBeNull();
+            var required = () => StreamingRecord.Page(bySequence.Required(), null, 2, TestContext.Current.CancellationToken);
+            (await required.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("Required");
         }
     }
 
@@ -782,16 +781,20 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         private readonly FakeStreamingRows<StreamingRecord> _store = fixture.Records;
         private readonly IntegrationHost _host = fixture.Host;
 
+        /// <summary>S1-Q1: served by Koan over the candidates; refused only when the caller marks bounded paging Required.</summary>
         [Fact(Timeout = Bound)]
-        public async Task A_keyset_page_on_a_provider_that_cannot_compare_in_its_store_is_refused_before_it_reads()
+        public async Task A_keyset_page_on_a_provider_that_cannot_compare_in_its_store_is_served_and_refused_only_when_required()
         {
             _store.Reset(Rows(1, 2, 3));
             var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
 
-            var read = () => StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
+            var first = await StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
+            var second = await StreamingRecord.Page(bySequence, first.Next, 2, TestContext.Current.CancellationToken);
 
-            (await read.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("cannot compare");
-            _store.QueryCalls.Should().BeEmpty();
+            first.Items.Select(record => record.Sequence).Should().Equal(1, 2);
+            second.Items.Select(record => record.Sequence).Should().Equal(3);
+            var required = () => StreamingRecord.Page(bySequence.Required(), null, 2, TestContext.Current.CancellationToken);
+            (await required.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("does not judge");
         }
 
         /// <summary>
@@ -808,12 +811,12 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             var result = await Collect(StreamingRecord.QueryStream(record => record.Include, batchSize: 2));
 
             result.Select(record => record.Sequence).Should().Equal(1, 3, 4, 6);
-            _store.QueryCalls.Should().HaveCount(3);
-            _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasPagination && !query.HasSort);
+            _store.QueryCalls.Should().ContainSingle("Koan reads the candidates once and judges the filter, the seek and the order");
+            _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasWindow);
             _store.CountCalls.Should().Be(0);
             var fact = StreamFact(_host);
-            fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-            fact.Correction.Should().Contain("compares its identity");
+            fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
+            fact.Correction.Should().Contain("Route the Entity to a store that judges");
         }
     }
 
@@ -823,18 +826,27 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         private readonly FakeStreamingRows<StreamingRecord> _store = fixture.Records;
         private readonly IntegrationHost _host = fixture.Host;
 
-        /// <summary>DATA-0170: a filter the store cannot apply whole would leave the page to be taken in memory over every row after the key,
-        /// so the page is refused before anything is read.</summary>
+        /// <summary>S1-Q1 (DATA-0170 amended): a filter the store cannot apply whole is Koan's residual; the store seeks, orders and
+        /// takes batches, and the page continues by seek after the last candidate until it fills. It is bounded, so Required
+        /// serves it too.</summary>
         [Fact(Timeout = Bound)]
-        public async Task A_keyset_page_whose_filter_the_provider_cannot_apply_in_its_store_is_refused_before_it_reads()
+        public async Task A_keyset_page_whose_filter_the_provider_cannot_apply_in_its_store_is_filled_by_seek()
         {
-            _store.Reset(Rows(1, 2, 3));
-            var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
+            _store.Reset(Rows(1, 2, 3, 4, 5).Select(record =>
+            {
+                record.Detail.Value = record.Sequence is 2 or 4 or 5 ? "kept" : "dropped";
+                return record;
+            }).ToList());
+            var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence)).Required();
 
-            var read = () => StreamingRecord.Page(bySequence, null, 2, record => record.Detail.Value == "kept", TestContext.Current.CancellationToken);
+            var first = await StreamingRecord.Page(bySequence, null, 2, record => record.Detail.Value == "kept", TestContext.Current.CancellationToken);
+            var second = await StreamingRecord.Page(bySequence, first.Next, 2, record => record.Detail.Value == "kept", TestContext.Current.CancellationToken);
 
-            (await read.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("whole filter");
-            _store.QueryCalls.Should().BeEmpty();
+            first.Items.Select(record => record.Sequence).Should().Equal(2, 4);
+            second.Items.Select(record => record.Sequence).Should().Equal(5);
+            second.Next.Should().BeNull();
+            _store.QueryCalls.Should().OnlyContain(query => query.HasPagination && query.TakeKind == WindowTake.Batch,
+                "every store call takes a batch of a continuation, never the caller's result");
         }
 
         /// <summary>
@@ -855,9 +867,28 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
             result.Select(record => record.Sequence).Should().Equal(3, 5);
             _store.QueryCalls.Should().OnlyContain(query => query.EffectivePage() == 1 && query.EffectivePageSize() == 2);
-            _store.QueryCalls.Select(query => query.Filter).Should().Equal(
+            _store.QueryCalls.Select(Sent).Should().Equal(
                 [null, Seek("0002"), Seek("0004")], Filter.Equivalent);
-            StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.ProviderBoundedPaging);
+            StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.StoreJudgedRead);
+        }
+
+        /// <summary>A store that ignores the seek it receives hands back the row the page continued from, and a keyset page
+        /// continued by seek would never fill. The page refuses that batch, as the stream does.</summary>
+        [Fact(Timeout = Bound)]
+        public async Task A_keyset_page_over_a_provider_that_ignores_the_seek_is_refused_instead_of_looping()
+        {
+            _store.Reset(Rows(1, 2, 3, 4).Select(record =>
+            {
+                record.Detail.Value = record.Sequence == 1 ? "kept" : "dropped";
+                return record;
+            }).ToList(), ignoreFilter: true);
+            var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
+
+            var page = () => StreamingRecord.Page(bySequence, null, 2, record => record.Detail.Value == "kept", TestContext.Current.CancellationToken);
+
+            (await page.Should().ThrowAsync<Koan.Data.Abstractions.QueryReceiptRejectedException>())
+                .Which.Message.Should().Contain("the row the read continued from");
+            _store.QueryCalls.Should().HaveCount(2);
         }
     }
 
@@ -868,9 +899,9 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         private readonly IntegrationHost _host = fixture.Host;
 
         /// <summary>
-        /// The store could take the first batch's page, but not the seek every later batch needs, so it judges neither:
-        /// every read carries no seek and no page, Koan judges the comparison, and the fact says the read was materialised
-        /// because the store cannot compare the identity.
+        /// The store could take the first batch's page, but not the seek every later batch needs, so it declares it judges
+        /// no window: every read carries no seek and no page, Koan judges the comparison, and the fact says the read was
+        /// materialised because the store does not judge the identity order's window.
         /// </summary>
         [Fact(Timeout = Bound)]
         public async Task A_store_that_cannot_compare_the_identity_is_never_given_the_seek_or_the_batch()
@@ -880,11 +911,11 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
             result.Select(record => record.Sequence).Should().Equal(1, 2, 3, 4, 5);
-            _store.QueryCalls.Should().HaveCount(3);
-            _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasPagination);
+            _store.QueryCalls.Should().ContainSingle();
+            _store.QueryCalls.Should().OnlyContain(query => query.Filter == null && !query.HasWindow);
             var fact = StreamFact(_host);
-            fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-            fact.Summary.Should().Contain("cannot compare the identity");
+            fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.KoanJudgedRead);
+            fact.Summary.Should().Contain("Koan judges the comparison");
         }
     }
 
@@ -911,10 +942,12 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         return result;
     }
 
-    private static KoanFact StreamFact(IntegrationHost host, string entity = nameof(StreamingRecord))
+    /// <summary>The read plan's one fact for a stream of <paramref name="entity"/> in <paramref name="order"/> (card RW4: the
+    /// stream's fact is the read's, on the read plan's code, one subject per read shape).</summary>
+    private static KoanFact StreamFact(IntegrationHost host, string entity = nameof(StreamingRecord), string order = "+Id")
         => host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts.Single(fact =>
-            fact.Code == Constants.Diagnostics.Codes.StreamExecution
-            && fact.Subject.EndsWith("+" + entity, StringComparison.Ordinal));
+            fact.Code == Constants.Diagnostics.Codes.ReadPlan
+            && fact.Subject.EndsWith($"+{entity}:stream:{order}", StringComparison.Ordinal));
 
     private static string SortOf(QueryDefinition query)
         => string.Join(",", query.Sort.Select(spec => spec.Path.DotPath));
@@ -924,6 +957,9 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
     private static Filter Seek(string after)
         => new FieldFilter(FieldPath.Of(nameof(StreamingRecord.Id)), FilterOperator.Gt, FilterValue.Of(after));
+
+    /// <summary>The seek the store was sent, as the comparison it spells (the window axis, apart from the filter).</summary>
+    private static Filter? Sent(QueryDefinition query) => query.SeekFilter();
 
     private static IReadOnlyList<StreamingRecord> Rows(params int[] sequences)
         => sequences.Select(sequence => Record(sequence, include: true)).ToList();
@@ -1005,13 +1041,13 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
     /// <summary>
     /// The rows and the posture of one fake store, shared by the store each source binding opens. The knobs describe
-    /// a store: what it declares (<c>filterSupport</c>, <c>advertiseBoundedPaging</c>), what it does honestly without
-    /// (<c>sortHandled</c>, <c>paginationHandled</c>: it then returns its candidates whole and says so;
-    /// <c>ordersOnlyFirstRead</c>: it orders its first read and no later one), how it compares (<c>caseInsensitiveIds</c>:
-    /// it compares and orders identities ignoring case, as a store's collation can, where Koan compares ordinally), and how
-    /// it can lie (<c>ignoreFilter</c>: it reports a filter handled that it did not apply; <c>returnOneExtraCandidate</c>:
-    /// it reports a page handled and returns one row more; <c>pageUnordered</c>: it takes the page over an order it did not
-    /// apply and says so).
+    /// a store: what it declares (<c>filterSupport</c>; its window, which it judges only when it pages
+    /// (<c>advertiseBoundedPaging</c>, <c>paginationHandled</c>), orders (<c>sortHandled</c>) and compares the seek's
+    /// members), how it compares (<c>caseInsensitiveIds</c>: it compares and orders identities ignoring case, as a store's
+    /// collation can, where Koan compares ordinally), and how it can lie (<c>ignoreFilter</c>: it reports a filter handled
+    /// that it did not apply, the seek with it; <c>returnOneExtraCandidate</c>: it applies the window and returns one row
+    /// more; <c>pageUnordered</c>: it takes the page over an order it did not apply and says it did not apply the window;
+    /// <c>ordersOnlyFirstRead</c>: it applies the window it declared on its first read and no later one, and says so).
     /// </summary>
     internal sealed class FakeStreamingRows<TEntity>(bool advertiseBoundedPaging, FilterSupport filterSupport) where TEntity : class
     {
@@ -1025,7 +1061,6 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         public bool CaseInsensitiveIds { get; private set; }
         public bool OrdersOnlyFirstRead { get; private set; }
         public bool PageUnordered { get; private set; }
-        public bool MaterializesAllCandidates { get; private set; }
 
         public List<QueryDefinition> QueryCalls { get; } = [];
         public List<string> ObservedContainers { get; } = [];
@@ -1041,8 +1076,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             bool ignoreFilter = false,
             bool caseInsensitiveIds = false,
             bool ordersOnlyFirstRead = false,
-            bool pageUnordered = false,
-            bool materializesAllCandidates = false)
+            bool pageUnordered = false)
         {
             Items = items.ToList();
             IgnoreFilter = ignoreFilter;
@@ -1052,7 +1086,6 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             CaseInsensitiveIds = caseInsensitiveIds;
             OrdersOnlyFirstRead = ordersOnlyFirstRead;
             PageUnordered = pageUnordered;
-            MaterializesAllCandidates = materializesAllCandidates;
             QueryCalls.Clear();
             ObservedContainers.Clear();
             ObservedSources.Clear();
@@ -1070,7 +1103,9 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
     {
         public FilterSupport FilterSupport => rows.FilterSupport;
         public FilterExecutionProfile FilterExecution { get; } = new(FilterExecutionKind.Native, SupportsBoundedCandidates: true);
-        public bool SupportsBoundedPaging => rows.AdvertiseBoundedPaging;
+        public WindowSupport Window { get; } = new(order =>
+            rows.AdvertiseBoundedPaging && rows.SortHandled && rows.PaginationHandled &&
+            StoreWindow.Compares(order, rows.FilterSupport, typeof(TEntity)), NullPlacement.Low);
 
         public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
@@ -1082,15 +1117,18 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             rows.ObservedSources.Add(source);
             rows.ObservedAxes.Add(KoanContext.Get<StreamingAxis>()?.Value);
 
+            // The window arrives only for an order this store declared it judges; an honest store applies all of it, the seek
+            // in its own collation.
+            var applies = query.HasWindow && !rows.PageUnordered && !(rows.OrdersOnlyFirstRead && rows.QueryCalls.Count > 1);
+            var filter = applies ? StoreWindow.FilterWithSeek(query) : query.Filter;
             IEnumerable<TEntity> candidates = rows.Items.ToList();
-            if (query.Filter is not null && !rows.IgnoreFilter)
+            if (filter is not null && !rows.IgnoreFilter)
                 candidates = candidates.Where(rows.CaseInsensitiveIds
-                    ? entity => MatchesIgnoringIdCase(query.Filter, entity)
-                    : InMemoryFilterEvaluator.Compile<TEntity>(query.Filter));
+                    ? entity => MatchesIgnoringIdCase(filter, entity)
+                    : InMemoryFilterEvaluator.Compile<TEntity>(filter));
             var selected = candidates.ToList();
 
-            var sorts = rows.SortHandled && !rows.PageUnordered && !(rows.OrdersOnlyFirstRead && rows.QueryCalls.Count > 1);
-            IReadOnlyList<TEntity> ordered = !sorts || !query.HasSort
+            IReadOnlyList<TEntity> ordered = !applies || !query.HasSort
                 ? selected
                 : rows.CaseInsensitiveIds
                     ? (query.Sort[0].Desc
@@ -1098,8 +1136,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
                         : selected.OrderBy(entity => (string)(object)entity.Id, StringComparer.OrdinalIgnoreCase)).ToList()
                     : InMemorySorter.Apply(selected, query.Sort);
 
-            // A store pages only what it has ordered, and only when it declares that it can; the unordered-page lie pages anyway.
-            var pages = query.HasPagination && rows.AdvertiseBoundedPaging && rows.PaginationHandled && (sorts || rows.PageUnordered);
+            // The unordered-page lie takes the page over the order it did not apply.
+            var pages = query.HasPagination && (applies || rows.PageUnordered);
             IReadOnlyList<TEntity> page = pages
                 ? ordered.Skip(query.EffectiveOffset())
                     .Take(query.EffectivePageSize() + (rows.ReturnOneExtraCandidate ? 1 : 0))
@@ -1113,11 +1151,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
                 TotalCount = query.CountStrategy is null ? null : selected.Count,
                 CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
                 IsEstimate = false,
-                PaginationHandled = pages,
-                MaterializedAllCandidates = rows.MaterializesAllCandidates,
-                SortHandled = sorts
-                    ? new HashSet<SortSpec>(query.Sort)
-                    : RepositoryQueryResult<TEntity>.NoSortHandled
+                WindowApplied = applies
             });
         }
 

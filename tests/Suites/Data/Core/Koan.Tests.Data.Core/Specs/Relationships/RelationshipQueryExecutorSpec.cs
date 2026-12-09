@@ -22,7 +22,7 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
         => await _fixture.DisposeAsync();
 
     [Fact]
-    public async Task InMemory_selects_in_memory_execution_and_records_the_decision()
+    public async Task InMemory_child_read_returns_the_matching_rows_and_the_read_plan_records_where_it_was_judged()
     {
         _fixture.BindHost();
         var parent = new MemoryParent { Name = "parent" };
@@ -33,16 +33,15 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
         var result = await Executor.LoadChildren<MemoryParent, MemoryChild, string>(
             [parent.Id], nameof(MemoryChild.ParentId));
 
-        result.Decision.Mode.Should().Be(RelationshipExecutionMode.InMemory);
+        result.Decision.ResultCount.Should().Be(1);
         result.ByParent[parent.Id].Select(child => child.Name).Should().Equal("included");
         Facts.Current.Facts.Should().Contain(fact =>
-            fact.Code == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Codes.RelationshipExecution
-            && fact.State == KoanFactState.Selected
-            && fact.ReasonCode == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Reasons.InMemoryFilter);
+            fact.Code == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Codes.ReadPlan
+            && fact.Subject.Contains(nameof(MemoryChild)));
     }
 
     [Fact]
-    public async Task Sqlite_selects_native_execution()
+    public async Task Sqlite_child_read_returns_the_matching_rows()
     {
         _fixture.BindHost();
         var parent = new SqliteParent();
@@ -52,7 +51,6 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
         var result = await Executor.LoadChildren<SqliteParent, SqliteChild, string>(
             [parent.Id], nameof(SqliteChild.ParentId));
 
-        result.Decision.Mode.Should().Be(RelationshipExecutionMode.Native);
         result.ByParent[parent.Id].Should().ContainSingle().Which.Name.Should().Be("native");
     }
 
@@ -71,36 +69,29 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
         await jsonParent.Save();
         await new JsonChild { ParentId = jsonParent.Id, Name = "explicit" }.Save();
 
-        await Assert.ThrowsAsync<RelationshipQueryRejectedException>(() =>
-            jsonParent.GetChildren<JsonChild>());
         var jsonChildren = await jsonParent.GetChildren<JsonChild>(RelationshipQueryPolicy.Bounded(10));
         jsonChildren.Should().ContainSingle().Which.Name.Should().Be("explicit");
     }
 
     [Fact]
-    public async Task Json_rejects_an_implicit_scan_but_accepts_an_explicit_bounded_scan()
+    public async Task Json_reads_a_scan_under_an_explicit_candidate_bound()
     {
         _fixture.BindHost();
         var parent = new JsonParent();
         await parent.Save();
         await new JsonChild { ParentId = parent.Id, Name = "bounded" }.Save();
 
-        var rejected = await Assert.ThrowsAsync<RelationshipQueryRejectedException>(() =>
-            Executor.LoadChildren<JsonParent, JsonChild, string>([parent.Id], nameof(JsonChild.ParentId)));
-        rejected.ReasonCode.Should().Be(Koan.Data.Core.Infrastructure.Constants.Diagnostics.Reasons.UnboundedScan);
-
         var result = await Executor.LoadChildren<JsonParent, JsonChild, string>(
             [parent.Id],
             nameof(JsonChild.ParentId),
             policy: RelationshipQueryPolicy.Bounded(10));
 
-        result.Decision.Mode.Should().Be(RelationshipExecutionMode.BoundedScan);
-        result.Decision.CandidatesExamined.Should().Be(1);
+        result.Decision.CandidateLimit.Should().Be(10);
         result.ByParent[parent.Id].Should().ContainSingle().Which.Name.Should().Be("bounded");
     }
 
     [Fact]
-    public async Task Bounded_scan_refuses_partial_results_and_honors_cancellation()
+    public async Task Candidate_bound_refuses_partial_results_and_cancellation_is_honored()
     {
         _fixture.BindHost();
         var parent = new LimitedJsonParent();
@@ -125,6 +116,48 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
                 nameof(LimitedJsonChild.ParentId),
                 policy: RelationshipQueryPolicy.Bounded(10),
                 ct: cancelled.Token));
+    }
+
+    [Fact]
+    public async Task Candidate_limit_bounds_the_examination_so_a_store_answering_whole_is_bounded_by_the_rows_it_returns()
+    {
+        _fixture.BindHost();
+        var parent = new SqliteParent();
+        await parent.Save();
+        for (var i = 0; i < 5; i++)
+            await new SqliteChild { ParentId = parent.Id, Name = $"native-{i}" }.Save();
+
+        // R-RW5-a: the cap is the candidate limit, else the result limit; a store that places the whole filter examines the
+        // rows it returns, so five rows cross a candidate limit of two whatever the result limit.
+        var refused = await Assert.ThrowsAsync<RelationshipQueryRejectedException>(() =>
+            Executor.LoadChildren<SqliteParent, SqliteChild, string>(
+                [parent.Id],
+                nameof(SqliteChild.ParentId),
+                policy: RelationshipQueryPolicy.Bounded(2, 100)));
+        refused.ReasonCode.Should().Be(Koan.Data.Core.Infrastructure.Constants.Diagnostics.Reasons.FallbackLimit);
+
+        var within = await Executor.LoadChildren<SqliteParent, SqliteChild, string>(
+            [parent.Id],
+            nameof(SqliteChild.ParentId),
+            policy: RelationshipQueryPolicy.Bounded(5, 100));
+        within.ByParent[parent.Id].Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task Strict_policy_reads_a_scan_store_and_records_where_the_read_was_judged()
+    {
+        _fixture.BindHost();
+        var parent = new JsonParent();
+        await parent.Save();
+        await new JsonChild { ParentId = parent.Id, Name = "scan" }.Save();
+
+        var result = await Executor.LoadChildren<JsonParent, JsonChild, string>(
+            [parent.Id], nameof(JsonChild.ParentId), policy: RelationshipQueryPolicy.Strict);
+
+        result.ByParent[parent.Id].Should().ContainSingle().Which.Name.Should().Be("scan");
+        Facts.Current.Facts.Should().Contain(fact =>
+            fact.Code == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Codes.ReadPlan
+            && fact.Subject.Contains(nameof(JsonChild)));
     }
 
     private IRelationshipQueryExecutor Executor

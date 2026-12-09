@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Core;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Sources;
@@ -13,7 +14,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 /// DATA-0183 trap 6: an EF Core SQLite table with <c>"Id" TEXT NOT NULL PRIMARY KEY</c> holding upper-case Guids
 /// bound to <c>Entity&lt;Guid&gt;</c> must push down <c>Page</c>, <c>FirstPage</c>, <c>QueryStream</c>,
 /// <c>AllStream</c> and DATA-0170 <see cref="Keyset{TEntity}"/> pages in one stable order with
-/// <c>SortHandled</c> and <c>PaginationHandled</c> true.
+/// the store judging each window (READ-WINDOW).
 /// </summary>
 public sealed class SqliteColumnsGuidKeyPagingSpec
 {
@@ -67,7 +68,7 @@ public sealed class SqliteColumnsGuidKeyPagingSpec
                 .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
-            // Direct receipt verification: SortHandled and PaginationHandled are true for Id-ordered page.
+            // Direct verification: the store judges the Id-ordered window and the page is taken in it.
             var repo = (IQueryRepository<GuidRow, Guid>)host.Services
                 .GetRequiredService<IDataService>()
                 .GetRepository<GuidRow, Guid>();
@@ -75,8 +76,8 @@ public sealed class SqliteColumnsGuidKeyPagingSpec
                 .WithSort<GuidRow>(s => s.OrderBy(r => r.Id))
                 .WithPagination(1, 2);
             var receipt = await repo.Query(idOrderedQuery);
-            receipt.PaginationHandled.Should().BeTrue();
-            receipt.SortFullyHandled(idOrderedQuery).Should().BeTrue();
+            receipt.WindowApplied.Should().BeTrue();
+            DataCapabilities.For(repo).Window.Judges(idOrderedQuery.Sort).Should().BeTrue("the store declares it judges this order's window, so it orders and takes the page itself");
 
             // FirstPage / Page
             var firstPage = await GuidRow.FirstPage(2, "Id");

@@ -49,8 +49,8 @@ continuation is invented.
 
 Native filters support nested paths plus `Eq`, `Ne`, `Gt`, `Gte`, `Lt`, `Lte`, `In`, `Nin`, `Has`, `HasAny`,
 `HasAll`, `HasNone`, `Size`, and `Exists`, including `All`, `Any`, and `Not`. Missing/null behavior matches the neutral
-dictionary oracle. Case-insensitive and undeclared operators throw `VectorFilterUnsupportedException`; there is no
-client-side fallback.
+dictionary oracle. An undeclared operator is a residual Koan evaluates over widening candidates; a declared clause the adapter
+cannot spell exactly (an empty path, an unserializable value) throws `NotSupportedException` before a query is sent.
 
 ## Failure and capability truth
 

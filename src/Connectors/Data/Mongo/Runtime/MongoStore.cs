@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
@@ -111,7 +112,14 @@ internal sealed class MongoStore<TEntity, TKey>
     };
 
     public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
-    public bool SupportsBoundedPaging => true;
+    /// <summary>
+    /// The orders MongoDB sorts by whole and compares a seek over. BSON comparison puts null and a missing field before every
+    /// value ascending and mirrors it descending, so nulls are declared low (owner decision O4).
+    /// </summary>
+    public WindowSupport Window => _window ??= new WindowSupport(order =>
+        _spelling.Orders(order) && Koan.Data.Core.Querying.StoreWindow.Compares(order, FilterSupport, typeof(TEntity)),
+        NullPlacement.Low);
+    private WindowSupport? _window;
     public bool SupportsOptimizedCount => true;
     public bool SupportsProjection => true;
     public bool IsApproximate => false;
@@ -514,8 +522,7 @@ internal sealed class MongoStore<TEntity, TKey>
                 FilterHandled = true,
                 TotalCount = plan.CountExecution != CountExecutionKind.None ? 0L : null,
                 CountExecution = plan.CountExecution,
-                SortHandled = plan.SortHandled,
-                PaginationHandled = plan.PaginationHandled,
+                WindowApplied = plan.WindowApplied,
                 ProjectionHandled = plan.Projection is not null
             };
         }
@@ -531,8 +538,7 @@ internal sealed class MongoStore<TEntity, TKey>
             FilterHandled = plan.FilterHandled,
             TotalCount = total,
             CountExecution = plan.CountExecution,
-            SortHandled = plan.SortHandled,
-            PaginationHandled = plan.PaginationHandled,
+            WindowApplied = plan.WindowApplied,
             ProjectionHandled = plan.Projection is not null
         };
     }
@@ -565,16 +571,17 @@ internal sealed class MongoStore<TEntity, TKey>
             query.WithoutPagination().WithCountStrategy(null),
             ResolveCounterpart,
             checked(maxCandidates + 1));
-        if (plan.SortHandled.Count != query.Sort.Count)
+        if (query.HasSort && !plan.WindowApplied)
             throw new NotSupportedException("MongoDB cannot provide a stable bounded candidate page for this sort.");
-        if (plan.MatchesNone) return new BoundedQueryResult<TEntity>([], 0, false);
+        if (plan.MatchesNone) return new BoundedQueryResult<TEntity>([], 0, false) { WindowApplied = plan.WindowApplied };
 
         var rows = await ReadQuery(Collection(container), plan, ct).ConfigureAwait(false);
         var exceeded = rows.Count > maxCandidates;
         return new BoundedQueryResult<TEntity>(
             exceeded ? rows.Take(maxCandidates).ToArray() : rows,
             rows.Count,
-            exceeded);
+            exceeded)
+        { WindowApplied = plan.WindowApplied };
     }
 
     public async Task<object?> Aggregate(

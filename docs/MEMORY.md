@@ -417,7 +417,7 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
 - **A spec that only compares answers cannot see whether the store did the work.** Every adapter ordered
   `-Sightings.LastChangedAt` correctly while none of them pushed it down: the framework's sorter finished
   the job over the whole materialized result. The surface suites were green throughout. Where pushdown
-  matters, assert the adapter's receipt (`SortHandled`, `PaginationHandled`) alongside the ordering — and
+  matters, assert the store's window declaration (`DataCapabilities.Window.Judges(order)`) alongside the ordering — and
   read a receipt before believing a claim about which layer answered. (2026-08-20)
 - **A cross-adapter ordering corpus must be a total order.** Ties pin LINQ's stable sort against databases
   that promise nothing among equals, and fail on whichever store breaks them differently — a failure that

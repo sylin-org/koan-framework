@@ -307,21 +307,13 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
         private static async Task<List<TEntity>> RowsInBound(IReadOnlyCollection<TKey> ids, Filter? bound, CancellationToken ct)
         {
+            // One read, whatever the bound holds: the read executor places the bound (the store applies what it can, Koan the rest).
+            var keys = ids.Distinct().Select(static id => (object?)id).ToArray();
+            var found = (await Data<TEntity, TKey>.All(QueryDefinition.All.Where(
+                Filter.And(Filter.In(nameof(IEntity<TKey>.Id), keys), bound)), ct)).ToDictionary(GetTypedId);
             var rows = new List<TEntity>(ids.Count);
-            if (Filter.HasCounterpart(bound))
-            {
-                var keys = ids.Distinct().Select(static id => (object?)id).ToArray();
-                var found = (await Data<TEntity, TKey>.All(QueryDefinition.All.Where(
-                    Filter.And(Filter.In(nameof(IEntity<TKey>.Id), keys), bound)), ct)).ToDictionary(GetTypedId);
-                foreach (var id in ids)
-                    if (found.TryGetValue(id, out var row)) rows.Add(row);
-                return rows;
-            }
             foreach (var id in ids)
-            {
-                var row = await Data<TEntity, TKey>.Get(id, ct);
-                if (row is not null && PassesRequestPredicates(row, bound)) rows.Add(row);
-            }
+                if (found.TryGetValue(id, out var row)) rows.Add(row);
             return rows;
         }
 
@@ -491,12 +483,6 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 return new EntityCollectionResult<TEntity>(context, [], 0, null, ReadEvidenceChanged(context));
 
             var shouldPaginate = request.ApplyPagination;
-
-            if (shouldPaginate && !queryResult.RepositoryHandledPagination)
-            {
-                (list, total) = ApplyPagination(list, context.Options.Page, context.Options.PageSize, total);
-                context.Headers["Koan-InMemory-Paging"] = "true";
-            }
 
             if (shouldPaginate)
             {
@@ -806,9 +792,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             {
                 try
                 {
-                    var queryRepository = _dataService.GetRepository<TEntity, TKey>() as IQueryRepository<TEntity, TKey>
-                        ?? throw new NotSupportedException("The selected connector does not support governed structured reads.");
-                    var result = await queryRepository.Query(proof.Query.WithCountStrategy(null), context.CancellationToken);
+                    var result = await Data<TEntity, TKey>.QueryWithoutCount(proof.Query.WithCountStrategy(null), context.CancellationToken);
                     if (!proof.Bind(result.ReadEvidence, result.Items))
                         return new EntityModelResult<TEntity>(context, null, null, ReadEvidenceChanged(context));
                     model = result.Items.SingleOrDefault();
@@ -2024,33 +2008,19 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             }
         }
 
-        private static (List<TEntity> Items, long Total) ApplyPagination(List<TEntity> source, int page, int pageSize, long total)
-        {
-            if (pageSize <= 0)
-            {
-                return (source, total);
-            }
-
-            var skip = Math.Max(page - 1, 0) * pageSize;
-            var items = source.Skip(skip).Take(pageSize).ToList();
-            return (items, total);
-        }
-
         private sealed class RepositoryQueryResult
         {
-            public RepositoryQueryResult(IReadOnlyList<TEntity> items, long total, bool handled, bool exceededLimit,
+            public RepositoryQueryResult(IReadOnlyList<TEntity> items, long total, bool exceededLimit,
                 IQueryReadEvidence? readEvidence = null)
             {
                 Items = items;
                 Total = total;
-                RepositoryHandledPagination = handled;
                 ExceededSafetyLimit = exceededLimit;
                 ReadEvidence = readEvidence;
             }
 
             public IReadOnlyList<TEntity> Items { get; }
             public long Total { get; }
-            public bool RepositoryHandledPagination { get; }
             public bool ExceededSafetyLimit { get; }
             public IQueryReadEvidence? ReadEvidence { get; }
         }
@@ -2095,7 +2065,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 throw new FreeTextRefusedException(KoanWebConstants.Codes.Read.FreeTextUnsupported, FreeTextUnsupportedMessage);
             var page = await Data<TEntity, TKey>.Page((Keyset<TEntity>)keyset.Order, keyset.After, keyset.Size, query, context.CancellationToken);
             context.Next = page.Next is { } next ? keyset.Seal(next) : null;
-            return new RepositoryQueryResult(page.Items, page.Items.Count, true, false, page.ReadEvidence);
+            return new RepositoryQueryResult(page.Items, page.Items.Count, false, page.ReadEvidence);
         }
 
         private sealed record ContinuedList(
@@ -2131,16 +2101,21 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                         "Use a LINQ predicate or the JSON filter DSL instead.");
                 var raw = await repository.QueryRaw(q, null, query, cancellationToken);
                 long total = raw.Items.Count;
-                if (raw.PaginationHandled && query.CountStrategy is not null)
+                if (raw.WindowApplied && query.CountStrategy is not null)
                     total = (await repository.CountRaw(q, null, cancellationToken)).Value;
-                return new RepositoryQueryResult(raw.Items, total, raw.PaginationHandled, false);
+                // The provider's own text query is the one read Koan cannot window; the window the provider did not take is
+                // taken here, where the raw branch is, and nowhere else.
+                var items = raw.Items;
+                if (!raw.WindowApplied && query.HasPagination)
+                    items = items.Skip(Math.Max(query.EffectivePage() - 1, 0) * query.EffectivePageSize()).Take(query.EffectivePageSize()).ToList();
+                return new RepositoryQueryResult(items, total, false);
             }
 
             int? safetyLimit = absoluteMaxRecords > 0 ? absoluteMaxRecords : null;
             var result = query.CountStrategy is null
                 ? await Data<TEntity, TKey>.QueryWithoutCount(query, cancellationToken, safetyLimit)
                 : await Data<TEntity, TKey>.QueryWithCount(query, cancellationToken, safetyLimit);
-            return new RepositoryQueryResult(result.Items, result.TotalCount, result.RepositoryHandledPagination,
+            return new RepositoryQueryResult(result.Items, result.TotalCount,
                 result.ExceededSafetyLimit, result.ReadEvidence);
         }
 

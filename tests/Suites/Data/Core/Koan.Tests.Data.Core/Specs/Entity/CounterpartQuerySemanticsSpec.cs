@@ -77,18 +77,6 @@ public sealed class CounterpartQuerySemanticsSpec
     }
 
     [Fact]
-    public void Counterpart_tree_never_splits_to_a_clr_residual()
-    {
-        var native = FilterSupport.Full with { SupportsSameIdIn = true };
-        var same = Filter.SameIdIn<TodoEntity>(item => item.Title == "Visible", "");
-        var residual = new ClrFilter((System.Linq.Expressions.Expression<Func<TodoEntity, bool>>)(item => TestPredicate(item)));
-        ((Action)(() => FilterPushdownCoordinator.Plan(QueryDefinition.All.Where(Filter.All(same, residual)), native, typeof(TodoEntity))))
-            .Should().Throw<NotSupportedException>();
-        ((Action)(() => FilterPushdownCoordinator.Plan(QueryDefinition.All.Where(same), FilterSupport.Full, typeof(TodoEntity))))
-            .Should().Throw<NotSupportedException>();
-    }
-
-    [Fact]
     public void Normalized_snapshots_own_operand_and_set_collections()
     {
         var values = new List<object?> { "original" };
@@ -150,7 +138,7 @@ public sealed class CounterpartQuerySemanticsSpec
             new BoundedQueryResult<TodoEntity>([], 0, false) { ReadEvidence = evidence },
             new Koan.Data.Core.Relationships.RelationshipQueryResult<TodoEntity, string>(
                 new Dictionary<string, IReadOnlyList<TodoEntity>>(),
-                new(Koan.Data.Core.Relationships.RelationshipExecutionMode.Native, "test", 0, 0, 0, null))
+                new("test", 0, 0, null))
                 { ReadEvidence = evidence },
             new QueryResult<TodoEntity> { Items = [], TotalCount = 0, Page = 1, PageSize = 10, ReadEvidence = evidence }
         ];
@@ -181,6 +169,4 @@ public sealed class CounterpartQuerySemanticsSpec
         (await TodoEntity.Query(item => item.Title == "candidate", query)).Select(row => row.Id).Should().Equal(visible.Id);
         (await TodoEntity.Query("{\"Title\":\"candidate\"}", query)).Select(row => row.Id).Should().Equal(visible.Id);
     }
-
-    private static bool TestPredicate(TodoEntity item) => item.Title.Length > 0;
 }

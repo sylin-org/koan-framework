@@ -52,7 +52,7 @@ var allUsers = await User.All(); // If you have millions of users
 ### Streaming for Large Datasets
 
 Entity streams are provider-bounded only where the store seeks, orders and pages by the identity (the SQL stores,
-MongoDB); every other store is still streamed, with Koan finishing the work, and the `koan.data.stream.execution`
+MongoDB); every other store is still streamed, with Koan finishing the work, and the `koan.data.read.plan`
 fact says which. `batchSize` bounds Koan's candidate batch, not opaque driver buffers, snapshots, or mutation-safe
 traversal. See [Entity access and streaming](data/entity-access-and-streaming.md).
 

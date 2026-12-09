@@ -1,8 +1,8 @@
 namespace Koan.Data.Core.Relationships;
 
 /// <summary>
-/// Caller-owned safety bounds for relationship expansion. Strict mode accepts native backend and
-/// in-memory-store execution, but never opts a scan-backed provider into materialization.
+/// Caller-owned safety bounds for relationship expansion. Strict sets none; Bounded is the read's examination cap
+/// (the candidate limit, else the result limit), and a read that crosses it is refused, never returned partial.
 /// </summary>
 public sealed record RelationshipQueryPolicy
 {

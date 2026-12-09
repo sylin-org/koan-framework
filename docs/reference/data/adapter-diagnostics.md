@@ -108,8 +108,7 @@ composed, and what has actually been used — so a connector reports through tho
 
 Adapters accept explicit pagination; they do not choose defaults or caps. `Entity.All()` is a full-set request,
 `Entity.Page(page, size)` supplies an exact page, and consumer boundaries such as Web own documented defaults and
-safety refusals. Provider-bounded streams additionally require `DataCaps.Query.ProviderBoundedPaging` and the DATA-0107
-execution contract.
+safety refusals. Provider-bounded streams (DATA-0107) use `DataCaps.Query.ProviderBoundedPaging`; without it Koan serves the stream over one read (the `koan-judged` read-plan fact) and refuses only when the caller marks bounded paging `Required`.
 
 ## Verification checklist
 

@@ -2,6 +2,7 @@ using System.Reflection;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
+using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Stores;
 
 namespace Koan.Data.Abstractions.Capabilities;
@@ -26,6 +27,10 @@ public sealed record DataCapabilities
     public FilterSupport FilterSupport { get; init; } = DefaultEmptyFilterSupport;
     public FilterExecutionProfile FilterExecution { get; init; } = DefaultFilterExecution;
     public bool HasFilter => FilterSupport.ScalarOperators.Count > 0 || FilterSupport.CollectionOperators.Count > 0;
+    /// <summary>The orders the store judges whole, with their seek and take (READ-WINDOW §3).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public WindowSupport Window { get; init; } = WindowSupport.None;
+    /// <summary>The store judges the identity order, so it seeks and takes bounded pages; derived from <see cref="Window"/>.</summary>
     public bool BoundedPaging { get; init; }
     public bool BoundedCandidates { get; init; }
     public bool FastCount { get; init; }

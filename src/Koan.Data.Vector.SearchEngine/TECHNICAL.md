@@ -20,7 +20,8 @@ settings through `SearchEngineVectorOptions`.
   transient retries (`429`, `502`, `503`, `504`).
 - `SearchEngineFilter`: compiles the declared neutral `Filter` subset (`Eq`, `Ne`, ranges, `In`, `Nin`, `Has`, `HasAny`,
   `HasAll`, `HasNone`, `HasContains`, `Size`, `Exists`, `AllOf`, `AnyOf`, `Not`) against hashed nested path/value
-  projections, throwing `VectorFilterUnsupportedException` for undeclared operators.
+  projections, leaving undeclared operators to Koan as residuals over widening candidates; a declared clause it cannot spell exactly
+  throws `NotSupportedException`.
 - `SearchEngineVectorRepository<TEntity, TKey>`: owns write-alias validation, complete point reads, ordered bulk
   upserts and deletes, tie-expanding search, score normalization, scoped clear, and disposal.
 - `SearchEngineOptionsConfigurator<TOptions>`, `SearchEngineVectorAdapterFactoryBase<TOptions>`, and

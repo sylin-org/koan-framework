@@ -29,7 +29,7 @@ package mechanics) apply unchanged; this file covers only what differs on the do
   array elements, so those two stay undeclared and ride the floor.
 - **Sort is where document stores cheat.** Server-side sort exists (Mongo cursors) or is
   index-gated (CouchDB `_find` refuses without a matching index; only the identity index is free).
-  Declare `SortHandled` only for what the store really ordered; everything else flows to the
+  Declare a window (`IStoreQuery.Window`) only for orders the store really orders, compares and takes; everything else flows to the
   framework sorter as a declared fallback. A bare-eq-on-array or sort-capability overclaim is how a
   silent in-memory fallback gets born.
 - Upsert semantics are **outcome-level** obligations (insert/update/missing/conflict correct), not
@@ -41,13 +41,13 @@ package mechanics) apply unchanged; this file covers only what differs on the do
 
 `IDataRepository`, `IQueryRepository`, `IOptimizedDataRepository`, `IConditionalWriteRepository`,
 `IInstructionExecutor`, `IDescribesCapabilities`, `IBulkUpsert<TKey>`, `IBulkDelete<TKey>`;
-`IBoundedQueryRepository` + `DataCaps.Query.ProviderBoundedPaging` only with a real server-side
+`IBoundedStoreQuery` + `DataCaps.Query.ProviderBoundedPaging` only with a real server-side
 cursor (Mongo has one; unannounced = fail-closed, proven by the AODB suite).
 
 - `GetMany` — one slot per input, in order, `null` for missing. Prefer the store's keyed batch read
   (CouchDB `_all_docs?include_docs=true` with `keys` preserves order and returns `null` rows).
 - Query receipts: `FilterHandled` only for the AST the selector language truly lowered;
-  `SortHandled`/`PaginationHandled` only for store-performed work. Counts: CouchDB Mango has no
+  `WindowApplied` only when the store applied the whole window it was sent. Counts: CouchDB Mango has no
   count — materialize empty-field rows and count them (exact, honest).
 - Collection order keys (e.g. `-Sightings.LastChangedAt`): Mongo computes them in an aggregation
   pipeline; Mango cannot — return a null term and let `RelationalCollectionOrder`… (document side:

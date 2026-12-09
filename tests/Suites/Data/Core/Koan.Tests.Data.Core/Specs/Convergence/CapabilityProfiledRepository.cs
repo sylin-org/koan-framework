@@ -9,7 +9,7 @@ namespace Koan.Data.Convergence.Tests;
 /// <see cref="FilterSupport"/> are configurable. It models an architecturally-distinct
 /// adapter's pushdown boundary: it "pushes" exactly the operators it declares (by evaluating
 /// only that sub-filter against its store) and reports an honest result; everything it does NOT
-/// declare is left for the framework's <c>FilterPushdownCoordinator</c> to finish in memory.
+/// declare is left for Koan to finish in memory.
 ///
 /// This is the heart of the convergence proof. The real adapters differ only in WHERE the
 /// pushdown boundary sits (relational: scalar + JSON-array containment; Mongo: nearly all;
@@ -47,8 +47,6 @@ internal sealed class CapabilityProfiledRepository : IQueryRepository<Widget, st
             TotalCount = query.CountStrategy is null ? null : list.Count,
             IsEstimate = false,
             CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
-            SortHandled = RepositoryQueryResult<Widget>.NoSortHandled,
-            PaginationHandled = false,
         });
     }
 

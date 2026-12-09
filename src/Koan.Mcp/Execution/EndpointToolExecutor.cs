@@ -685,35 +685,17 @@ public sealed class EndpointToolExecutor
         TEntity? entity;
         try
         {
-            if (Filter.HasCounterpart(readFilter))
+            if (readFilter is null)
             {
-                var dataService = provider.GetRequiredService<IDataService>();
-                if (dataService.GetRepository<TEntity, TKey>() is not IQueryRepository<TEntity, TKey> queryRepository)
-                {
-                    return DomainVerbProblem(
-                        registration,
-                        domainMethod,
-                        tool,
-                        McpErrorCodes.InvalidPayload,
-                        new Problem(StatusCodes.Status400BadRequest, "The selected connector does not support governed structured reads."));
-                }
-
-                var query = QueryDefinition.All.ForPartition(partition).WithPagination(1, 1)
-                    .Where(Filter.And(Filter.Eq(nameof(IEntity<TKey>.Id), key), readFilter));
-                var result = await queryRepository.Query(query.WithCountStrategy(null), cancellationToken).ConfigureAwait(false);
-                entity = result.Items.SingleOrDefault();
+                entity = await Data<TEntity, TKey>.Get(key, cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                entity = await Data<TEntity, TKey>.Get(key, cancellationToken).ConfigureAwait(false);
-                if (entity is not null && readFilter is not null)
-                {
-                    Filter.RequireRowOnly(readFilter, "Domain verb row visibility evaluation");
-                    if (!InMemoryFilterEvaluator.Compile<TEntity>(readFilter)(entity))
-                    {
-                        entity = null;
-                    }
-                }
+                // The caller's row bound is part of the read: the read executor places it, whatever it holds.
+                var query = QueryDefinition.All.ForPartition(partition).WithPagination(1, 1)
+                    .Where(Filter.And(Filter.Eq(nameof(IEntity<TKey>.Id), key), readFilter));
+                var result = await Data<TEntity, TKey>.QueryWithoutCount(query, cancellationToken).ConfigureAwait(false);
+                entity = result.Items.SingleOrDefault();
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)

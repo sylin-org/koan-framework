@@ -888,84 +888,43 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         CancellationToken ct,
         Filter? callerFilter = null)
     {
-        if (!QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey)))
+        if (!Sorting.TotalOrder.IsProviderStableIdentifierType(typeof(TKey)))
             throw new NotSupportedException(
                 $"Semantic mass deletion for '{typeof(TEntity).Name}' requires a provider-stable Entity identity (string, Guid, int, or long). " +
                 "Delete explicit identities or use a provider-native safe removal contract for this key type.");
 
-        var bound = _path.Capabilities.Bound;
-        var filterSupport = bound.FilterSupport;
-        var pageSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
-
-        var initialEffective = Filter.And(callerFilter, Filter.And(ReadScopeFilter(scope), _notYetDeleted));
-        var probeQuery = QueryDefinition.All
-            .WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id))
-            .WithPagination(1, pageSize)
-            .WithCountStrategy(null);
-        if (initialEffective is not null) probeQuery = probeQuery.Where(initialEffective);
-        var (_, initialResidual) = FilterPushdownCoordinator.Plan(probeQuery, filterSupport, typeof(TEntity));
-
-        if (!bound.BoundedPaging || initialResidual is not null)
-        {
-            var baseQuery = QueryDefinition.All.WithCountStrategy(null);
-            if (initialEffective is not null) baseQuery = baseQuery.Where(initialEffective);
-            var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(baseQuery, filterSupport, typeof(TEntity));
-            var candidateResult = await _path.Query(scope, adapterQuery, ct);
-            var finalized = FilterPushdownCoordinator.Finalize(baseQuery, adapterQuery, residual, candidateResult);
-            var matchingIds = finalized.Page.Select(static entity => entity.Id).ToArray();
-            if (matchingIds.Length == 0) return 0;
-
-            long fallbackTotal = 0;
-            var slice = Math.Min(pageSize, _identitySlice.Value);
-            foreach (var chunk in matchingIds.Chunk(slice))
-            {
-                ct.ThrowIfCancellationRequested();
-                var deleted = Lifecycle is { HasRemove: true }
-                    ? await DeleteManyWithLifecycle(chunk, scope, ct)
-                    : await DeleteManyWithoutLifecycle(chunk, scope, ct);
-                if (deleted <= 0)
-                    throw new BulkMutationReceiptRejectedException(
-                        typeof(TEntity).FullName ?? typeof(TEntity).Name,
-                        chunk.Length,
-                        deleted,
-                        DataCommitOutcome.Unknown);
-                fallbackTotal = checked(fallbackTotal + deleted);
-            }
-            return fallbackTotal;
-        }
+        // The visible rows are one feed: a stream over the caller's filter (the read scope is the plan's), continued by seek
+        // past the last row it read, so a batch deleted while the stream runs never moves the continuation.
+        var batch = Math.Min(Infrastructure.Constants.Defaults.UnboundedLoopPageSize, _identitySlice.Value);
+        var filter = Filter.And(callerFilter, _notYetDeleted);
+        var query = filter is null ? QueryDefinition.All : QueryDefinition.All.Where(filter);
 
         long total = 0;
-        while (true)
+        var ids = new List<TKey>(batch);
+        await foreach (var row in ((IDataQueryBoundary<TEntity, TKey>)this).Stream(query, batch, ct: ct).ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
-            var effective = Filter.And(callerFilter, Filter.And(ReadScopeFilter(scope), _notYetDeleted));
-            var query = QueryDefinition.All
-                .WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id))
-                .WithPagination(1, pageSize)
-                .WithCountStrategy(null);
-            if (effective is not null) query = query.Where(effective);
-
-            var page = await _path.Query(scope, query, ct);
-            QueryReceiptValidator.Validate(query, page);
-            if (!page.PaginationHandled || !page.SortFullyHandled(query))
-                throw new QueryReceiptRejectedException(
-                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
-                    !page.PaginationHandled ? QueryReceiptAxis.Pagination : QueryReceiptAxis.Sort,
-                    "Semantic mass deletion requires one provider-bounded, completely ordered page before each mutation step.");
-            if (page.Items.Count == 0) return total;
-
-            var ids = page.Items.Select(entity => entity.Id).ToArray();
-            var deleted = Lifecycle is { HasRemove: true }
-                ? await DeleteManyWithLifecycle(ids, scope, ct)
-                : await DeleteManyWithoutLifecycle(ids, scope, ct);
-            if (deleted <= 0)
-                throw new BulkMutationReceiptRejectedException(
-                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
-                    ids.Length,
-                    deleted,
-                    DataCommitOutcome.Unknown);
-            total = checked(total + deleted);
+            ids.Add(row.Id);
+            if (ids.Count < batch) continue;
+            total = checked(total + await DeleteFeedBatch(ids, scope, ct));
+            ids.Clear();
         }
+        return ids.Count == 0 ? total : checked(total + await DeleteFeedBatch(ids, scope, ct));
+    }
+
+    private async Task<int> DeleteFeedBatch(List<TKey> ids, DataOperationContext scope, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var chunk = ids.ToArray();
+        var deleted = Lifecycle is { HasRemove: true }
+            ? await DeleteManyWithLifecycle(chunk, scope, ct)
+            : await DeleteManyWithoutLifecycle(chunk, scope, ct);
+        if (deleted <= 0)
+            throw new BulkMutationReceiptRejectedException(
+                typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                chunk.Length,
+                deleted,
+                DataCommitOutcome.Unknown);
+        return deleted;
     }
 
     public async Task<int> DeleteAll(CancellationToken ct = default)
@@ -1458,32 +1417,31 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var expiredFilter = Filter.On(FieldPath.Of(ttl.Name), FilterOperator.Lte, FilterValue.Of(TtlWriteStamp.Instant(ttl, now)));
         var isolation = FoldIsolationScope(scope);
         var fullFilter = isolation is null ? expiredFilter : Filter.All(expiredFilter, isolation);
-        var filterSupport = _path.Capabilities.Bound.FilterSupport;
-
+        // The expired rows are a feed over the rows the not-expired scope hides: a lapsed stream, continued by seek.
         long purged = 0;
-        while (true)
+        var ids = new List<TKey>(batchSize);
+        var query = QueryDefinition.All.Where(expiredFilter);
+        await foreach (var row in StreamLapsed(query, batchSize, ct).ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
-            var baseQuery = QueryDefinition.All
-                .Where(fullFilter)
-                .WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id))
-                .WithPagination(1, batchSize)
-                .WithCountStrategy(null);
-            var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(baseQuery, filterSupport, typeof(TEntity));
-            var result = await _path.Query(scope, adapterQuery, ct).ConfigureAwait(false);
-            var finalized = FilterPushdownCoordinator.Finalize(baseQuery, adapterQuery, residual, result);
-            if (finalized.Page.Count == 0) break;
-
-            var ids = finalized.Page.Select(static e => e.Id).ToArray();
-            if (HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
-                await EnforceOnDeletePolicies(ids, scope, ct).ConfigureAwait(false);
-
-            var deleted = await PhysicalDeleteMany(ids, isolation, scope, ct).ConfigureAwait(false);
-            if (deleted <= 0) break;
+            ids.Add(row.Id);
+            if (ids.Count < batchSize) continue;
+            var deleted = await PurgeBatch(ids, isolation, scope, ct).ConfigureAwait(false);
+            if (deleted <= 0) return purged;
             purged += deleted;
-            if (finalized.Page.Count < batchSize) break;
+            ids.Clear();
         }
+        if (ids.Count > 0)
+            purged += Math.Max(0, await PurgeBatch(ids, isolation, scope, ct).ConfigureAwait(false));
 
         return purged;
+    }
+
+    private async Task<int> PurgeBatch(List<TKey> batch, Filter? isolation, DataOperationContext scope, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var ids = batch.ToArray();
+        if (HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            await EnforceOnDeletePolicies(ids, scope, ct).ConfigureAwait(false);
+        return await PhysicalDeleteMany(ids, isolation, scope, ct).ConfigureAwait(false);
     }
 }

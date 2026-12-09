@@ -4,8 +4,8 @@ namespace Koan.Data.Abstractions;
 public enum QueryReceiptAxis
 {
     Filter,
-    Sort,
-    Pagination,
+    /// <summary>The window: the order, the seek and the take, applied whole or not at all.</summary>
+    Window,
     Count,
     Bound,
     Projection

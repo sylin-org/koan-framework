@@ -13,7 +13,6 @@ public sealed class QueryResult<TEntity>
     public required long TotalCount { get; init; }
     public required int Page { get; init; }
     public required int PageSize { get; init; }
-    public bool RepositoryHandledPagination { get; init; }
     public bool ExceededSafetyLimit { get; init; }
     public bool IsEstimate { get; init; }
 

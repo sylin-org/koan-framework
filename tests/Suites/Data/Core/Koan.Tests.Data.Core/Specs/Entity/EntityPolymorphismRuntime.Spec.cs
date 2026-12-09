@@ -342,11 +342,11 @@ public sealed class EntityPolymorphismRuntimeSpec
     }
 
     /// <summary>
-    /// A variant serves no set read of its own, and its stream is refused before anything is read, with one reason and the
-    /// root to stream instead, until the read executor serves a variant read through its root (RW4, R86).
+    /// A variant's set read is its root's read with the variant's membership and filter applied by Koan after the cut (R86,
+    /// card RW4): its stream, query and count hold only the variant's rows, and its filter names the variant's own members.
     /// </summary>
     [Fact]
-    public async Task A_variant_stream_is_refused_before_it_reads_and_names_the_root_to_stream()
+    public async Task A_variant_stream_query_and_count_read_the_roots_rows_that_are_the_variant()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -360,20 +360,25 @@ public sealed class EntityPolymorphismRuntimeSpec
         registrations.AddSingleton<Koan.Data.Abstractions.Stores.IDataStoreFactory, NonIsolatingFakeAdapterFactory>();
 
         using var services = registrations.BuildServiceProvider();
-        var variant = services.GetRequiredService<IDataService>().GetRepository<Anime, string>();
+        var data = services.GetRequiredService<IDataService>();
+        var ct = TestContext.Current.CancellationToken;
+        await data.GetRepository<Anime, string>().Upsert(new Anime { Id = "a1", Kind = "Anime", Episodes = 12 }, ct);
+        await data.GetRepository<Anime, string>().Upsert(new Anime { Id = "a2", Kind = "Anime", Episodes = 24 }, ct);
+        await data.GetRepository<Manga, string>().Upsert(new Manga { Id = "m1", Kind = "Manga", Volumes = 3 }, ct);
+        var variant = (Koan.Data.Core.Execution.IDataQueryBoundary<Anime, string>)data.GetRepository<Anime, string>();
 
-        var stream = () => Koan.Data.Core.Querying.QueryStreamCoordinator.Execute<Anime, string>(
-            variant, QueryDefinition.All, NonIsolatingFakeAdapterFactory.ProviderId, 2, facts: null,
-            static () => new Nothing(), TestContext.Current.CancellationToken).GetAsyncEnumerator().MoveNextAsync().AsTask();
+        var streamed = new List<string>();
+        await foreach (var anime in variant.Stream(QueryDefinition.All, 1, ct: ct))
+            streamed.Add(anime.Id);
+        var longRunning = QueryDefinition.All.Where(Koan.Data.Abstractions.Filtering.Filter.On(
+            Koan.Data.Abstractions.Filtering.FieldPath.Of(nameof(Anime.Episodes)), Koan.Data.Abstractions.Filtering.FilterOperator.Gt,
+            Koan.Data.Abstractions.Filtering.FilterValue.Of(12)));
+        var queried = await ((IQueryRepository<Anime, string>)variant).Query(longRunning, ct);
+        var counted = await ((IQueryRepository<Anime, string>)variant).Count(QueryDefinition.All, ct);
 
-        var refusal = (await stream.Should().ThrowAsync<Koan.Data.Core.Querying.QueryStreamRejectedException>()).Which;
-        refusal.ReasonCode.Should().Be(Koan.Data.Core.Infrastructure.Constants.Diagnostics.Reasons.UnsupportedVariantStream);
-        refusal.Correction.Should().Contain(nameof(Media)).And.Contain(nameof(Anime));
-    }
-
-    private sealed class Nothing : IDisposable
-    {
-        public void Dispose() { }
+        streamed.Should().BeEquivalentTo(["a1", "a2"], "the stream holds the root's rows that are the variant, never another variant's");
+        queried.Items.Select(anime => anime.Id).Should().Equal(["a2"], "the filter names the variant's own member and is Koan's");
+        counted.Value.Should().Be(2);
     }
 
     private static JsonObject Write(object entity)

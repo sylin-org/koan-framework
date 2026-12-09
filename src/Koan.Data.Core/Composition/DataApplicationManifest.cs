@@ -254,7 +254,7 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
         /// <summary>The identity seek this provider applies, or null when it cannot push one (NK-206).</summary>
         internal static Keyset<TEntity>? Seek(DataCapabilities capabilities)
             => Keyset<TEntity>.IdentityFirst(IdentityOrder, static _ => true) is { } seek
-               && seek.Pushes(capabilities.FilterSupport)
+               && seek.Pushes(capabilities.Window)
                 ? seek
                 : null;
 
@@ -275,18 +275,16 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
             var seek = Seek(capabilities)
                 ?? throw new NotSupportedException(
                     $"Adapter '{Provider}' cannot apply an identity seek for '{typeof(TEntity).FullName}'.");
-            var definition = QueryDefinition.All.WithSort(IdentityOrder);
-            if (after is not null) definition = definition.Where(seek.After(new KeysetKey([after])));
-            definition = definition
+            var definition = QueryDefinition.All
+                .WithSort(seek.Order.ToArray())
+                .After(after is null ? null : seek.Seek(new KeysetKey([after])))
                 .WithPagination(1, pageSize)
+                .AsBatch()
                 .WithCountStrategy(null);
             var result = await _path.Query(operation, definition, ct).ConfigureAwait(false);
+            // The store declared it judges the identity order's window, so the receipt must show the window applied and
+            // a page no larger than the take.
             QueryReceiptValidator.Validate(definition, result);
-            if (!result.PaginationHandled || !result.SortFullyHandled(definition) || result.Items.Count > pageSize)
-                throw new QueryReceiptRejectedException(
-                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
-                    !result.PaginationHandled ? QueryReceiptAxis.Pagination : QueryReceiptAxis.Sort,
-                    "Verified cutover requires provider-handled bounded pages in stable Entity-ID order.");
             return new DataEntityPage(result.Items.Cast<object>().ToArray(), result.Items.Count == pageSize);
         }
 
