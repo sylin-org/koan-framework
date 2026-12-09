@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `S1R` (the S1 review's verified findings; T6 already moved the streaming boots outside the timed body). Then `M3` resumes from `git stash` (`M3 parked: ...`). Then `C1` (with the Couchbase case-partition triage and the Docker suites' parallel switch). S1-Q1 is answered (cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **Next task:** `M3` resumes from `git stash` (`M3 parked: ...`; its one streaming failure was the timing flake that `T6` removed). Then `C1` (with the Couchbase case-partition triage, the Docker suites' parallel switch and the probe-then-bind test fixtures). S1-Q1 is answered (cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
 > **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `T6` (one host per shape, parallel runs on, O17 delivered; 95/96 Docker-free suites in 5 m 30 s), `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Latest slices:** `S1R` (one judge for seek and order, store-bounded residual batches, every refusal a fact, variant streams refused until RW4, the scheduler fails on refusal), `T6` (one host per shape, parallel runs on, O17 delivered; 95/96 Docker-free suites in 5 m 30 s), `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -93,7 +93,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | AI14 | Embedding declarations fold into `EntityDescriptor` (R47) | Done | Data/AI: `d3e5d7cde`; Core: `2b6d22cb7` | `Koan.sln` build 0e; `aot-lint.ps1` 0 hazards; `Core.Tests` **597/597**; `Data.Core` (`EntityDescriptor`) **29/29**; `Data.AI.Tests` **117/117**; `AI.Unit` **456/456** |
 | A9 | Atproto data capability as node dependency | Done | `ce18fc2f1` | `Koan.sln` build 0e; `Web.Auth.Tests` **256/256**; `Web.Auth.Integration.Tests` **71/71**; `Identity.Logins.Tests` **14/14**; `Web.Auth.Atproto.Tests` **180/181** (1 opt-in live skip, incl. `StoreDependency`) |
 | Z0 | Clean start | Done | `d437cce49` | no stray test process; tree clean (planning docs already committed); `Koan.sln` build 0 errors |
-| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, reviewed 2026-12-08: not clean, findings to `S1R` | `76cd3e5ed` | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
+| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, reviewed 2026-12-08: not clean, findings fixed in `S1R` | `76cd3e5ed` | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
 | S2 | The last legacy fakes | Done | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (10m37s); `Koan.Cache.Adapter.Redis.Tests` 23 passed, 1 skipped (Docker); no `IDataAdapterFactory`/`IRecordStoreFactory` in tests, samples, tools, templates |
 | Z1 | Delete the bridges | Done | `7485ef750` (core), `37c7db196` (naming), this commit (data) | build 0 errors; `Koan.Core.Tests` 599/599; `Koan.Tests.Data.Core` 1069/1069 (four bounded runs); `aot-lint` OK; `forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45); exit grep empty |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
@@ -103,7 +103,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | T4 | Test hosts: the host owns its scope | Done | `aa216f64e`, `54fa60404`, `1dc9aea4d`, `b42a61b8b`, `6b65dfa4b` | 96 Docker-free suites in 6 lanes, 5-minute bound each: 95/96 in 7 m 24 s (the Couchbase case-partition failure predates T4); DuckDb 7 m 21 s to 1 m 34 s |
 | T5 | Test hosts: the remaining process state moves into the host | Done | `9ad04aa70`, `8914b4b71`, `593e36eee`, `f61774a7a`, `aa9126613` (core); `71130bffb` (generator); `eb32f4972`, `fc13c7f14` (testing); pillar commits in the entry | `Koan.sln` 0 errors; 96 Docker-free suites in 6 lanes, 5-minute bound: 95/96 in 7 m 23 s (the Couchbase case-partition failure predates T4); `aot-lint` OK |
 | T6 | Test hosts: one host per shape, parallel runs on | Done | `59da00bde` | build, aot-lint, 96 Docker-free suites twice (95/96, 5 m 30 s longest-first), lane suites x3, docs, skills |
-| S1R | The S1 review's findings: seek and order judged by one side, paged residual batches, the scheduler fallback, the decimal identity, the missing specs and stale docs, the streaming reboots outside the per-test timeout | Not started | | |
+| S1R | The S1 review's findings: seek and order judged by one side, paged residual batches, the scheduler fallback, the decimal identity, the missing specs and stale docs, the streaming reboots outside the per-test timeout | Done | `fb1cd48c2` | build, 96 Docker-free suites (5 m 19 s; Couchbase to C1, two flakes fixed and rerun), Data.Core 1085/1085 x3, Jobs, docs |
 | C1 | Certification of the converged tree | Not started | | |
 | RW1 | Read window: acceptance specs, red | Not started | | |
 | RW2 | Read window: the window as a contract axis | Not started | | |
@@ -5216,3 +5216,23 @@ The S1R review's verified findings, on the same branch.
 4. **The guide's opening summary** (`entity-access-and-streaming.md`) agrees with its table and its consistency
    boundary: cost follows what the store does and the fact says which; ordering by the identifier yourself is the
    identity order; a caller-key stream is one read and does not drift; a numbered page still drifts.
+
+#### S1R merge (2026-12-08)
+
+Two lanes: the coordinator lane (above) and a scheduler lane. Each was reviewed by three lenses, its findings refuted or verified, and the verified ones repaired before the merge.
+- **Scheduler (`0a0e69152`, `c7ca7afdb`, and the coordinator lane's `46157e997`).** `Schedule.Every` reads its set only through the Entity stream, and a refusal fails the run (`JobScheduler.TriggerDue` throws).
+  - The materialised fallback is gone. Its only remaining case, a variant Entity, threw `NotSupportedException` from `EntityVariantRepository.Query`, so it never worked.
+  - `EntityScheduleStreamSpec` proves two things: a store that streams runs the schedule in batches with a `provider-bounded-paging` fact, and a store that over-returns a page fails the run with `stream-page-limit-exceeded` after one read.
+  - The scheduler lane's variant case and its Data.Core message change (`019e0e64b`) were superseded at the merge (`7fd3bf8a0`). The coordinator refuses a variant stream before it reads (`unsupported-variant-stream`), and `EntityScheduleSpec` pins that until `RW4`.
+- **Flakes the full run exposed, fixed at the cause.**
+  - The MCP explorer fixture probed a free port and bound it later; it now binds port 0 (`e40936424`).
+  - `different_entities_run_concurrently` relied on two 60 ms jobs happening to overlap. It now uses a bounded rendezvous job (`fb1cd48c2`).
+
+**Proof.**
+- `Koan.sln` builds with 0 errors.
+- The 96 Docker-free suites ran on 6 lanes, longest-first, in **5 m 19 s**. Three failures:
+  - the Couchbase case-partition spec, which goes to `C1`;
+  - the two flakes above, which are fixed and rerun green: Explorer 20/20 three times, Jobs Sqlite 142/142, and `Koan.Jobs.Tests` 183 passed with 8 skipped.
+- The coordinator lane's `Koan.Tests.Data.Core` passed 1085/1085 three times.
+
+**Left open.** Several test fixtures still probe a free port and bind it later (Auth.Integration, Auth.Server, the Chroma and ElasticSearch factories, `AiSeveralServersSpec`, `RootTrustSpec`). Some only need a port with nothing listening, which is safe. The Auth fixtures need their URL before the host composes, so they need a pre-bound listener handed to Kestrel. They go to `C1`.
