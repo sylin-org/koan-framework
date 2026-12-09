@@ -294,6 +294,7 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
         builder.Pooling = true;
         builder.MaxPoolSize = 4;
         builder.MinPoolSize = 0;
+        builder.ConnectionPruningInterval = 5; // Npgsql refuses an idle lifetime shorter than the pruning interval (10 s by default).
         builder.ConnectionIdleLifetime = 5;
         builder.ApplicationName = "Koan.Maintenance";
     }
