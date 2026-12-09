@@ -11,6 +11,8 @@ using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -38,13 +40,11 @@ public class ExplorerFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = GrabFreePort();
-
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(Configuration()))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(BaseUrl);
+                web.UseUrls("http://127.0.0.1:0"); // Kestrel picks the port; it is read back after start
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -68,6 +68,7 @@ public class ExplorerFixture : IAsyncLifetime, IKoanHostFixture
             .Build();
 
         await _host.StartAsync();
+        Port = new Uri(_host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Port;
     }
 
     /// <summary>The host configuration; a variant fixture adds keys.</summary>
@@ -86,14 +87,6 @@ public class ExplorerFixture : IAsyncLifetime, IKoanHostFixture
             await _host.StopAsync();
             _host.Dispose();
         }
-    }
-
-    private static int GrabFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
-        finally { l.Stop(); }
     }
 }
 
