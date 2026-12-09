@@ -311,7 +311,7 @@ The resolved key is frozen onto the job exactly like a property gate, so dispatc
 public class Maintenance : Entity, IKoanJob<Maintenance> { … }
 ```
 
-**Code-first twin (`TEntity.Schedule.Every` and `Jobs.Schedule`).** Register recurring work at host configuration time — either against a filtered entity query via `TEntity.Schedule.Every(...)` (streaming through `QueryStream` when supported) or a job action via `.Jobs.Schedule(...)`:
+**Code-first twin (`TEntity.Schedule.Every` and `Jobs.Schedule`).** Register recurring work at host configuration time — either against a filtered entity query via `TEntity.Schedule.Every(...)` (which always reads its set through the Entity stream, `batchSize` rows at a time; a stream refusal fails that run, and a variant Entity's schedule is refused until variant set reads serve through the root pipeline) or a job action via `.Jobs.Schedule(...)`:
 
 ```csharp
 builder.Services.AddKoan(() =>
