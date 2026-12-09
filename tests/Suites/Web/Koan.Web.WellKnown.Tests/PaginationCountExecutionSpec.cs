@@ -46,6 +46,7 @@ public sealed class PaginationCountExecutionSpec
         withoutCount.Headers.Contains("X-Total-Pages").Should().BeFalse();
         withoutCount.Headers.Contains("Link").Should().BeFalse();
         PaginationCountProbe.TotalRequests.Should().Be(0);
+        PaginationCountProbe.StoreReads.Should().Be(1);
 
         PaginationCountProbe.Reset();
         var withCount = await client.GetAsync("/pagination-with-count?page=1&pageSize=20");
@@ -54,7 +55,10 @@ public sealed class PaginationCountExecutionSpec
         (await ReadCount(withCount)).Should().Be(20);
         withCount.Headers.GetValues("X-Total-Count").Should().ContainSingle().Which.Should().Be("25");
         withCount.Headers.GetValues("X-Total-Pages").Should().ContainSingle().Which.Should().Be("2");
-        PaginationCountProbe.TotalRequests.Should().Be(1);
+        // The in-memory store does not judge a window, so the read executor takes the page from the candidates it read whole
+        // and the total is the count of that one read (READ-WINDOW): count work rides the read, not a second store request.
+        PaginationCountProbe.TotalRequests.Should().Be(0);
+        PaginationCountProbe.StoreReads.Should().Be(1);
 
         PaginationCountProbe.Reset();
         var withoutPagination = await client.GetAsync("/pagination-off");
@@ -119,12 +123,17 @@ public sealed class PaginationOffController : EntityController<PaginationCountPr
 internal static class PaginationCountProbe
 {
     private static int _totalRequests;
+    private static int _storeReads;
 
     public static int TotalRequests => Volatile.Read(ref _totalRequests);
 
+    public static int StoreReads => Volatile.Read(ref _storeReads);
+
+    public static void RecordRead() => Interlocked.Increment(ref _storeReads);
+
     public static void Record() => Interlocked.Increment(ref _totalRequests);
 
-    public static void Reset() => Interlocked.Exchange(ref _totalRequests, 0);
+    public static void Reset() { Interlocked.Exchange(ref _totalRequests, 0); Interlocked.Exchange(ref _storeReads, 0); }
 }
 
 internal sealed class PaginationCountObserver : IStorePathDecorator
@@ -143,6 +152,7 @@ internal sealed class PaginationCountObserver : IStorePathDecorator
         public override Task<RepositoryQueryResult<TEntity>> Query(
             DataOperationContext operation, QueryDefinition query, CancellationToken ct)
         {
+            PaginationCountProbe.RecordRead();
             if (query.CountStrategy is not null) PaginationCountProbe.Record();
             return Inner.Query(operation, query, ct);
         }
