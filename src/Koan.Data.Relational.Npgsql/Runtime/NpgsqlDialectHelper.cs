@@ -136,7 +136,7 @@ public static class NpgsqlDialectHelper
     public static bool CanBind(Type elementType)
     {
         var t = Nullable.GetUnderlyingType(elementType) ?? elementType;
-        return t == typeof(string) || t == typeof(long) || t == typeof(int) || t == typeof(short) || t == typeof(byte) || t == typeof(sbyte) ||
+        return t == typeof(string) || t == typeof(char) || t == typeof(long) || t == typeof(int) || t == typeof(short) || t == typeof(byte) || t == typeof(sbyte) ||
                t == typeof(Guid) || t == typeof(decimal) || t == typeof(double) || t == typeof(float) ||
                t == typeof(bool) || t == typeof(TimeSpan) || t == typeof(DateOnly) || t == typeof(TimeOnly) ||
                t == typeof(DateTime) || t == typeof(DateTimeOffset);
@@ -177,6 +177,8 @@ public static class NpgsqlDialectHelper
         short => Typed<short>(members),
         // PostgreSQL has no one-byte integer: a byte lives in a smallint, so a byte list binds as the smallint array.
         byte or sbyte => Widened<short>(members),
+        // A char is stored as text (a column) or a JSON string (a document), so a char list binds as the text array.
+        char => Text(members),
         Guid => Typed<Guid>(members),
         decimal => Typed<decimal>(members),
         double => Typed<double>(members),
@@ -342,6 +344,17 @@ public static class NpgsqlDialectHelper
         {
             if (members[index] is not (byte or sbyte)) return null;
             values[index] = (T)Convert.ChangeType(members[index], typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return values;
+    }
+
+    private static string[]? Text(IReadOnlyList<object?> members)
+    {
+        var values = new string[members.Count];
+        for (var index = 0; index < members.Count; index++)
+        {
+            if (members[index] is not char value) return null;
+            values[index] = value.ToString();
         }
         return values;
     }
