@@ -75,15 +75,19 @@ public sealed class JobsLedgerExemptionSpec
 public sealed class TenantGatedProbe : Entity, IKoanJob<TenantGatedProbe>, IAmbientExempt
 {
     public string Resource { get; set; } = "shared";
-    public static int Executions;
-    public static bool BackOffOnce;
+    // Both spec classes drive this probe, in parallel: what it observed belongs to the test flow that reset it.
+    private sealed class State { public int Executions; public bool BackOffOnce; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static bool BackOffOnce { get => Flow.Value.BackOffOnce; set => Flow.Value.BackOffOnce = value; }
 
     public static Task Execute(TenantGatedProbe job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        if (BackOffOnce) { BackOffOnce = false; ctx.Backoff(TimeSpan.FromMinutes(5)); }
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        if (state.BackOffOnce) { state.BackOffOnce = false; ctx.Backoff(TimeSpan.FromMinutes(5)); }
         return Task.CompletedTask;
     }
 
-    public static void Reset() { Executions = 0; BackOffOnce = false; }
+    public static void Reset() => Flow.Reset();
 }

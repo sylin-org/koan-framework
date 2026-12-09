@@ -44,6 +44,10 @@ public sealed class CommunicationModuleLifecycleSpec
     public async Task Console_bootstrap_projects_default_communication_without_collection_failure()
     {
         var services = new ServiceCollection();
+        // The spec reads startup facts; it needs no background workers.
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Koan:BackgroundServices:Enabled"] = "false" })
+            .Build());
         services.AddSingleton<EventTestState>();
         services.AddSingleton<TransportTestState>();
         var provider = services.StartKoan();

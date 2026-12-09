@@ -15,12 +15,7 @@ namespace Koan.Tests.Integration.Bootstrap.Specs;
 /// verbose is enabled. Calls the internal emitter directly (InternalsVisibleTo) rather than booting a host,
 /// so it is deterministic and does not depend on the live assembly closure.
 /// </summary>
-/// <remarks>
-/// Serialized via <see cref="FailLoudBootCollection"/> because it swaps the process-global
-/// <see cref="Console.Out"/>. Assertions target the specific ASSEMBLIES tokens (not buffer emptiness) so
-/// they are robust to unrelated Console output that other collections may emit during the capture window.
-/// </remarks>
-[Collection(FailLoudBootCollection.Name)]
+/// <remarks>The emitter writes to the writer it is given, so each spec reads its own buffer.</remarks>
 public sealed class AssemblySummaryVerboseGateSpec
 {
     private static readonly List<(Assembly Assembly, string LoadContext)> SampleLog =
@@ -29,8 +24,8 @@ public sealed class AssemblySummaryVerboseGateSpec
     [Fact]
     public void Emits_no_ASSEMBLIES_diagnostics_when_verbose_disabled()
     {
-        var captured = CaptureStdout(() =>
-            AppBootstrapper.EmitAssemblySummary(SampleLog, new List<Assembly>(), verboseAssemblies: false, lenientAssemblySkips: 0));
+        var captured = Capture(output =>
+            AppBootstrapper.EmitAssemblySummary(output, SampleLog, new List<Assembly>(), verboseAssemblies: false, lenientAssemblySkips: 0));
 
         captured.Should().NotContain("ASSEMBLIES|loaded=");
         captured.Should().NotContain("assembly-scan");
@@ -40,8 +35,8 @@ public sealed class AssemblySummaryVerboseGateSpec
     [Fact]
     public void Emits_summary_and_json_when_verbose_enabled()
     {
-        var captured = CaptureStdout(() =>
-            AppBootstrapper.EmitAssemblySummary(SampleLog, new List<Assembly>(), verboseAssemblies: true, lenientAssemblySkips: 0));
+        var captured = Capture(output =>
+            AppBootstrapper.EmitAssemblySummary(output, SampleLog, new List<Assembly>(), verboseAssemblies: true, lenientAssemblySkips: 0));
 
         captured.Should().Contain("ASSEMBLIES|loaded=");
         captured.Should().Contain("assembly-scan"); // the JSON payload's "event":"assembly-scan"
@@ -49,19 +44,10 @@ public sealed class AssemblySummaryVerboseGateSpec
         captured.Should().Contain("ASSEMBLY|"); // the per-assembly detail listing
     }
 
-    private static string CaptureStdout(Action action)
+    private static string Capture(Action<TextWriter> emit)
     {
-        var original = Console.Out;
         using var writer = new StringWriter();
-        try
-        {
-            Console.SetOut(writer);
-            action();
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
+        emit(writer);
         return writer.ToString();
     }
 }

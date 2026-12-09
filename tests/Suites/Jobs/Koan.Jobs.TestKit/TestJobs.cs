@@ -15,23 +15,42 @@ public static class Stage
     public const string PrepareToFetch = nameof(PrepareToFetch);
 }
 
+/// <summary>
+/// What a test job observed and the switches a spec set for it, owned by the test flow that reset it. A spec that
+/// calls a job's <c>Reset()</c> sees only the runs its own flow drove (the hosts it started and the drains it called
+/// carry the flow), so specs in parallel classes never read each other's counts. A flow that never reset shares one
+/// unowned instance.
+/// </summary>
+public sealed class FlowState<T> where T : class, new()
+{
+    private readonly AsyncLocal<T?> _flow = new();
+    private readonly T _unowned = new();
+
+    public T Value => _flow.Value ?? _unowned;
+
+    public void Reset() => _flow.Value = new T();
+}
+
 /// <summary>Single-action job: ignores ctx.Action, mutates the work-item.</summary>
 public sealed class GreetJob : Entity, IKoanJob<GreetJob>
 {
     public string Name { get; set; } = "";
     public string? Greeting { get; set; }
-    public static int Executions;
-    public static string? LastGateKey;
+    private sealed class State { public int Executions; public string? LastGateKey; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static string? LastGateKey => Flow.Value.LastGateKey;
 
     public static Task Execute(GreetJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        LastGateKey = ctx.State.GateKey;
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        state.LastGateKey = ctx.State.GateKey;
         job.Greeting = $"Hello, {job.Name}";
         return Task.CompletedTask;
     }
 
-    public static void Reset() { Executions = 0; LastGateKey = null; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Reports one durable progress value so settlement cannot erase the observer-visible update.</summary>
@@ -70,33 +89,39 @@ public sealed class Pipeline : Entity, IKoanJob<Pipeline>
 public sealed class FlakyJob : Entity, IKoanJob<FlakyJob>
 {
     public const string Action = "work";
-    public static int Executions;
-    public static int SucceedAtAttempt = 1;
+    private sealed class State { public int Executions; public int SucceedAtAttempt = 1; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static int SucceedAtAttempt { get => Flow.Value.SucceedAtAttempt; set => Flow.Value.SucceedAtAttempt = value; }
 
     public static Task Execute(FlakyJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        if (ctx.State.Attempt < SucceedAtAttempt) throw new InvalidOperationException("transient boom");
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        if (ctx.State.Attempt < state.SucceedAtAttempt) throw new InvalidOperationException("transient boom");
         return Task.CompletedTask;
     }
 
-    public static void Reset() { Executions = 0; SucceedAtAttempt = 1; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Cooperatively reschedules until it has been deferred <see cref="RescheduleUntil"/> times.</summary>
 public sealed class RescheduleJob : Entity, IKoanJob<RescheduleJob>
 {
-    public static int Executions;
-    public static int RescheduleUntil = 2;
+    private sealed class State { public int Executions; public int RescheduleUntil = 2; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static int RescheduleUntil { get => Flow.Value.RescheduleUntil; set => Flow.Value.RescheduleUntil = value; }
 
     public static Task Execute(RescheduleJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        if (ctx.State.Reschedules < RescheduleUntil) ctx.Reschedule(TimeSpan.FromMinutes(5));
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        if (ctx.State.Reschedules < state.RescheduleUntil) ctx.Reschedule(TimeSpan.FromMinutes(5));
         return Task.CompletedTask;
     }
 
-    public static void Reset() { Executions = 0; RescheduleUntil = 2; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Asks to run again later on its first run (JOBS-0011), by <c>Reschedule</c>, or by <c>Backoff</c> while
@@ -107,15 +132,18 @@ public sealed class KeepingJob : Entity, IKoanJob<KeepingJob>
     public const string WrittenMeanwhile = "written by another writer while the job ran";
     public int Runs { get; set; }
     public string Note { get; set; } = "";
-    public static bool BacksOff;
-    public static bool Unchanged;
-    public static readonly ConcurrentQueue<int> RunsSeen = new();
+    private sealed class State { public bool BacksOff; public bool Unchanged; public readonly ConcurrentQueue<int> RunsSeen = new(); }
+    private static readonly FlowState<State> Flow = new();
+    public static bool BacksOff { get => Flow.Value.BacksOff; set => Flow.Value.BacksOff = value; }
+    public static bool Unchanged { get => Flow.Value.Unchanged; set => Flow.Value.Unchanged = value; }
+    public static ConcurrentQueue<int> RunsSeen => Flow.Value.RunsSeen;
 
     public static async Task Execute(KeepingJob job, JobContext ctx, CancellationToken ct)
     {
-        RunsSeen.Enqueue(job.Runs);
+        var state = Flow.Value;
+        state.RunsSeen.Enqueue(job.Runs);
         if (ctx.State.Reschedules > 0) return;
-        if (Unchanged)
+        if (state.Unchanged)
         {
             var other = await KeepingJob.Get(job.Id, ct);
             other!.Note = WrittenMeanwhile;
@@ -123,16 +151,11 @@ public sealed class KeepingJob : Entity, IKoanJob<KeepingJob>
         }
         else job.Runs++;
 
-        if (BacksOff) ctx.Backoff(TimeSpan.FromMinutes(5));
+        if (state.BacksOff) ctx.Backoff(TimeSpan.FromMinutes(5));
         else ctx.Reschedule(TimeSpan.FromMinutes(5));
     }
 
-    public static void Reset()
-    {
-        BacksOff = false;
-        Unchanged = false;
-        RunsSeen.Clear();
-    }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Contends for a shared host gate; on the first run it "gets a 429" and backs the whole host off.</summary>
@@ -140,35 +163,38 @@ public sealed class KeepingJob : Entity, IKoanJob<KeepingJob>
 public sealed class GatedJob : Entity, IKoanJob<GatedJob>
 {
     public string Host { get; set; } = "api";
-    public static int Executions;
-    public static bool Trip429;
+    private sealed class State
+    {
+        public int Executions;
+        public bool Trip429;
+        public string? OverrideKey;
+        public readonly ConcurrentQueue<(string WorkId, string GateKey)> ClaimedGates = new();
+    }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static bool Trip429 { get => Flow.Value.Trip429; set => Flow.Value.Trip429 = value; }
 
     /// <summary>Per-execution observations of ctx.State read AFTER the control verbs ran, keyed by work item (AE-18).</summary>
-    public static readonly ConcurrentQueue<(string WorkId, string GateKey)> ClaimedGates = new();
+    public static ConcurrentQueue<(string WorkId, string GateKey)> ClaimedGates => Flow.Value.ClaimedGates;
 
     /// <summary>When set, the 429 backoff overrides the gate key with this explicit key.</summary>
-    public static string? OverrideKey;
+    public static string? OverrideKey { get => Flow.Value.OverrideKey; set => Flow.Value.OverrideKey = value; }
 
     public static Task Execute(GatedJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        if (Trip429)
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        if (state.Trip429)
         {
-            Trip429 = false;
-            ctx.Backoff(TimeSpan.FromMinutes(5), OverrideKey);
+            state.Trip429 = false;
+            ctx.Backoff(TimeSpan.FromMinutes(5), state.OverrideKey);
         }
         // Read after the verb: the snapshot is unchanged even when this execution backed off.
-        ClaimedGates.Enqueue((job.Id, ctx.State.GateKey ?? ""));
+        state.ClaimedGates.Enqueue((job.Id, ctx.State.GateKey ?? ""));
         return Task.CompletedTask;
     }
 
-    public static void Reset()
-    {
-        Executions = 0;
-        Trip429 = false;
-        OverrideKey = null;
-        ClaimedGates.Clear();
-    }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Coalesces concurrent/duplicate submits by a declared key.</summary>
@@ -177,15 +203,17 @@ public sealed class DedupeJob : Entity, IKoanJob<DedupeJob>
 {
     public string Key { get; set; } = "";
     public string Note { get; set; } = "";
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     public static Task Execute(DedupeJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
+        Interlocked.Increment(ref Flow.Value.Executions);
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Executions = 0;
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Lane-capped job that records peak observed concurrency.</summary>
@@ -193,26 +221,21 @@ public sealed class DedupeJob : Entity, IKoanJob<DedupeJob>
 public sealed class SlowJob : Entity, IKoanJob<SlowJob>
 {
     public const string Action = "slow";
-    public static int Current;
-    public static int Peak;
-    public static TimeSpan Hold = TimeSpan.FromMilliseconds(40);
+    public static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(40);
+    private sealed class State { public int Current; public int Peak; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Current => Volatile.Read(ref Flow.Value.Current);
+    public static int Peak => Volatile.Read(ref Flow.Value.Peak);
 
     public static async Task Execute(SlowJob job, JobContext ctx, CancellationToken ct)
     {
-        var now = Interlocked.Increment(ref Current);
-        InterlockedMax(ref Peak, now);
+        var state = Flow.Value;
+        Probe.Max(ref state.Peak, Interlocked.Increment(ref state.Current));
         try { await Task.Delay(Hold, ct); }
-        finally { Interlocked.Decrement(ref Current); }
+        finally { Interlocked.Decrement(ref state.Current); }
     }
 
-    private static void InterlockedMax(ref int target, int value)
-    {
-        int seen;
-        do { seen = target; if (value <= seen) return; }
-        while (Interlocked.CompareExchange(ref target, value, seen) != seen);
-    }
-
-    public static void Reset() { Current = 0; Peak = 0; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Cancellation/timeout: optionally waits forever on the token.</summary>
@@ -220,38 +243,43 @@ public sealed class SlowJob : Entity, IKoanJob<SlowJob>
 public sealed class WaitJob : Entity, IKoanJob<WaitJob>
 {
     public const string Action = "wait";
-    public static int Executions;
-    public static int Cancellations;
+    private sealed class State { public int Executions; public int Cancellations; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static int Cancellations => Volatile.Read(ref Flow.Value.Cancellations);
 
     public static async Task Execute(WaitJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
         try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
-        catch (OperationCanceledException) { Interlocked.Increment(ref Cancellations); throw; }
+        catch (OperationCanceledException) { Interlocked.Increment(ref state.Cancellations); throw; }
     }
 
-    public static void Reset() { Executions = 0; Cancellations = 0; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Holds its handler until the spec releases it: a job that outlives the roster death timeout (JOBS-0010).</summary>
 public sealed class HeldJob : Entity, IKoanJob<HeldJob>
 {
-    public static int Executions;
-    private static TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private sealed class State
+    {
+        public int Executions;
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     public static async Task Execute(HeldJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        await _release.Task.WaitAsync(ct);
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        await state.Release.Task.WaitAsync(ct);
     }
 
-    public static void Release() => _release.TrySetResult();
+    public static void Release() => Flow.Value.Release.TrySetResult();
 
-    public static void Reset()
-    {
-        Executions = 0;
-        _release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-    }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Chain steps for the on-failure fixtures.</summary>
@@ -266,20 +294,23 @@ public static class Step
 public sealed class BranchJob : Entity, IKoanJob<BranchJob>
 {
     public List<string> Trail { get; set; } = new();
-    public static string Mode = "chain";
+    private sealed class State { public string Mode = "chain"; }
+    private static readonly FlowState<State> Flow = new();
+    public static string Mode { get => Flow.Value.Mode; set => Flow.Value.Mode = value; }
 
     public static Task Execute(BranchJob job, JobContext ctx, CancellationToken ct)
     {
         job.Trail.Add(ctx.Action);
         if (ctx.Action == "a")
         {
-            if (Mode == "stop") ctx.StopChain();
-            else if (Mode == "branch") ctx.ContinueWith("z");
+            var mode = Mode;
+            if (mode == "stop") ctx.StopChain();
+            else if (mode == "branch") ctx.ContinueWith("z");
         }
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Mode = "chain";
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>First step always fails; <c>OnFailure=Continue</c> means the chain still advances to step two.</summary>
@@ -315,17 +346,20 @@ public sealed class AbortChain : Entity, IKoanJob<AbortChain>
 /// <summary>Type-level trigger target: records the action it ran (no caller instance — runs against a singleton).</summary>
 public sealed class TickJob : Entity, IKoanJob<TickJob>
 {
-    public static int Executions;
-    public static string? LastAction;
+    private sealed class State { public int Executions; public string? LastAction; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static string? LastAction => Flow.Value.LastAction;
 
     public static Task Execute(TickJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        LastAction = ctx.Action;
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        state.LastAction = ctx.Action;
         return Task.CompletedTask;
     }
 
-    public static void Reset() { Executions = 0; LastAction = null; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Idempotent singleton sweep: overlapping type-level triggers coalesce onto one in-flight tick.</summary>
@@ -333,75 +367,85 @@ public sealed class TickJob : Entity, IKoanJob<TickJob>
 public sealed class SweepTick : Entity, IKoanJob<SweepTick>
 {
     public string Key => "sweep-singleton";
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     public static Task Execute(SweepTick job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
+        Interlocked.Increment(ref Flow.Value.Executions);
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Executions = 0;
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Interval-scheduled reconcile: the scheduler submits a fresh job on its cadence.</summary>
 [JobAction(Stage.PrepareToFetch, Schedule = "00:10:00")]
 public sealed class Reconciled : Entity, IKoanJob<Reconciled>
 {
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     public static Task Execute(Reconciled job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
+        Interlocked.Increment(ref Flow.Value.Executions);
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Executions = 0;
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>A <c>@boot</c> action — submitted once at startup.</summary>
 [JobAction("init", Schedule = "@boot")]
 public sealed class BootOnce : Entity, IKoanJob<BootOnce>
 {
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     public static Task Execute(BootOnce job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
+        Interlocked.Increment(ref Flow.Value.Executions);
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Executions = 0;
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>A <c>@continuous</c> action — submitted on every scheduler tick.</summary>
 [JobAction("beat", Schedule = "@continuous")]
 public sealed class Heartbeat : Entity, IKoanJob<Heartbeat>
 {
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     public static Task Execute(Heartbeat job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
+        Interlocked.Increment(ref Flow.Value.Executions);
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Executions = 0;
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>A cron action — daily at 02:00 UTC.</summary>
 [JobAction("nightly", Schedule = "0 2 * * *")]
 public sealed class NightlyJob : Entity, IKoanJob<NightlyJob>
 {
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     public static Task Execute(NightlyJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
+        Interlocked.Increment(ref Flow.Value.Executions);
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Executions = 0;
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Upstream pipeline lane (JOBS-0008 fairness specs): declares Lane="crawl" so the durable tier enumerates it.</summary>
@@ -409,10 +453,12 @@ public sealed class NightlyJob : Entity, IKoanJob<NightlyJob>
 public sealed class CrawlJob : Entity, IKoanJob<CrawlJob>
 {
     public const string Crawl = nameof(Crawl);
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
     public static Task Execute(CrawlJob job, JobContext ctx, CancellationToken ct)
-    { Interlocked.Increment(ref Executions); return Task.CompletedTask; }
-    public static void Reset() => Executions = 0;
+    { Interlocked.Increment(ref Flow.Value.Executions); return Task.CompletedTask; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Downstream pipeline lane (JOBS-0008 fairness specs): declares Lane="translation".</summary>
@@ -420,10 +466,12 @@ public sealed class CrawlJob : Entity, IKoanJob<CrawlJob>
 public sealed class TranslationJob : Entity, IKoanJob<TranslationJob>
 {
     public const string Translate = nameof(Translate);
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
     public static Task Execute(TranslationJob job, JobContext ctx, CancellationToken ct)
-    { Interlocked.Increment(ref Executions); return Task.CompletedTask; }
-    public static void Reset() => Executions = 0;
+    { Interlocked.Increment(ref Flow.Value.Executions); return Task.CompletedTask; }
+    public static void Reset() => Flow.Reset();
 }
 
 internal static class Probe
@@ -442,22 +490,25 @@ internal static class Probe
 public sealed class ChainCancelRaceJob : Entity, IKoanJob<ChainCancelRaceJob>
 {
     public bool StepBRan { get; set; }
-    public static int StepAExecutions;
-    public static TaskCompletionSource? Unblock;
+    private sealed class State { public int StepAExecutions; public TaskCompletionSource? Unblock; }
+    private static readonly FlowState<State> Flow = new();
+    public static int StepAExecutions => Volatile.Read(ref Flow.Value.StepAExecutions);
+    public static TaskCompletionSource? Unblock { get => Flow.Value.Unblock; set => Flow.Value.Unblock = value; }
 
     public static async Task Execute(ChainCancelRaceJob job, JobContext ctx, CancellationToken ct)
     {
         if (ctx.Action == "a")
         {
-            Interlocked.Increment(ref StepAExecutions);
+            var state = Flow.Value;
+            Interlocked.Increment(ref state.StepAExecutions);
             // Deliberately ignore ct: the handler completes normally even when the linked token is cancelled,
             // reproducing the settle-time window where the cancel marker is set AFTER Execute returns.
-            if (Unblock is not null) await Unblock.Task;
+            if (state.Unblock is not null) await state.Unblock.Task;
         }
         else job.StepBRan = true;
     }
 
-    public static void Reset() { StepAExecutions = 0; Unblock = null; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Conditional auto-save footgun (§17.1): the handler edits a SECOND copy and saves it, never touching
@@ -498,15 +549,18 @@ public sealed class MergeJob : Entity, IKoanJob<MergeJob>
 /// write it back and detect a concurrent change to it (JOBS-0010).</summary>
 public sealed class StateJob : Entity, IKoanJob<StateJob>
 {
-    public static int Executions;
-    public static bool ConflictOnFirstRun;
+    private sealed class Observed { public int Executions; public bool ConflictOnFirstRun; }
+    private static readonly FlowState<Observed> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static bool ConflictOnFirstRun { get => Flow.Value.ConflictOnFirstRun; set => Flow.Value.ConflictOnFirstRun = value; }
     public string State { get; private set; } = "new";
 
     public void Mark(string state) => State = state;
 
     public static async Task Execute(StateJob job, JobContext ctx, CancellationToken ct)
     {
-        if (Interlocked.Increment(ref Executions) == 1 && ConflictOnFirstRun)
+        var observed = Flow.Value;
+        if (Interlocked.Increment(ref observed.Executions) == 1 && observed.ConflictOnFirstRun)
         {
             var other = await StateJob.Get(job.Id, ct);
             other!.Mark("theirs");
@@ -515,7 +569,7 @@ public sealed class StateJob : Entity, IKoanJob<StateJob>
         job.Mark("done");
     }
 
-    public static void Reset() { Executions = 0; ConflictOnFirstRun = false; }
+    public static void Reset() => Flow.Reset();
 }
 
 public enum ReceiptKind { Local, Remote }
@@ -550,27 +604,28 @@ public sealed class ReceiptJob : Entity, IKoanJob<ReceiptJob>
 public sealed class HeldThenDeferredJob : Entity, IKoanJob<HeldThenDeferredJob>
 {
     public static readonly TimeSpan Deferral = TimeSpan.FromMinutes(5);
-    public static int Executions;
-    public static TaskCompletionSource Entered = New();
-    public static TaskCompletionSource Release = New();
+    private sealed class State
+    {
+        public int Executions;
+        public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
+    public static TaskCompletionSource Entered => Flow.Value.Entered;
+    public static TaskCompletionSource Release => Flow.Value.Release;
     public string Key { get; set; } = "";
 
     public static async Task Execute(HeldThenDeferredJob job, JobContext ctx, CancellationToken ct)
     {
-        if (Interlocked.Increment(ref Executions) != 1) return;
-        Entered.TrySetResult();
-        await Release.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var state = Flow.Value;
+        if (Interlocked.Increment(ref state.Executions) != 1) return;
+        state.Entered.TrySetResult();
+        await state.Release.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
         ctx.Reschedule(Deferral);
     }
 
-    public static void Reset()
-    {
-        Executions = 0;
-        Entered = New();
-        Release = New();
-    }
-
-    private static TaskCompletionSource New() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>An idempotent job that defers its first run by five minutes (JOBS-0006, JOBS-0010).</summary>
@@ -578,16 +633,18 @@ public sealed class HeldThenDeferredJob : Entity, IKoanJob<HeldThenDeferredJob>
 public sealed class DeferringJob : Entity, IKoanJob<DeferringJob>
 {
     public static readonly TimeSpan Deferral = TimeSpan.FromMinutes(5);
-    public static int Executions;
+    private sealed class State { public int Executions; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
     public string Key { get; set; } = "";
 
     public static Task Execute(DeferringJob job, JobContext ctx, CancellationToken ct)
     {
-        if (Interlocked.Increment(ref Executions) == 1) ctx.Reschedule(Deferral);
+        if (Interlocked.Increment(ref Flow.Value.Executions) == 1) ctx.Reschedule(Deferral);
         return Task.CompletedTask;
     }
 
-    public static void Reset() => Executions = 0;
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Two actions on one entity, each in its own lane (so only per-entity serialization can hold them
@@ -596,17 +653,20 @@ public sealed class ExclusiveJob : Entity, IKoanJob<ExclusiveJob>
 {
     public const string ActionA = "a";
     public const string ActionB = "b";
-    public static int Current;
-    public static int Peak;
+    private sealed class State { public int Current; public int Peak; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Current => Volatile.Read(ref Flow.Value.Current);
+    public static int Peak => Volatile.Read(ref Flow.Value.Peak);
 
     public static async Task Execute(ExclusiveJob job, JobContext ctx, CancellationToken ct)
     {
-        Probe.Max(ref Peak, Interlocked.Increment(ref Current));
+        var state = Flow.Value;
+        Probe.Max(ref state.Peak, Interlocked.Increment(ref state.Current));
         try { await Task.Delay(TimeSpan.FromMilliseconds(60), ct); }
-        finally { Interlocked.Decrement(ref Current); }
+        finally { Interlocked.Decrement(ref state.Current); }
     }
 
-    public static void Reset() { Current = 0; Peak = 0; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Same shape as <see cref="ExclusiveJob"/> but opts out of per-entity serialization via [ParallelSafe].</summary>
@@ -615,17 +675,20 @@ public sealed class ParallelJob : Entity, IKoanJob<ParallelJob>
 {
     public const string ActionA = "a";
     public const string ActionB = "b";
-    public static int Current;
-    public static int Peak;
+    private sealed class State { public int Current; public int Peak; }
+    private static readonly FlowState<State> Flow = new();
+    public static int Current => Volatile.Read(ref Flow.Value.Current);
+    public static int Peak => Volatile.Read(ref Flow.Value.Peak);
 
     public static async Task Execute(ParallelJob job, JobContext ctx, CancellationToken ct)
     {
-        Probe.Max(ref Peak, Interlocked.Increment(ref Current));
+        var state = Flow.Value;
+        Probe.Max(ref state.Peak, Interlocked.Increment(ref state.Current));
         try { await Task.Delay(TimeSpan.FromMilliseconds(60), ct); }
-        finally { Interlocked.Decrement(ref Current); }
+        finally { Interlocked.Decrement(ref state.Current); }
     }
 
-    public static void Reset() { Current = 0; Peak = 0; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>A related entity carrying the gate identity (the host) the work-item itself does not declare.</summary>
@@ -641,9 +704,12 @@ public sealed class RemoteFetch : Entity, IKoanJob<RemoteFetch>
 {
     public const string Refresh = nameof(Refresh);
     public string TargetId { get; set; } = "";
-    public static readonly ConcurrentBag<string> Ran = new();
-    public static int Executed;
-    public static string? Throttled;     // host that currently returns 503 (set by the test)
+    private sealed class State { public readonly ConcurrentBag<string> Ran = new(); public int Executed; public string? Throttled; }
+    private static readonly FlowState<State> Flow = new();
+    public static ConcurrentBag<string> Ran => Flow.Value.Ran;
+    public static int Executed => Volatile.Read(ref Flow.Value.Executed);
+    /// <summary>The host that currently returns 503 (set by the test).</summary>
+    public static string? Throttled { get => Flow.Value.Throttled; set => Flow.Value.Throttled = value; }
 
     public async Task<string?> ResolveHostGate(IServiceProvider sp, CancellationToken ct)
     {
@@ -653,17 +719,18 @@ public sealed class RemoteFetch : Entity, IKoanJob<RemoteFetch>
 
     public static async Task Execute(RemoteFetch job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executed);
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executed);
         var target = await RemoteTarget.Get(job.TargetId, ct);
-        if (target is not null && target.Host == Throttled)
+        if (target is not null && target.Host == state.Throttled)
         {
             ctx.Backoff(TimeSpan.FromMinutes(10));   // 503 → back off the resolved host pool (default key = resolved GateKey)
             return;
         }
-        Ran.Add(job.Id);
+        state.Ran.Add(job.Id);
     }
 
-    public static void Reset() { Ran.Clear(); Executed = 0; Throttled = null; }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Submission-only probe whose gate resolver can fail inside the Jobs acceptance boundary.</summary>
@@ -686,23 +753,22 @@ public sealed class SubmissionGateJob : Entity, IKoanJob<SubmissionGateJob>
 [JobPool("test-ai-servers")]
 public sealed class PoolJob : Entity, IKoanJob<PoolJob>
 {
-    public static int Executions;
+    private sealed class State { public int Executions; public readonly ConcurrentQueue<(string WorkId, string GateKey)> ClaimedGates = new(); }
+    private static readonly FlowState<State> Flow = new();
+    public static int Executions => Volatile.Read(ref Flow.Value.Executions);
 
     /// <summary>Per-execution observations of ctx.State, keyed by work item (AE-18).</summary>
-    public static readonly ConcurrentQueue<(string WorkId, string GateKey)> ClaimedGates = new();
+    public static ConcurrentQueue<(string WorkId, string GateKey)> ClaimedGates => Flow.Value.ClaimedGates;
 
     public static Task Execute(PoolJob job, JobContext ctx, CancellationToken ct)
     {
-        Interlocked.Increment(ref Executions);
-        ClaimedGates.Enqueue((job.Id, ctx.State.GateKey ?? ""));
+        var state = Flow.Value;
+        Interlocked.Increment(ref state.Executions);
+        state.ClaimedGates.Enqueue((job.Id, ctx.State.GateKey ?? ""));
         return Task.CompletedTask;
     }
 
-    public static void Reset()
-    {
-        Executions = 0;
-        ClaimedGates.Clear();
-    }
+    public static void Reset() => Flow.Reset();
 }
 
 /// <summary>Mutable pool resolver for JOBS-0007 tests: the test updates Members at runtime to simulate
@@ -729,18 +795,21 @@ public sealed class Conveyor : Entity, IKoanJob<Conveyor>
     public int Offset { get; set; }
     public int Window { get; set; } = 100;
     public int Total { get; set; } = 1000;
-    public static int ItemsProcessed;
-    public static int WindowsRun;
+    private sealed class State { public int ItemsProcessed; public int WindowsRun; }
+    private static readonly FlowState<State> Flow = new();
+    public static int ItemsProcessed => Volatile.Read(ref Flow.Value.ItemsProcessed);
+    public static int WindowsRun => Volatile.Read(ref Flow.Value.WindowsRun);
 
     public static Task Execute(Conveyor c, JobContext ctx, CancellationToken ct)
     {
+        var state = Flow.Value;
         var count = Math.Min(c.Window, c.Total - c.Offset);
-        Interlocked.Add(ref ItemsProcessed, count);
-        Interlocked.Increment(ref WindowsRun);
+        Interlocked.Add(ref state.ItemsProcessed, count);
+        Interlocked.Increment(ref state.WindowsRun);
         c.Offset += count;                          // advance the cursor on THIS entity (auto-saved §17.1)
         if (c.Offset < c.Total) ctx.ContinueWith(Pull);   // re-queue the same work-item at the next window
         return Task.CompletedTask;
     }
 
-    public static void Reset() { ItemsProcessed = 0; WindowsRun = 0; }
+    public static void Reset() => Flow.Reset();
 }

@@ -3,6 +3,7 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
 
 namespace Koan.Classification.Tests.Support;
 
@@ -87,5 +88,24 @@ internal sealed class ClassificationRuntimeFixture : IAsyncDisposable
         {
             // best-effort cleanup
         }
+    }
+}
+
+/// <summary>One classification host of the default shape, shared by a spec class whose specs keep apart by id or
+/// partition.</summary>
+public sealed class SharedClassificationHost : IAsyncLifetime, IKoanHostFixture
+{
+    private ClassificationRuntimeFixture? _runtime;
+
+    internal ClassificationRuntimeFixture Runtime
+        => _runtime ?? throw new InvalidOperationException("The shared classification host has not started.");
+
+    IServiceProvider? IKoanHostFixture.Services => _runtime?.Services;
+
+    public async ValueTask InitializeAsync() => _runtime = await ClassificationRuntimeFixture.Create();
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_runtime is not null) await _runtime.DisposeAsync();
     }
 }

@@ -12,6 +12,7 @@ using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Jobs.TestKit;
 using Koan.Tenancy;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -25,12 +26,19 @@ namespace Koan.Jobs.Tenancy.Tests;
 /// restore, the load-through-settle wrapping, chain-successor propagation, the null-bag (unscoped) path, and
 /// fail-closed on a captured-but-unregistered axis.
 /// </summary>
-public sealed class DurableCarrierSpec
+/// <remarks>The specs share one durable host of the default shape and clear its ledger rows first; the spec that needs
+/// two worker lanes starts its own.</remarks>
+public sealed class DurableCarrierSpec(DurableCarrierHost shared) : IClassFixture<DurableCarrierHost>
 {
+    private async Task<JobsHarness> Host()
+    {
+        await shared.Harness.ClearLedger();
+        return shared.Harness;
+    }
     [Fact]
     public async Task Active_host_reports_jobs_logical_context_without_overstating_ledger_or_delivery()
     {
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
 
         facts.Should().Contain(fact =>
@@ -51,7 +59,7 @@ public sealed class DurableCarrierSpec
     [Fact]
     public async Task Submit_under_a_tenant_captures_the_tenant_bag_on_the_job_record()
     {
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var j = new TenantObservingJob();
         var id = j.Id;
 
@@ -66,7 +74,7 @@ public sealed class DurableCarrierSpec
     [Fact]
     public async Task Unscoped_tenant_job_is_refused_before_work_or_ledger_persistence()
     {
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var work = new TenantObservingJob();
 
         var submit = () => work.Job.Submit();
@@ -81,7 +89,7 @@ public sealed class DurableCarrierSpec
     [Fact]
     public async Task Async_source_submission_seals_one_tenant_context_for_every_item()
     {
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var first = new TenantObservingJob();
         var second = new TenantObservingJob();
 
@@ -121,7 +129,7 @@ public sealed class DurableCarrierSpec
     public async Task Unscoped_submit_persists_a_null_bag()
     {
         TenantGatedProbe.Reset();   // exempt work-item → an unscoped submit is allowed under Closed posture
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var j = new TenantGatedProbe { Resource = "x" };
         var id = j.Id;
 
@@ -134,7 +142,7 @@ public sealed class DurableCarrierSpec
     public async Task Handler_runs_in_the_submitted_tenant_and_its_work_item_round_trips_in_scope()
     {
         TenantObservingJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var j = new TenantObservingJob();
         var id = j.Id;
 
@@ -152,7 +160,7 @@ public sealed class DurableCarrierSpec
     public async Task A_chain_carries_the_tenant_into_every_stage()
     {
         TenantChainJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var j = new TenantChainJob();
         var id = j.Id;
 
@@ -172,7 +180,7 @@ public sealed class DurableCarrierSpec
         string payload)
     {
         TenantGatedProbe.Reset();
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
         var j = new TenantGatedProbe { Resource = "x" };
         var id = j.Id;
         await j.Job.Submit();
@@ -222,7 +230,7 @@ public sealed class DurableCarrierSpec
         // onto acme's queued job and run once in acme's ambient. The captured ambient is folded into the coalesce
         // identity, so the two are distinct work and each runs in its own tenant.
         TenantIdempotentJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
 
         string idA, idB;
         using (Tenant.Use("acme")) { var j = new TenantIdempotentJob { Key = "k1" }; idA = j.Id; await j.Job.Submit(); }
@@ -241,7 +249,7 @@ public sealed class DurableCarrierSpec
         // drain thread's ambient (e.g. an inline drain inside a caller's Tenant.Use scope). The work-item is exempt
         // so it can be submitted unscoped under Closed posture.
         ExemptObservingJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
 
         await new ExemptObservingJob().Job.Submit();          // unscoped → null bag
 
@@ -257,7 +265,7 @@ public sealed class DurableCarrierSpec
         // The 'different node / restart' claim made concrete for retry: the bag persists on the ledger row, so a
         // re-claimed attempt re-restores the captured tenant.
         TenantRetryJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
+        var host = await Host();
 
         using (Tenant.Use("acme")) await new TenantRetryJob().Job.Submit(TenantRetryJob.Work);
         await host.Drain();                                   // attempt 1 throws → requeued for retry
@@ -266,6 +274,22 @@ public sealed class DurableCarrierSpec
 
         TenantRetryJob.ObservedPerAttempt.Count.Should().BeGreaterThanOrEqualTo(2);
         TenantRetryJob.ObservedPerAttempt.Should().OnlyContain(t => t == "acme");
+    }
+}
+
+/// <summary>One SQLite durable host with Koan.Tenancy live, shared by the <see cref="DurableCarrierSpec"/> specs.</summary>
+public sealed class DurableCarrierHost : IAsyncLifetime, IKoanHostFixture
+{
+    private JobsHarness? _harness;
+
+    public JobsHarness Harness => _harness ?? throw new InvalidOperationException("The durable carrier host has not started.");
+    IServiceProvider? IKoanHostFixture.Services => _harness?.Services;
+
+    public async ValueTask InitializeAsync() => _harness = await JobsHarness.StartSqlite();
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_harness is not null) await _harness.DisposeAsync();
     }
 }
 

@@ -1,6 +1,4 @@
 using Xunit;
 
-// Each spec runs four replicas that contend for one SQLite file on purpose. Running specs side by side would add a
-// second, uncontrolled source of contention (and CPU starvation) on top of the one being proven, so the assembly runs
-// its specs one at a time.
+// Serial by design: each spec's four replicas contend for one SQLite file on purpose, and a second spec alongside would add uncontrolled contention to the one being proven.
 [assembly: CollectionBehavior(DisableTestParallelization = true)]

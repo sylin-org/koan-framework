@@ -37,7 +37,6 @@ namespace Koan.Tests.Integration.Bootstrap.Specs;
 /// computes its own assembly closure, so no other host sees the planted failure.
 /// </para>
 /// </remarks>
-[Collection(FailLoudBootCollection.Name)]
 public sealed class ManifestInvokerFailLoudBootSpec
 {
     private readonly ITestOutputHelper _output;

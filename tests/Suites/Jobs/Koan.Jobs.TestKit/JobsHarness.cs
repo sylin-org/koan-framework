@@ -103,15 +103,23 @@ public sealed class JobsHarness : IAsyncDisposable
         if (clearOnStart)
         {
             await EnsureJobSchema();   // framework-defined entities need their tables ensured on some adapters
-            // Clean slate between specs. Use RemoveStrategy.Safe (DeleteMany), NOT the default Optimized — on Mongo,
-            // Optimized resolves to Fast = drop-and-recreate the collection, and repeating that DDL across the suite's
-            // ~40 rapid host cycles on one server churns the catalog/index builds and flakes intermittently. A
-            // document delete has no DDL and is reliable on every tier.
-            await JobRecord.RemoveAll(RemoveStrategy.Safe);
-            await JobGateRecord.RemoveAll(RemoveStrategy.Safe);
-            await JobMetric.RemoveAll(RemoveStrategy.Safe);
+            await ClearLedgerRows();
         }
         return new JobsHarness(host, clock, dbPath);
+    }
+
+    /// <summary>Removes every ledger, gate and metric row, keeping the host: a spec class that shares one harness
+    /// across its tests resets the rows, not the host.</summary>
+    public Task ClearLedger() => ClearLedgerRows();
+
+    private static async Task ClearLedgerRows()
+    {
+        // Use RemoveStrategy.Safe (DeleteMany), NOT the default Optimized — on Mongo, Optimized resolves to Fast =
+        // drop-and-recreate the collection, and repeating that DDL across rapid cycles on one server churns the
+        // catalog/index builds and flakes intermittently. A document delete has no DDL and is reliable on every tier.
+        await JobRecord.RemoveAll(RemoveStrategy.Safe);
+        await JobGateRecord.RemoveAll(RemoveStrategy.Safe);
+        await JobMetric.RemoveAll(RemoveStrategy.Safe);
     }
 
     private static string SqliteConnectionString(string dbPath)

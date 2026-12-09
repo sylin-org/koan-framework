@@ -209,16 +209,6 @@ public static partial class KoanRegistry
         return inactive.Count == 0 ? null : inactive;
     }
 
-    internal static void ResetForTesting()
-    {
-        _serviceDiscoveryAdapters.Clear();
-        _semanticModules.Clear();
-        _discoveredImplementors.Clear();
-        _entityConfigurations.Clear();
-        _aiConfigurations.Clear();
-        _aiPlaybooks.Clear();
-    }
-
     public readonly record struct AiPlaybookDescriptor(Type PlaybookType, Type InputType, Type OutputType, Type[] WorkTypes, Type[] UnderstandTypes);
 
     public readonly record struct ServiceDiscoveryAdapterDescriptor(

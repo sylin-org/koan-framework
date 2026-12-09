@@ -23,14 +23,12 @@ namespace Koan.Tests.Integration.Bootstrap.Specs;
 /// <remarks>
 /// <para>
 /// <b>Why a gated fake:</b> <see cref="ThrowingBootModule"/> is a real <see cref="KoanModule"/>
-/// in this test assembly, so <c>RegistryManifestLoader</c> discovers it on the first <c>AddKoan()</c>
-/// in the process and it stays registered in the AppDomain-wide <c>KoanRegistry</c> for every later
-/// boot. It must therefore be a no-op unless explicitly armed, or it would break every other spec's
-/// <c>AddKoan()</c>. The arm flag flows through <c>AsyncLocal</c> so the throw is scoped to the call
-/// chain of the arming test; the suite is also serialized via <see cref="FailLoudBootCollection"/>.
+/// in this test assembly, so <c>RegistryManifestLoader</c> discovers it for every <c>AddKoan()</c>
+/// in the process. It is a no-op unless the host it composes was armed: the arming spec registers a
+/// <see cref="ThrowingBootProbe"/> in that host's services, and the module throws only there and records
+/// its run on that probe. Boots of other specs, in parallel, compose no probe and never see it.
 /// </para>
 /// </remarks>
-[Collection(FailLoudBootCollection.Name)]
 public sealed class FailLoudBootSpec
 {
     private readonly ITestOutputHelper _output;
@@ -43,13 +41,12 @@ public sealed class FailLoudBootSpec
     [Fact]
     public void Throwing_module_fails_boot_with_KoanBootException_naming_the_module()
     {
-        ThrowingBootModule.ResetForTest();
-        using var arm = ThrowingBootModule.Arm();
+        var probe = new ThrowingBootProbe();
 
         // AddKoan() drives real reflective discovery; the discovered throwing initializer must abort
         // boot with a KoanBootException — NOT be silently swallowed.
         var act = () => KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddSingleton(probe).AddKoan())
             .Build();
 
         var ex = act.Should().Throw<KoanBootException>()
@@ -76,7 +73,7 @@ public sealed class FailLoudBootSpec
         ex.Message.Should().NotContain("Koan:Boot:Lenient");
 
         // The fake actually ran (guards against a vacuous pass where discovery never reached it).
-        ThrowingBootModule.WasInvoked.Should().BeTrue();
+        probe.WasInvoked.Should().BeTrue();
     }
 
     [Fact]
@@ -84,15 +81,12 @@ public sealed class FailLoudBootSpec
     {
         // (l) Pins the no-false-positive direction: a normal boot (the throwing fake left DISARMED) must
         // leave the MODULES-FAILED channel empty — the fail-loud machinery must not invent failures.
-        ThrowingBootModule.ResetForTest();
-        // Intentionally NOT armed: ThrowingBootModule stays dormant for this boot.
-
+        // Intentionally NOT armed: this host composes no probe, so ThrowingBootModule stays dormant.
         await using var host = await KoanIntegrationHost.Configure()
             .ConfigureServices(services => services.AddKoan())
             .Start();
 
         host.Services.Should().NotBeNull();
-        ThrowingBootModule.WasInvoked.Should().BeFalse();
 
         var bootstrap = host.Services.GetRequiredService<KoanBootstrapSnapshot>();
         bootstrap.Registry.ModuleFailures.Should().BeEmpty();
@@ -102,12 +96,11 @@ public sealed class FailLoudBootSpec
     [Fact]
     public void Lenient_manifest_policy_cannot_continue_a_rejected_constitution()
     {
-        ThrowingBootModule.ResetForTest();
-        using var arm = ThrowingBootModule.Arm();
+        var probe = new ThrowingBootProbe();
 
         var act = () => KoanIntegrationHost.Configure()
             .WithSetting("Koan:Boot:Lenient", "true")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddSingleton(probe).AddKoan())
             .Build();
 
         // A rejected constitution has no host to render a boot report, so the exception is the evidence: it names
@@ -117,37 +110,38 @@ public sealed class FailLoudBootSpec
         ex.Module.Should().Be<ThrowingBootModule>();
         ex.Fact.Code.Should().Be(Constants.Diagnostics.Codes.ModuleRejected);
         ex.Fact.Subject.Should().Be(typeof(ThrowingBootModule).FullName);
-        ThrowingBootModule.WasInvoked.Should().BeTrue();
+        probe.WasInvoked.Should().BeTrue();
     }
 }
 
 /// <summary>
-/// A discoverable <see cref="KoanModule"/> that throws when armed. Default = no-op so it does
-/// not poison every other spec's <c>AddKoan()</c> (it is AppDomain-globally registered once scanned).
+/// Arms <see cref="ThrowingBootModule"/> for the one host whose services it is registered in, and records that
+/// the module ran there.
+/// </summary>
+public sealed class ThrowingBootProbe
+{
+    private int _invoked;
+
+    public bool WasInvoked => Volatile.Read(ref _invoked) != 0;
+
+    internal void Invoked() => Interlocked.Exchange(ref _invoked, 1);
+}
+
+/// <summary>
+/// A discoverable <see cref="KoanModule"/> that throws in a host armed with a <see cref="ThrowingBootProbe"/>.
+/// Every other host composes no probe, so the module is a no-op there.
 /// </summary>
 public sealed class ThrowingBootModule : KoanModule
 {
-    private static readonly AsyncLocal<bool> _armed = new();
-    private static int _invoked;
-
-    public static bool WasInvoked => Volatile.Read(ref _invoked) != 0;
-
-    public static IDisposable Arm()
-    {
-        _armed.Value = true;
-        return new Disarm();
-    }
-
-    public static void ResetForTest()
-    {
-        Volatile.Write(ref _invoked, 0);
-        _armed.Value = false;
-    }
-
     public override void Register(IServiceCollection services)
     {
-        if (!_armed.Value) return; // dormant for every unrelated boot
-        Interlocked.Exchange(ref _invoked, 1);
+        var probe = services
+            .Where(static descriptor => descriptor.ServiceType == typeof(ThrowingBootProbe))
+            .Select(static descriptor => descriptor.ImplementationInstance)
+            .OfType<ThrowingBootProbe>()
+            .FirstOrDefault();
+        if (probe is null) return; // dormant for every unrelated boot
+        probe.Invoked();
         throw new BootBoomException();
     }
 
@@ -155,15 +149,4 @@ public sealed class ThrowingBootModule : KoanModule
     {
         public BootBoomException() : base("fail-loud boot test: module initializer intentionally exploded") { }
     }
-
-    private sealed class Disarm : IDisposable
-    {
-        public void Dispose() => _armed.Value = false;
-    }
-}
-
-[CollectionDefinition(FailLoudBootCollection.Name, DisableParallelization = true)]
-public sealed class FailLoudBootCollection
-{
-    public const string Name = "fail-loud-boot";
 }

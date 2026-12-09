@@ -53,8 +53,11 @@ after those owners have changed or the certification topology itself has been re
 
 1. Put it under `tests/Suites/<Domain>/<Scope>/<ProjectName>/`, mirroring the source module.
 2. Use the repository's xUnit v3 package versions and `<OutputType>Exe</OutputType>`.
-3. Serialize suites that intentionally rely on one process-default Koan host. When facts can nest or
-   overlap hosts, select the owned provider with `AppHost.PushScope` for each complete operation.
+3. Suites run their classes in parallel. Share one host per shape through a class or collection
+   fixture (`IKoanHostFixture`), isolate tests by data (unique ids, `EntityContext.Partition`), and
+   reset rows rather than hosts. Keep a suite serial only for an external singular resource, and state
+   that reason beside its `DisableTestParallelization` attribute. When facts nest or overlap hosts,
+   select the owned provider with `AppHost.PushScope` for each complete operation.
 4. Keep behavior-focused specs under `Specs/<Feature>/`.
 5. Reuse seed packs from `tests/SeedPacks` and fixtures from `Koan.Testing.Containers`.
 6. Add the project to `Koan.sln` unless it is an explicitly documented bounded infrastructure lane.

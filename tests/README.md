@@ -114,7 +114,10 @@ For data-adapter suites, derive from `KoanDataSpec<TFixture>` instead of hand-wi
    backing store, `src/Koan.Testing.Containers` (for the fixtures + `KoanDataSpec`). Do **not**
    reference `Koan.Testing` merely as a transitive harness; that package is the separate
    application-facing `EntityConformanceSpecs<TEntity>` product.
-3. Adopt the xUnit-v3 csproj shape above and add the `DisableTestParallelization` assembly attribute.
+3. Adopt the xUnit-v3 csproj shape above. Suites run their classes in parallel (T6): share one host per
+   shape through a class or collection fixture (`IKoanHostFixture`), keep tests apart by data (unique
+   ids, `EntityContext.Partition`), and reset rows rather than hosts. Keep a suite serial only for an
+   external singular resource, with a `DisableTestParallelization` attribute whose comment states it.
 4. Keep specs under `Specs/<Feature>/`.
 
 ## Running suites

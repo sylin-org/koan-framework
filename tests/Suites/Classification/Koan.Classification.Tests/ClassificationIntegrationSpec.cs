@@ -22,7 +22,9 @@ namespace Koan.Classification.Tests;
 /// All/Query, QueryRaw), every write path encrypts (Save, UpsertMany, Batch — Blocker 1), the caller keeps
 /// plaintext (clone-then-encrypt), non-classified fields are untouched, and classified cache entries are excluded.
 /// </summary>
-public sealed class ClassificationIntegrationSpec
+/// <remarks>Specs that only write and read their own rows share one host and keep apart by id or partition. A spec
+/// that reads the whole store, drops key custody, or composes its own services starts its own host.</remarks>
+public sealed class ClassificationIntegrationSpec(SharedClassificationHost shared) : IClassFixture<SharedClassificationHost>
 {
     // A fresh storage partition per test isolates each test's rows from others sharing the engine (ARCH-0091).
     private static IDisposable Isolate() => EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
@@ -126,8 +128,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "round-trips through the store: classified fields are restored to plaintext on read")]
     public async Task Round_trips_through_the_store()
     {
-        await using var fx = await ClassificationRuntimeFixture.Create();
-        fx.BindHost();
+        var fx = shared.Runtime;
         using var _iso = Isolate();
 
         var p = await new Patient { Name = "Ada Lovelace", Diagnosis = "influenza", Ward = "3-West" }.Save();
@@ -142,8 +143,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "the caller's instance keeps plaintext after Save (clone-then-encrypt)")]
     public async Task Save_does_not_corrupt_the_callers_instance()
     {
-        await using var fx = await ClassificationRuntimeFixture.Create();
-        fx.BindHost();
+        var fx = shared.Runtime;
         using var _iso = Isolate();
 
         var p = new Patient { Name = "Grace Hopper" };
@@ -258,8 +258,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "an empty store and unclassified data are unaffected (no false positives)")]
     public async Task Non_classified_fields_round_trip_untouched()
     {
-        await using var fx = await ClassificationRuntimeFixture.Create();
-        fx.BindHost();
+        var fx = shared.Runtime;
         using var _iso = Isolate();
 
         var p = await new Patient { Name = "x", Ward = "plain-ward", Diagnosis = null }.Save();
@@ -301,9 +300,9 @@ public sealed class ClassificationIntegrationSpec
     }
 
     [Fact(DisplayName = "startup facts state the active guarantee, provider, scope ownership, and exclusions")]
-    public async Task Startup_facts_are_exact_and_value_free()
+    public void Startup_facts_are_exact_and_value_free()
     {
-        await using var fx = await ClassificationRuntimeFixture.Create();
+        var fx = shared.Runtime;
 
         var fact = fx.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts.Should()
             .ContainSingle(item => item.Code == Infrastructure.Constants.Diagnostics.CapabilityCode)
@@ -320,8 +319,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "cross-field AAD tamper on stored row fails decryption with ClassificationIntegrityException")]
     public async Task Cross_field_aad_tamper_at_rest_fails_with_integrity_exception()
     {
-        await using var fx = await ClassificationRuntimeFixture.Create();
-        fx.BindHost();
+        var fx = shared.Runtime;
 
         var p = await new Patient { Name = "Ada Lovelace", Diagnosis = "influenza", Ward = "3-West" }.Save();
 
@@ -337,8 +335,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "cross-entity AAD tamper on stored row fails decryption with ClassificationIntegrityException")]
     public async Task Cross_entity_aad_tamper_at_rest_fails_with_integrity_exception()
     {
-        await using var fx = await ClassificationRuntimeFixture.Create();
-        fx.BindHost();
+        var fx = shared.Runtime;
 
         var victim = await new Patient { Name = "victim-secret" }.Save();
         var other = await new AlternatePatient { Name = "other-initial" }.Save();

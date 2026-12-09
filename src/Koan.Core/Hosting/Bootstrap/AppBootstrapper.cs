@@ -80,7 +80,7 @@ public static class AppBootstrapper
         // The closure of loaded and referenced assemblies is a fact about the process, computed once (T3).
         var verboseAssemblies = string.Equals(Environment.GetEnvironmentVariable("KOAN_VERBOSE_ASSEMBLIES"), "1", StringComparison.OrdinalIgnoreCase);
         var closure = AssemblyClosure(semanticSession.ManifestLoader);
-        EmitAssemblySummary(closure.Log.ToList(), closure.Discovered.ToList(), verboseAssemblies, closure.LenientSkips);
+        EmitAssemblySummary(KoanStandardStreams.Diagnostics, closure.Log.ToList(), closure.Discovered.ToList(), verboseAssemblies, closure.LenientSkips);
 
         // Manifest-loader failures are facts about the process's closure. Every host composed from it, cached or
         // not, reports them; whether the host may still start is its own configuration's decision (KoanBootGate).
@@ -389,8 +389,10 @@ public static class AppBootstrapper
     }
 
     // internal (not private) so AssemblySummaryVerboseGateSpec can pin the KOAN_VERBOSE_ASSEMBLIES gate
-    // directly (InternalsVisibleTo: Koan.Tests.Integration.Bootstrap) without booting a full host.
+    // directly (InternalsVisibleTo: Koan.Tests.Integration.Bootstrap) without booting a full host. The caller
+    // names the writer, so a spec reads its own buffer instead of swapping the process-wide Console.Out.
     internal static void EmitAssemblySummary(
+        TextWriter output,
         List<(Assembly Assembly, string LoadContext)> assemblyLog,
         List<Assembly> discoveredAssemblies,
         bool verboseAssemblies,
@@ -418,7 +420,7 @@ public static class AppBootstrapper
             .ToDictionary(g => g.Key, g => g.Count());
 
         var breakdownText = string.Join(" ", breakdown.Select(kvp => $"{kvp.Key}={kvp.Value}"));
-        KoanStandardStreams.Diagnostics.WriteLine($"ASSEMBLIES|loaded={assemblies.Count} {breakdownText}");
+        output.WriteLine($"ASSEMBLIES|loaded={assemblies.Count} {breakdownText}");
 
         if (discoveredAssemblies.Count > 0)
         {
@@ -427,7 +429,7 @@ public static class AppBootstrapper
                 var name = a.GetName();
                 return $"{name.Name}({name.Version})";
             }));
-            KoanStandardStreams.Diagnostics.WriteLine($"ASSEMBLIES|new={delta}");
+            output.WriteLine($"ASSEMBLIES|new={delta}");
         }
 
         var payload = new AssemblyScanSummary(
@@ -435,16 +437,16 @@ public static class AppBootstrapper
             Loaded: assemblies.Count,
             Categories: breakdown,
             Discovered: discoveredAssemblies.Select(a => a.GetName().Name ?? "").ToArray());
-        KoanStandardStreams.Diagnostics.WriteLine(
+        output.WriteLine(
             JsonSerializer.Serialize(payload, AssemblyScanJsonContext.Default.AssemblyScanSummary));
 
         // TIER A counts (fail-fast.json): absent/unloadable references skipped during closure are
         // no longer silent — surface them here alongside the assembly listing.
-        KoanStandardStreams.Diagnostics.WriteLine($"ASSEMBLIES|lenientSkips={lenientAssemblySkips}");
+        output.WriteLine($"ASSEMBLIES|lenientSkips={lenientAssemblySkips}");
         foreach (var entry in assemblyLog.OrderBy(a => a.Assembly.GetName().Name, StringComparer.OrdinalIgnoreCase))
         {
             var name = entry.Assembly.GetName();
-            KoanStandardStreams.Diagnostics.WriteLine($"ASSEMBLY|{name.Name} {name.Version} :: ALC={entry.LoadContext}");
+            output.WriteLine($"ASSEMBLY|{name.Name} {name.Version} :: ALC={entry.LoadContext}");
         }
     }
 
