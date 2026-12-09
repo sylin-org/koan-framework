@@ -87,6 +87,14 @@ internal static class RelationalBulkWriter
         var budget = Math.Max(1, maxParams > ParameterHeadroom * 2 ? maxParams - ParameterHeadroom : maxParams / 2);
         if (guardParams is { Count: > 0 })
             budget = Math.Max(1, budget - guardParams.Count);
+        if (colsPerRow + (guardParams?.Count ?? 0) > maxParams)
+        {
+            // One row alone binds more than a statement may: no multi-row statement can hold it, so each row is its own write.
+            foreach (var (_, record) in records)
+                await RelationalGuardedWrite.Upsert(store, work, route, record, ct, guard).ConfigureAwait(false);
+            await tx.Commit(ct).ConfigureAwait(false);
+            return;
+        }
         var chunkSize = Math.Max(1, Math.Min(DefaultBatchCap, budget / colsPerRow));
         if (dialect.Upsert == UpsertShape.UpdateOrInsertMatching)
             chunkSize = Math.Min(chunkSize, 200);

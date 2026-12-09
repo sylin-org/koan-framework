@@ -283,11 +283,12 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
             {
                 var result = await cluster.QueryAsync<JsonElement>(
                     $"CREATE PRIMARY INDEX IF NOT EXISTS ON {Qualified(scope, collection)} USING GSI",
-                    new QueryOptions().Readonly(false).Timeout(TimeSpan.FromSeconds(10)));
+                    new QueryOptions().Readonly(false).Timeout(TimeSpan.FromSeconds(30)));
                 await foreach (var _ in result.Rows) { }
                 return;
             }
-            catch (ServiceNotAvailableException) when (attempt < 59)
+            // CREATE ... IF NOT EXISTS is idempotent, so a build that outlasts one request is awaited by asking again.
+            catch (Exception error) when (error is ServiceNotAvailableException or TimeoutException && attempt < 59)
             {
                 await Task.Delay(TimeSpan.FromSeconds(1));
             }

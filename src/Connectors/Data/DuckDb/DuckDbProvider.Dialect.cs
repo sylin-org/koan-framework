@@ -182,6 +182,9 @@ public sealed partial class DuckDbProvider :
     }
 
     // IRelationalSetParameter
+    // Lists bind per member while the statement fits its parameter bound; the framework lowers the largest to one JSON value past it.
+    public bool PreferInlineSetsUntilLimit => true;
+
     public bool CanBind(Type elementType)
     {
         var t = Nullable.GetUnderlyingType(elementType) ?? elementType;
@@ -192,7 +195,7 @@ public sealed partial class DuckDbProvider :
     }
 
     public string? MemberOf(SqlOperand column, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind)
-        => members.Count > 16 && JsonSet(members) is { } set
+        => JsonSet(members) is { } set
             ? $"{column.Sql} {(negate ? "NOT IN" : "IN")} (SELECT {set.SetElementSql} FROM json_each(json({bind(set.Json)}), '$') AS koan_set)"
             : null;
 

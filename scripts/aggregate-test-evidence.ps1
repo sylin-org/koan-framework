@@ -101,6 +101,13 @@ $projects = foreach ($record in ($records | Sort-Object project)) {
 }
 $projects = @($projects)
 
+# Measure-Object over an empty set yields no Sum property, which StrictMode turns into a throw.
+function Get-Sum($items, [string]$name) {
+    $sum = 0
+    foreach ($item in @($items)) { if ($null -ne $item -and $null -ne $item.$name) { $sum += $item.$name } }
+    return $sum
+}
+
 # Budgets are visible, not policed (TEST-0004): per tier, how many tests ran, how long they took in sum, and the
 # ten slowest. The manifest never fails a run on a duration; an over-budget test is a review finding.
 $tierOrder = @('Unit', 'Composition', 'Contract', 'Delivery', 'Saturation', 'Live', 'Unclassified')
@@ -109,12 +116,12 @@ $tiers = @(
         $members = @($projects | Where-Object { $_.tier -eq $tierName })
         if ($members.Count -eq 0) { continue }
         $all = @($members | ForEach-Object { $_.timings } | Where-Object { $_ })
-        $tierTests = [int](@($members | Where-Object { $null -ne $_.total } | Measure-Object -Property total -Sum).Sum)
+        $tierTests = [int](Get-Sum @($members | Where-Object { $null -ne $_.total }) 'total')
         [ordered]@{
             tier          = $tierName
             projects      = $members.Count
             tests         = $tierTests
-            summedSeconds = [Math]::Round([double](@($all | Measure-Object -Property seconds -Sum).Sum), 3)
+            summedSeconds = [Math]::Round([double](Get-Sum $all 'seconds'), 3)
             slowest       = @($all | Sort-Object -Property seconds -Descending | Select-Object -First 10)
         }
     }
@@ -125,7 +132,7 @@ $projects = @($projects | Select-Object -ExcludeProperty timings)
 function Measure-Column([string]$name) {
     $present = @($projects | Where-Object { $null -ne $_.$name })
     if ($present.Count -eq 0) { return 0 }
-    return [int]($present | Measure-Object -Property $name -Sum).Sum
+    return [int](Get-Sum $present $name)
 }
 
 # A project with no readable TRX did not finish reporting. A host killed by --blame-hang-timeout looks
@@ -147,7 +154,7 @@ $manifest = [ordered]@{
         passed             = Measure-Column 'passed'
         failed             = Measure-Column 'failed'
         skipped            = Measure-Column 'skipped'
-        elapsedSecondsSum  = [Math]::Round((@($projects | Measure-Object -Property elapsedSeconds -Sum).Sum), 3)
+        elapsedSecondsSum  = [Math]::Round([double](Get-Sum $projects 'elapsedSeconds'), 3)
         failedProjects     = $failedProjects
         unreportedProjects = $unreported
     }

@@ -136,7 +136,7 @@ public static class NpgsqlDialectHelper
     public static bool CanBind(Type elementType)
     {
         var t = Nullable.GetUnderlyingType(elementType) ?? elementType;
-        return t == typeof(string) || t == typeof(long) || t == typeof(int) || t == typeof(short) ||
+        return t == typeof(string) || t == typeof(long) || t == typeof(int) || t == typeof(short) || t == typeof(byte) || t == typeof(sbyte) ||
                t == typeof(Guid) || t == typeof(decimal) || t == typeof(double) || t == typeof(float) ||
                t == typeof(bool) || t == typeof(TimeSpan) || t == typeof(DateOnly) || t == typeof(TimeOnly) ||
                t == typeof(DateTime) || t == typeof(DateTimeOffset);
@@ -175,6 +175,8 @@ public static class NpgsqlDialectHelper
         long => Typed<long>(members),
         int => Typed<int>(members),
         short => Typed<short>(members),
+        // PostgreSQL has no one-byte integer: a byte lives in a smallint, so a byte list binds as the smallint array.
+        byte or sbyte => Widened<short>(members),
         Guid => Typed<Guid>(members),
         decimal => Typed<decimal>(members),
         double => Typed<double>(members),
@@ -332,6 +334,17 @@ public static class NpgsqlDialectHelper
 
     private static bool IsCollection(Type type) =>
         type != typeof(string) && type != typeof(byte[]) && typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
+
+    private static T[]? Widened<T>(IReadOnlyList<object?> members) where T : struct, IConvertible
+    {
+        var values = new T[members.Count];
+        for (var index = 0; index < members.Count; index++)
+        {
+            if (members[index] is not (byte or sbyte)) return null;
+            values[index] = (T)Convert.ChangeType(members[index], typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return values;
+    }
 
     private static T[]? Typed<T>(IReadOnlyList<object?> members)
     {

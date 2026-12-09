@@ -291,6 +291,9 @@ foreach ($connector in $Connectors) {
 
         $expected = "adapter=$($cell.Adapter)"
         if ($runExit -ne 0) {
+            # The probe's verdict (the FAIL line and the exception's first lines) comes first in the output, before the
+            # stack tail, so name it: a tail alone says where a binary died and never why.
+            $runLog | Where-Object { "$_" -match '^FAIL:' } | Select-Object -First 3 | ForEach-Object { Write-Host $_ -ForegroundColor Red }
             $runLog | Select-Object -Last 25 | ForEach-Object { Write-Host $_ }
             $failures.Add("$connector : the published binary exited $runExit")
         } elseif ($text -notmatch [regex]::Escape($expected)) {

@@ -256,11 +256,13 @@ try {
     $targets = @($targets) + $otherSaturation
 
     # TEST-0004: verify runs the conformance classes (Contract), scale the saturation classes, all both.
+    # `$_` inside a switch body is the switch value, not the pipeline item, so bind the target first.
     $selected = @($targets | Where-Object {
+            $isSaturation = [bool]$_.Saturation
             switch ($Tier) {
-                'scale' { $_.Saturation }
+                'scale' { $isSaturation }
                 'all' { $true }
-                default { -not $_.Saturation }
+                default { -not $isSaturation }
             }
         })
     if ($DockerFree) {

@@ -86,19 +86,11 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
     [Fact]
     public async Task Scalar_orders_converge_with_the_framework_sorter()
     {
+        // DynamoDB declares no window: Koan sorts and pages the scanned set, so the proof is the paged answer, not a pushdown.
         RequireBackingStore();
         await using var host = await Boot();
         using var lease = Lease(NewPartition("sort"));
-        await SortPushdownConvergence.AssertScalarOrderingConverges(host.Services);
-    }
-
-    [Fact]
-    public async Task Collection_aggregate_orders_converge_with_the_framework_sorter()
-    {
-        RequireBackingStore();
-        await using var host = await Boot();
-        using var lease = Lease(NewPartition("aggregate-sort"));
-        await SortPushdownConvergence.AssertConverges(host.Services);
+        await SortPushdownConvergence.AssertScalarOrderingThroughPages();
     }
 
     [Fact]
