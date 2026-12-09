@@ -3,8 +3,8 @@ type: GUIDE
 domain: architecture
 title: "Adapter convergence"
 audience: [architects, maintainers, ai-agents]
-status: current
-last_updated: 2026-12-02
+status: archived
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-02
@@ -13,6 +13,8 @@ validation:
 ---
 
 # Adapter convergence
+
+**Status: Closed (2026-12-09).** The epic is complete and archived. The record is the [ledger](LEDGER.md); what stays deferred is in [deferred capabilities](../../engineering/deferred-capabilities.md) sections 9 and 10.
 
 **Mission.** Rebuild every adapter family on layers that own the shared work, so that an adapter contains only
 what its store alone can say.
@@ -90,4 +92,4 @@ The whole-solution test run is not part of a task. It runs once, in phase 5.
 
 The initiative is complete when phase 5 is done: no bridge remains, every adapter derives its chain's one
 conformance class, the consolidation register has no open row, and the full run is green. It then moves to the
-archive.
+archive. It did, on 2026-12-09.

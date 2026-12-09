@@ -772,7 +772,7 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   them, and Koan applies the rest. A partial sort or a per-axis receipt allowed a store to seek while Koan ordered, so
   one page could skip or repeat rows. One compiled `ReadPlan` and one executor serve every verb; the parallel planner
   and its per-axis facts were deleted in `RW6` so a spec cannot pass on dead code. A read refuses only when the
-  caller marks the capability `Required`. See the `docs/initiatives/adapter-convergence/LEDGER.md` entries `RW2` to
+  caller marks the capability `Required`. See the `docs/archive/adapter-convergence/LEDGER.md` entries `RW2` to
   `RW7`. (2026-12-09)
 - **A required intent resolves in the graph at reach, never in options, and a failure that waiting can fix is retried.**
   `zen-garden://` and `auto` are routes; `AdapterGraph.Reach` resolves them once for every node, and an options type

@@ -15,7 +15,7 @@ validation:
 # Sketch: the read window and its continuation
 
 **Status.** Accepted by the owner on 2026-12-08; the work is cards `RW1` to `RW7` in
-[phase 5](../adapter-convergence/tasks/phase-5-close.md). Originally a proposal. It answers open question S1-Q1 (keyset pages that refuse in `Data.Page`) and
+[phase 5](../../archive/adapter-convergence/tasks/phase-5-close.md). Originally a proposal. It answers open question S1-Q1 (keyset pages that refuse in `Data.Page`) and
 names the owner that the register rows R76, R79, R80 and R82 are each missing. It belongs under
 [ARCH-0153](../../decisions/ARCH-0153-data-plane-decisions-expressed-once.md) ("decisions expressed once"), so it
 is partly owner decision `O3`.

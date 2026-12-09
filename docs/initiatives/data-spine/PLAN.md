@@ -248,7 +248,7 @@ moves.
   the legacy adapter contract go.
 
 - **Remaining work is sequenced in one queue (2026-12-08).** The rest of M4, M3 and M5 are cards in
-  [the phase 5 close](../adapter-convergence/tasks/phase-5-close.md): `S1`, `S2` and `Z1` finish M4 (the 17 of
+  [the phase 5 close](../../archive/adapter-convergence/tasks/phase-5-close.md): `S1`, `S2` and `Z1` finish M4 (the 17 of
   56 streaming failures were the fake moving from the legacy stream branch to the primitive one, which has
   different rules and no seek guard; not a capability-binding defect). M3 is reduced to card `M3`: the
   operation already reaches every store call explicitly through `PrimitivePath`, so what is left is the
@@ -259,7 +259,7 @@ moves.
   `MongoStore`, two in the pipeline's conditional replace and delete, one in the Jobs lifecycle hook); a store binds a
   counterpart target from the container it is given. The remaining 67 reads are entries. Reads the reduced card
   cannot remove by passing a value are register rows `R90` (lifecycle hooks carry no operation) and `R91` (second
-  captures at an entry) in the [convergence ledger](../adapter-convergence/LEDGER.md).
+  captures at an entry) in the [convergence ledger](../../archive/adapter-convergence/LEDGER.md).
 - **M4 and M5 - implemented (2026-12-09).** `S2` and `Z1` migrated the last fakes and deleted `LegacyPath`,
   `IDataAdapterFactory`, `IRecordStoreFactory` and `IDescribesCapabilities`; no bridge remains. `Z2` measured the
   adapters against the baseline (owner decision `O5`: accept the gap with revised estimates). `Z3` set ARCH-0151 and

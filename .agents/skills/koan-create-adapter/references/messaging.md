@@ -1,6 +1,6 @@
 # Messaging-adapter playbook
 
-Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the messaging layer spec (`docs/initiatives/adapter-convergence/specs/messaging.md`, a design record) and the code in `Koan.Communication`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **RabbitMQ** (`src/Connectors/Communication/RabbitMq/`, durable broker) and **Redis** (`Koan.Communication.Connector.Redis`, best-effort pub/sub); the in-process adapter is the reference semantics.
+Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the messaging layer spec (`docs/archive/adapter-convergence/specs/messaging.md`, a design record) and the code in `Koan.Communication`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **RabbitMQ** (`src/Connectors/Communication/RabbitMq/`, durable broker) and **Redis** (`Koan.Communication.Connector.Redis`, best-effort pub/sub); the in-process adapter is the reference semantics.
 
 ## What an adapter is
 

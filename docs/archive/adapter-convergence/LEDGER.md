@@ -3,7 +3,7 @@ type: GUIDE
 domain: architecture
 title: "Adapter convergence: ledger"
 audience: [ai-agents, maintainers]
-status: current
+status: archived
 last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
@@ -19,13 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `C2` (final certification and close): the clustered test pass runs on the final tree, its failures are triaged, every register row is closed or deferred with its reason, and the initiative is archived. Card `F4` (non-HTTP factory commonalities, proposal in the `F3` entry) waits for the owner. The queue is in [phase 5 cards](tasks/phase-5-close.md) and [continuation.md](../../../continuation.md).
-> **State:** Phases 0 to 4 COMPLETE. Phase 5 is implemented: `Z0`, `S1`, `S2`, `Z1`, `M3`, `T1` to `T6`, `S1R`, `C1`, `RW1` to `RW7`, `F1`, `F2`, `ZG`, `F3`, `E8`, `Z2` done and merged on local `dev`; `Z3` done. Every card from `RW2` on ran in batch mode (implement, compile, cluster, then test once, owner instruction 2026-12-09): their proofs are owed to the `C2` pass, and each entry lists what that pass must prove. `C1` found and fixed four regressions. Open owner question: whether `F4` runs.
-> **Latest slices:** `Z2` and `Z3` (measure and records), `F3` (proposal only), `E8` (failure by code in the two vector adapters), `ZG` (explicit intent resolved by the node graph), `F1` and `F2` (the HTTP source tool on six factories), `RW7` (sorted streams seek by declared null placement), `RW6` (the second planner deleted), `RW5` (consumers on the one read), `RW4` (one read executor), `RW3` (the read plan), `RW2` (the window as a contract axis), `RW1` (acceptance specs), `C1` (whole-tree certification), `M3`, `S1R`, `T6` to `T1`, `Z1`, `S2`, `S1`, `Z0`.
-
-> **Paused:** card `C2` is paused 2026-12-09 for test tiers at owner instruction (see the `TT` entry); the certification resumes on the tiered run.
-
-Update these three lines before you start a task, so an interruption leaves an accurate resume point.
+> **Status: Closed (2026-12-09).** Nothing to resume. The closing entry is "Phase 5 (C2): certification and close" at the end of this file; what stays deferred is in [deferred capabilities](../../engineering/deferred-capabilities.md) sections 9 and 10. Nothing was pushed: owner decision `O1` is open.
 
 ## Status
 
@@ -260,7 +254,7 @@ recommendation is the consultant's; the decision is the owner's.
 | # | Question | Recommendation | Blocks |
 |---|---|---|---|
 | O1 | Local `dev` is far ahead of every remote and the work since 2026-12-02 exists on one disk. Push to a remote branch, or keep it local? | Push `dev` to a remote branch now; it releases nothing | nothing |
-| O2 | Amend ARCH-0152 §2 from "pillar facets" to "facets by concern, pillars as consumers", as [PLAN.md](../data-spine/PLAN.md) M2b and M2c found? | Yes: three of the four facets live in `Koan.Data.Core` | **Decided 2026-12-08: the owner accepted the recommendation (amend).** No longer blocks `Z3` |
+| O2 | Amend ARCH-0152 §2 from "pillar facets" to "facets by concern, pillars as consumers", as [PLAN.md](../../initiatives/data-spine/PLAN.md) M2b and M2c found? | Yes: three of the four facets live in `Koan.Data.Core` | **Decided 2026-12-08: the owner accepted the recommendation (amend).** No longer blocks `Z3` |
 | O3 | ARCH-0153 items 2 to 7 (scope identity, variant state machine, vector pipeline split, composed conformance, options schema, naming service): do now, or hold? | Hold as a backlog pulled by a defect or an application need. `F1` and `F2` answer the duplication behind items 6 and 7; item 5 reverses ARCH-0151's inheritance and should be reconsidered | **Decided 2026-12-08: the owner accepted the recommendation (hold as backlog).** Blocks nothing |
 | O4 | `R79`, reframed by the read window: a sorted stream seeks through `Keyset`; how are null sort values segmented, given provider-defined null placement? | Options and costs to be written by `RW7` | **Decided 2026-12-08: declared placement.** The store declares where it puts nulls; the seek key carries a null-segment flag and continues within or past the null block; a store that declares nothing has Koan judge that order. `RW7` builds it |
 | O5 | The size gap `Z2` will report: accept with revised estimates, or ask for cards? | Decide after `Z2` and `F3`, on the per-adapter explanations | **Decided 2026-12-08 in advance: accept with revised estimates.** An adapter above twice its estimate with an unexplained part gets a row in `deferred-capabilities.md`, not a card. No longer blocks `C2` **Applied in `Z2` (2026-12-09):** revised estimates recorded; eight deferred rows. |
@@ -279,7 +273,7 @@ recommendation is the consultant's; the decision is the owner's.
 | O18 | Card `F4` (the `F3` proposal): one owner for the misconfigured descriptor, provisioning consent, the `auto` test, `NodeNotReadyException` classification, probe results and the store route, closing `R97` to `R99` | Consultant (`F3`): after `Z2` and before `Z3`; `Z3` has passed, so after `C2` triage, because it changes the classification of five failure maps and needs `forge-verify` on nine adapters; the drift in `R98` and `R99` is live | **Decided 2026-12-09 (consultant ruling): backlog.** Card `F4` is a row in [deferred capabilities](../../engineering/deferred-capabilities.md) section 10; `R97` to `R99` are deferred with it. Blocks nothing |
 
 Stated by the owner on 2026-12-08: "I'm completely fine with architecture realignment regardless of splash damage or
-break-and-rebuild needs." A defect found in a structure the [read-window sketch](../data-spine/READ-WINDOW.md) removes is
+break-and-rebuild needs." A defect found in a structure the [read-window sketch](../../initiatives/data-spine/READ-WINDOW.md) removes is
 therefore carried into the rebuild as a red acceptance spec, not patched in place (sketch §7).
 
 Decided on 2026-12-02: the core and data specs are accepted, and the owner decided the five family questions;
@@ -4764,7 +4758,7 @@ after 30000 milliseconds" and the process exited; with the guard it passes (2 st
   filter without the seek, then seek, order and page in memory); a store that compares the seek with its
   collation while Koan orders the rows can skip or repeat a row, which is the reason DATA-0170 gives. Ruling
   needed: serve them that way (and amend DATA-0170), or keep the refusal. Kept until answered; not widened into S1.
-  **Proposed answer:** [the read-window sketch](../data-spine/READ-WINDOW.md) (2026-12-08, not ruled): one judge
+  **Proposed answer:** [the read-window sketch](../../initiatives/data-spine/READ-WINDOW.md) (2026-12-08, not ruled): one judge
   for the comparison (seek and order), a result take after every filter, a continuation that re-enters the store.
   Its sweep of 165 decision sites also found `R83` to `R85`.
   **Answered (owner, 2026-12-08): sketch accepted.** Keyset pages are served; the work is cards `RW1` to `RW7` in
@@ -6062,6 +6056,55 @@ kits on DuckDB.
 `C2` is paused at owner instruction so the certification can run on tiers instead of the 54-minute whole-suite run, where
 16% of the tests cost 89% of the time. The tiers, the `KoanTier` filter, the saturation split, the surface audit and the
 record are in [TEST-0004](../../decisions/TEST-0004-test-tiers.md) and
-[the test-tiers initiative](../test-tiers/PROPOSAL.md). The certification resumes on the tiered run: Unit, Composition,
+[the test-tiers initiative](../../initiatives/test-tiers/PROPOSAL.md). The certification resumes on the tiered run: Unit, Composition,
 Contract and Delivery, with Saturation and Live on demand only. The "Clustered pass must prove" lists above still stand;
 the specs they name run in their Contract projects.
+
+### 2026-12-09 — Phase 5 (C2): certification and close
+
+The epic closes here. `C2` ran on the tiered tree (see the `TT` entry). The record below is read from the run artifacts
+under `artifacts/c2`; nothing was pushed (owner decision `O1` is open).
+
+**Tiered certification run** (`artifacts/c2/ratchet.log`, `artifacts/c2/test-manifest.json`).
+- The ratchet took 2055 s in all. Every non-test leg passed: tools, build, lockfile, docs-lint, public-docs, doc-code
+  (full), skills-lint, aot-lint and aot-verify on Sqlite.
+- Tests: 139 of 145 projects passed. The six that failed were Cockroach, DuckDb, Couchbase, Firebird, DynamoDb and Postgres.
+  Nine tests failed in those six. They were fixed in branch `c2/tier-fixes` (merged as `f7d84f917`) and in the Npgsql
+  commits (`8b68c591e`, `3f1362227`: a char list and a byte list bind as arrays that move to one value past the parameter
+  bound).
+- Reruns: `artifacts/c2/rerun2/summary.txt` has Postgres 2 failed of 103, Cockroach 1 of 48, DuckDb 112/112,
+  Firebird 57/57, DynamoDb 49 passed and 4 skipped, Couchbase 47/47. `artifacts/c2/rerun3` has Postgres 103/103 and
+  Cockroach 48/48 after the Npgsql fix.
+
+**`forge-verify -All` verify** (`artifacts/c2/rerun2/forge.log`): 23 of 25 adapters green. The two red ones were Postgres
+and Cockroach, fixed and rerun in `rerun3` as above.
+
+**aot-verify** (`artifacts/c2/aot-verify.log`): Sqlite, Postgres, MySql, SqlServer and SqlServerInvariant were green in
+the tiered run (Firebird too). Cockroach and CouchDb were red, and the logs in `artifacts/c2/rerun3/aot-*.log` are those
+failing runs. Branch `c2/aot-trim` fixed both: `f910a9b03` roots the Guid equality operator so an entity equality
+predicate survives trimming (Cockroach: "The binary operator Equal is not defined for the types 'System.Guid'"), and
+`ee42ba19e` builds CouchDb key and field arrays and Mango scalars without the serializer. The lane reran all four cells
+green; those reruns were not logged under `artifacts/c2`.
+
+**Test-tiers interlude** ([TEST-0004](../../decisions/TEST-0004-test-tiers.md), [test-tiers](../../initiatives/test-tiers/PROPOSAL.md)).
+The owner stopped `C2` to tier the tests. The tests leg took 54 minutes before the tiers; the whole ratchet took 34
+minutes after (2055 s). The Tenancy suite went from 387 s to 14 s.
+
+**Owner-approved surface follow-ups** (the relational kit, the slow specs) were merged. Their Docker reruns are in
+`artifacts/c2/rerun4/summary.txt`: Cockroach 62/62, MySql 72/72, Firebird 71/71, Couchbase web 68 passed and 3 skipped,
+and DuckDb 118/118 green. Postgres (2 failed of 112), SqlServer (2 of 113) and Sqlite (1 of 365) were red at the time of
+writing; their fixes were pending on branch `tiers/surface-fix`. The result is recorded in the next entry.
+
+**Register.** Every row is closed or deferred with a pointer.
+- Closed earlier or at `C2`: see the rows and the "register closure" entry. `R35`, `R60`, `R71` and `R78` were checked
+  against the source at the close: the OpenAI-compatible base, `ManagedFieldWriteScope`, `CurrentDataOperation` and
+  `IRecordStoreFactory` are gone (`Z1`, ARCH-0152 `M4`), so those rows are closed by the deletions.
+- Deferred, with the reason: `R18`, `R28`, `R30`, `R31`, `R33` and `R67` still described work "remaining in each family
+  rebuild" with no closing record, and the source still shows it. They join the earlier deferrals (`R49`, `R53`, `R56`,
+  `R66` to `R70`, `R90` to `R103`, `R106`, card `F4` under `O18`) in
+  [deferred capabilities](../../engineering/deferred-capabilities.md) section 10.
+- No row is open.
+
+**Closed.** The initiative status is Closed (2026-12-09). The folder moved to `docs/archive/adapter-convergence`.
+Open owner decisions: `O1` (push), `O3` (ARCH-0153 items 2 to 7, backlog), `O6` (what `dev` becomes on release), and the
+`T`-card rulings `O7` to `O17` as recorded in their rows.

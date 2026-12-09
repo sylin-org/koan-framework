@@ -140,7 +140,7 @@ Provide `koan up` / `koan doctor` Docker Compose topology provisioning and `.NET
 ### Original Intent
 The adapter convergence ([ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md)) set each
 adapter an estimate of the lines it keeps once the layers hold the shared work. The measure of 2026-12-09
-(`docs/initiatives/adapter-convergence/LEDGER.md`, entry `Z2`) found 33 of 51 adapters above twice their estimate.
+(`docs/archive/adapter-convergence/LEDGER.md`, entry `Z2`) found 33 of 51 adapters above twice their estimate.
 
 ### Why This Is Deferred
 Most of those adapters are explained by the four parts the estimates name: store spelling, the store class, the
@@ -173,7 +173,7 @@ adapter.
 ### Original Intent
 The adapter convergence ([ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md),
 [ARCH-0152](../decisions/ARCH-0152-data-kernel-one-binding-and-pillar-facets.md)) kept a consolidation register. At `C2`
-(`docs/initiatives/adapter-convergence/LEDGER.md`, entry "C2 register closure") every row was closed with code or
+(`docs/archive/adapter-convergence/LEDGER.md`, entry "C2 register closure") every row was closed with code or
 evidence, or moved here. These are the moved rows. Each waits for a pull, not a schedule: a defect, an application
 need, or the next data-spine plan.
 
@@ -199,6 +199,12 @@ gives. Owner decision `O18` (2026-12-09) put card `F4` here.
 | `R53` | Storage restates the case rule as `StorageNameCasing` beside Core `NameCasing` | A Storage contract change | `StorageNameCasing` becomes Core `NameCasing` under the profile's `NameGrammar` |
 | `R56` | `EntityDescriptor.Family` holds admitted variants as process-wide state | No action unless two hosts in one process need different variant sets | A spec that needs two hosts with different variant sets, then the move to `EntityCatalog` |
 | `R106` | A Koan-judged stream over a store with no query engine (InMemory, Json, Redis, DynamoDb) or a filter the store cannot spell (CouchDB `$like`) re-reads its candidates for each batch, so a stream costs one full scan per batch | The cross-adapter `IdentitySeekConvergence` guarantee needs a whole read per call (READ-WINDOW section 3); a snapshot would hand out rows deleted, or miss rows inserted, after the first batch (consultant ruling, `C2`) | A store that declares a window (an ordered, seekable read of its own) serves the stream; no snapshot |
+| `R18` | Local storage keeps its own `.koan/storage` default (`LocalStorageConstants.DefaultBasePath`) and the classification key provider its own path; every other family states its default through `LocalRoute.Of` | Storage and classification have no node whose route the default could hang on | Each declares its default through `LocalRoute.Of` when its node is next rebuilt |
+| `R28` | Background loops with their own delay and stop handling remain (`HealthProbeScheduler`, the outbox sweeper, the analytics projection refresh, the embedding worker); the last two read the wall clock | Each belongs to a family rebuild that did not happen in this epic | Each loop runs on `AdapterWorker` and `RetrySchedule`, wall-clock loops first |
+| `R30` | The web adapter-surface kit still states capabilities by fixture flags (`IAdapterCapabilities`, `SupportsJsonPatch` and its siblings) beside the node's binding | The web kit was not rebuilt on `AdapterConformance` | The web kit reads `AdapterNode.Capabilities` and skips nothing for a missing capability |
+| `R31` | The AI and RabbitMQ discovery adapters still derive `ServiceDiscoveryAdapterBase`, whose probe binds its client to `TimeProvider.System` | Their nodes do not yet fold discovery into the node's probe | Each folds discovery into its node's probe on the host clock |
+| `R33` | Whether a provider is elected is still answered per pillar for Cache and the AI modules; Data, Vector and Redis read `ProviderElections` | Those pillars were not rebuilt on the node's elected requirement | Each reads `ProviderElections` once, as Data and Vector do |
+| `R67` | Mongo has no issuer for its index and field names; the relational side closed in `RL4` | The Mongo document path was not moved onto `StorageNameGenerator` | Mongo issues its index names through the same generator |
 
 ### Greenfield Re-Entry Design
 - `F4` is built after a ruling on whether a `MissingDependency` node retries, because that ruling decides the

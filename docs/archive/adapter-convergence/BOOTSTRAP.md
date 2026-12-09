@@ -3,8 +3,8 @@ type: GUIDE
 domain: architecture
 title: "Adapter convergence: bootstrap"
 audience: [ai-agents, maintainers]
-status: current
-last_updated: 2026-12-02
+status: archived
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-02

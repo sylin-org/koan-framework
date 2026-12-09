@@ -41,9 +41,9 @@ The nine adapter kinds and where each is built:
 
 Every conformance class derives `AdapterConformance` (`src/Koan.Testing/AdapterConformance.cs`), so each adapter test
 project derives one class and runs its chain's mandate and capability specs together. Record history is in the
-[convergence ledger](../initiatives/adapter-convergence/LEDGER.md); the audit that started it, with every row's
+[convergence ledger](../archive/adapter-convergence/LEDGER.md); the audit that started it, with every row's
 status checked against the code, is in the
-[findings](../initiatives/adapter-convergence/FINDINGS.md).
+[findings](../archive/adapter-convergence/FINDINGS.md).
 
 ## Every adapter (Core layer)
 

@@ -1,6 +1,6 @@
 # Cache-adapter playbook
 
-Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the cache layer spec (`docs/initiatives/adapter-convergence/specs/cache.md`, a design record) and the code in `Koan.Cache` and `Koan.Cache.Abstractions`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **Sqlite** (`src/Koan.Cache.Adapter.Sqlite/`, a `Local` store with persistence), **Redis** (`src/Koan.Cache.Adapter.Redis/`, a `Remote` store, on the shared `Koan.Redis` node) and the in-process memory store.
+Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the cache layer spec (`docs/archive/adapter-convergence/specs/cache.md`, a design record) and the code in `Koan.Cache` and `Koan.Cache.Abstractions`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **Sqlite** (`src/Koan.Cache.Adapter.Sqlite/`, a `Local` store with persistence), **Redis** (`src/Koan.Cache.Adapter.Redis/`, a `Remote` store, on the shared `Koan.Redis` node) and the in-process memory store.
 
 ## What an adapter is
 

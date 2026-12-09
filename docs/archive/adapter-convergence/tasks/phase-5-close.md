@@ -3,8 +3,8 @@ type: GUIDE
 domain: architecture
 title: "Adapter convergence: phase 5 cards (close)"
 audience: [ai-agents, maintainers]
-status: current
-last_updated: 2026-12-08
+status: archived
+last_updated: 2026-12-09
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-08
@@ -18,10 +18,10 @@ Read [BOOTSTRAP.md](../BOOTSTRAP.md) and §0 of [HANDOFF.md](../HANDOFF.md) firs
 This page closes three things in one queue: the adapter convergence
 ([ARCH-0151](../../../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md)), the data spine
 ([ARCH-0152](../../../decisions/ARCH-0152-data-kernel-one-binding-and-pillar-facets.md), plan in
-[data-spine/PLAN.md](../../data-spine/PLAN.md)), and the first item of
+[data-spine/PLAN.md](../../../initiatives/data-spine/PLAN.md)), and the first item of
 [ARCH-0153](../../../decisions/ARCH-0153-data-plane-decisions-expressed-once.md). It replaces the "Z1 to Z3" row
 of the [README](../README.md) with the cards below. The `RW` cards, added on 2026-12-08 when the owner accepted
-[the read-window sketch](../../data-spine/READ-WINDOW.md), rebuild every Entity read after `C1`.
+[the read-window sketch](../../../initiatives/data-spine/READ-WINDOW.md), rebuild every Entity read after `C1`.
 
 ## What the review of 2026-12-08 found
 
@@ -56,38 +56,40 @@ These facts set the order of the cards. Each was read from the code, not from a 
 
 ## Order
 
+All cards are done (2026-12-09). The record of each is its ledger entry; the close is the last entry of the [ledger](../LEDGER.md).
+
 One card at a time, in this order, on local `dev`. A card marked ⚑ carries a design ruling or a review: run it
 on Opus, or stop after the card and wait for a review before the next one builds on it. The rest are Sonnet
 work; `C1` and `Z2` are proof and counting and may run on Haiku.
 
-| Card | Title | Model | Depends on |
-|---|---|---|---|
-| Z0 | Clean start | any | |
-| S1 ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Z0 |
-| S2 | The last legacy fakes | Sonnet | S1 |
-| Z1 | Delete the bridges | Sonnet | S2 |
-| M3 | No ambient read below the entry | Sonnet | Z1 |
-| T1 | Test hosts: measure one boot | Sonnet | M3 |
-| T2 ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | T1 |
-| T3 | Test hosts: discovery once per process | Sonnet | T2 |
-| T4 ⚑ | Test hosts: the host owns its scope | Opus, owner `O9` | T3 |
-| T5 | Test hosts: the remaining process state moves into the host | Sonnet | T4 |
-| T6 | Test hosts: one host per shape, parallel runs on | Sonnet | T5 |
-| C1 ⚑ | Certification of the converged tree | Haiku to run, Opus to triage | T6 |
-| RW1 | Read window: acceptance specs, red | Sonnet | C1 |
-| RW2 ⚑ | Read window: the window as a contract axis | Opus | RW1 |
-| RW3 ⚑ | Read window: the plan | Opus | RW2 |
-| RW4 ⚑ | Read window: one executor, the continuation machine | Opus | RW3 |
-| RW5 | Read window: consumers off their own planners | Sonnet | RW4 |
-| RW6 | Read window: deletions | Sonnet | RW5 |
-| RW7 ⚑ | Read window: sorted streams seek (`R79`) | Opus, owner decision `O4` | RW6 |
-| F1 ⚑ | The HTTP source tool, proved on Qdrant and Weaviate | Opus | C1 |
-| F2 | Port the other HTTP-routed factories | Sonnet | F1 reviewed |
-| F3 ⚑ | Non-HTTP factories: measure and propose, no code | Opus | F2 |
-| E8 | Failure by code in the two vector adapters | Sonnet | C1 |
-| Z2 | Measure against the baseline | Haiku | F2, E8, RW6 |
-| Z3 | Documents, skills and records | Sonnet | Z2 |
-| C2 ⚑ | Final certification and close | Opus | Z3 |
+| Card | Title | Model | Depends on | State |
+|---|---|---|---|---|
+| Z0 | Clean start | any | | Done |
+| S1 ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Z0 | Done |
+| S2 | The last legacy fakes | Sonnet | S1 | Done |
+| Z1 | Delete the bridges | Sonnet | S2 | Done |
+| M3 | No ambient read below the entry | Sonnet | Z1 | Done |
+| T1 | Test hosts: measure one boot | Sonnet | M3 | Done |
+| T2 ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | T1 | Done |
+| T3 | Test hosts: discovery once per process | Sonnet | T2 | Done |
+| T4 ⚑ | Test hosts: the host owns its scope | Opus, owner `O9` | T3 | Done |
+| T5 | Test hosts: the remaining process state moves into the host | Sonnet | T4 | Done |
+| T6 | Test hosts: one host per shape, parallel runs on | Sonnet | T5 | Done |
+| C1 ⚑ | Certification of the converged tree | Haiku to run, Opus to triage | T6 | Done |
+| RW1 | Read window: acceptance specs, red | Sonnet | C1 | Done |
+| RW2 ⚑ | Read window: the window as a contract axis | Opus | RW1 | Done |
+| RW3 ⚑ | Read window: the plan | Opus | RW2 | Done |
+| RW4 ⚑ | Read window: one executor, the continuation machine | Opus | RW3 | Done |
+| RW5 | Read window: consumers off their own planners | Sonnet | RW4 | Done |
+| RW6 | Read window: deletions | Sonnet | RW5 | Done |
+| RW7 ⚑ | Read window: sorted streams seek (`R79`) | Opus, owner decision `O4` | RW6 | Done |
+| F1 ⚑ | The HTTP source tool, proved on Qdrant and Weaviate | Opus | C1 | Done |
+| F2 | Port the other HTTP-routed factories | Sonnet | F1 reviewed | Done |
+| F3 ⚑ | Non-HTTP factories: measure and propose, no code | Opus | F2 | Done |
+| E8 | Failure by code in the two vector adapters | Sonnet | C1 | Done |
+| Z2 | Measure against the baseline | Haiku | F2, E8, RW6 | Done |
+| Z3 | Documents, skills and records | Sonnet | Z2 | Done |
+| C2 ⚑ | Final certification and close | Opus | Z3 | Done |
 
 Proof per card is light (HANDOFF §0.6): `dotnet build Koan.sln --no-restore -p:NuGetAudit=false`, then the
 suites the card names. The wide runs belong to `C1` and `C2` only. One build or test run at a time in this
@@ -375,7 +377,7 @@ projects, specs passed, failed, skipped.
 
 ## RW · The read window (accepted 2026-12-08)
 
-The owner accepted [the read-window sketch](../../data-spine/READ-WINDOW.md) on 2026-12-08, and with it the
+The owner accepted [the read-window sketch](../../../initiatives/data-spine/READ-WINDOW.md) on 2026-12-08, and with it the
 standing direction that realignment is preferred regardless of splash damage. These cards rebuild every Entity read
 onto one window and one continuation. Read the sketch's §3 before any of them: its three rules, the continuation
 machine, the filter classes and the fixed Koan stage order are the specification. The cards do not restate them.

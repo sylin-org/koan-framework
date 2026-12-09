@@ -343,6 +343,6 @@ Add `<Description>` and `<PackageTags>$(CommonPackageTags);...</PackageTags>` to
 - [Mongo connector](../../src/Connectors/Data/Mongo/): document store with its own client route
 - [Sqlite connector](../../src/Connectors/Data/Sqlite/): relational store
 - [Redis backend](../../src/Koan.Redis/) and [Data Redis connector](../../src/Connectors/Data/Redis/): backend-owned lifecycle with a thin pillar adapter
-- [Adapter convergence](../initiatives/adapter-convergence/README.md): the design record and the per-kind specs in its `specs` folder
+- [Adapter convergence](../archive/adapter-convergence/README.md): the design record and the per-kind specs in its `specs` folder
 - [Koan.Packaging](../../tools/Koan.Packaging/README.md): evaluated inventory and release proof
 - [versioning.md](versioning.md), [nuget-publishing.md](nuget-publishing.md)

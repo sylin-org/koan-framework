@@ -1,6 +1,6 @@
 # Storage-adapter playbook
 
-Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the storage layer spec (`docs/initiatives/adapter-convergence/specs/storage.md`, a design record) and the code in `Koan.Storage`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **Local** (`src/Connectors/Storage/Local/`, a directory) and **S3** (`src/Connectors/Storage/S3/`, the AWS SDK, with an emulator adoption path); `Replicated` and the Entity catalogue are layer features composed over stores, not connectors.
+Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the storage layer spec (`docs/archive/adapter-convergence/specs/storage.md`, a design record) and the code in `Koan.Storage`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **Local** (`src/Connectors/Storage/Local/`, a directory) and **S3** (`src/Connectors/Storage/S3/`, the AWS SDK, with an emulator adoption path); `Replicated` and the Entity catalogue are layer features composed over stores, not connectors.
 
 ## What an adapter is
 

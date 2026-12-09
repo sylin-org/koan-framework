@@ -1,6 +1,6 @@
 # Auth-provider playbook
 
-Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the auth page (`docs/initiatives/adapter-convergence/specs/auth.md`, a design record) and the code in `Koan.Web.Auth` and `src/Connectors/Web/Auth/`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **Google** and **Discord** (a definition and nothing else), **Microsoft** (a definition and one issuer rule), **Test** (a local simulator) and **Atproto** (a custom protocol with its own handler).
+Authority: [adapter standards](../../../../docs/engineering/adapter-standards.md), the auth page (`docs/archive/adapter-convergence/specs/auth.md`, a design record) and the code in `Koan.Web.Auth` and `src/Connectors/Web/Auth/`. Package mechanics and gates are in [data.md](data.md) and `docs/engineering/adding-a-connector.md`. Exemplars: **Google** and **Discord** (a definition and nothing else), **Microsoft** (a definition and one issuer rule), **Test** (a local simulator) and **Atproto** (a custom protocol with its own handler).
 
 ## Auth is not an adapter family
 

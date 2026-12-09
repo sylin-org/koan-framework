@@ -11,7 +11,7 @@ framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-09
   status: reviewed
-  scope: decision record of the adapter convergence; implemented across phases 0 to 5 (ledger docs/initiatives/adapter-convergence/LEDGER.md); the rebuilt read path is proved once, in card C2
+  scope: decision record of the adapter convergence; implemented across phases 0 to 5 (ledger docs/archive/adapter-convergence/LEDGER.md); the rebuilt read path is proved once, in card C2
 title: Adapter layers publish tools and specs; a capability is an implemented interface; the framework honours intent, warns when it cannot guarantee, and fails only on what the user marked required
 related:
   - DATA-0119
@@ -44,7 +44,7 @@ refused legacy tables the other stores accepted, and moved to the schema orchest
 then exposed a reflection lookup by string name that no compiler checked.
 
 An audit of every adapter family followed
-([findings](../initiatives/adapter-convergence/FINDINGS.md)). It found about 45 items, and they are not
+([findings](../archive/adapter-convergence/FINDINGS.md)). It found about 45 items, and they are not
 45 problems. They are five:
 
 1. **Shared tools exist and are optional.** The AI failure and redaction layer is used by 4 adapters and
@@ -454,7 +454,7 @@ each layer lands.
 
 ## Evidence
 
-- [Adapter convergence findings](../initiatives/adapter-convergence/FINDINGS.md): the audit of
+- [Adapter convergence findings](../archive/adapter-convergence/FINDINGS.md): the audit of
   2026-12-02, by family.
 - Commits `8b3c19724` (one owner for JSON-path and literal escaping; `DictionaryKeyConvergence` on five
   stores), `2c3054421` (the `Async` rename and the reflection lookup it exposed) and `90c4a39c5` (nullability
