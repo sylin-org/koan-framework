@@ -45,7 +45,8 @@ public static class Ai
     public static AiSourceSelector Sources { get; } = new();
 
     /// <summary>
-    /// Override the AI pipeline for the current async context (useful for testing).
+    /// Answers the calling flow's AI calls with <paramref name="override"/> until the result is disposed, which restores
+    /// the flow's previous pipeline. The override is flow-local: other flows, and other hosts, keep their own pipeline.
     /// </summary>
     public static IDisposable With(IAiPipeline @override)
     {

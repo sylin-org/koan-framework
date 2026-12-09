@@ -10,6 +10,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Jobs;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -69,6 +70,8 @@ public sealed class DurableStepSpec
     [Fact]
     public async Task RunDurable_resumes_from_completed_steps_after_failure_and_caches_final_output()
     {
+        // A durable run keeps its checkpoints in the store its host composed.
+        await using var host = await KoanTestHost.Start(ct: TestContext.Current.CancellationToken);
         var runId = $"unit-durable-{Guid.NewGuid():N}";
         var step1Executions = 0;
         var nonDurableExecutions = 0;
@@ -128,22 +131,61 @@ public sealed class DurableStepSpec
     }
 
     [Fact]
+    public async Task A_durable_run_belongs_to_its_host_and_a_second_host_runs_the_same_id_afresh()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var runId = $"unit-durable-hosts-{Guid.NewGuid():N}";
+        var executions = 0;
+        Task<int> Run() => AiPlaybook.RunDurable(runId, _ => Task.FromResult(Interlocked.Increment(ref executions)), ct);
+
+        await using var first = await KoanTestHost.Start(ct: ct);
+        await using var second = await KoanTestHost.Start(ct: ct);
+
+        using (AppHost.PushScope(first.Services))
+        {
+            (await Run()).Should().Be(1);
+        }
+
+        using (AppHost.PushScope(second.Services))
+        {
+            (await Run()).Should().Be(2, "the second host holds no record of the first host's run");
+        }
+
+        using (AppHost.PushScope(first.Services))
+        {
+            (await Run()).Should().Be(1, "the first host returns its completed run's output");
+        }
+
+        executions.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_durable_run_with_no_host_is_refused()
+    {
+        var act = () => AiPlaybook.RunDurable($"unit-durable-hostless-{Guid.NewGuid():N}", _ => Task.FromResult(1), TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowAsync<KoanHostContextException>())
+            .Which.Failure.Should().Be(KoanHostContextException.FailureKind.MissingHost);
+    }
+
+    [Fact]
     public async Task AiPlaybook_Step_inside_JobContext_checkpoints_onto_JobRecord_and_replays_on_retry()
     {
         DurablePlaybookJobItem.Reset();
 
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.AddSingleton<IJobTypeContributor, DurablePlaybookJobContributor>();
-        builder.Services.Configure<JobsOptions>(o =>
-        {
-            o.PollInterval = TimeSpan.FromMilliseconds(20);
-            o.RetryBaseDelay = TimeSpan.FromMilliseconds(20);
-        });
-
-        using var host = builder.Build();
-        await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Bind(host.Services);
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.AddSingleton<IJobTypeContributor, DurablePlaybookJobContributor>();
+                services.Configure<JobsOptions>(o =>
+                {
+                    o.PollInterval = TimeSpan.FromMilliseconds(20);
+                    o.RetryBaseDelay = TimeSpan.FromMilliseconds(20);
+                });
+            },
+            // The job's retry runs on the host's job worker.
+            static host => host.WithWorkers(),
+            ct: TestContext.Current.CancellationToken);
 
         try
         {
@@ -167,7 +209,7 @@ public sealed class DurableStepSpec
         }
         finally
         {
-            await host.StopAsync(TestContext.Current.CancellationToken);
+            await host.DisposeAsync();
         }
     }
 }

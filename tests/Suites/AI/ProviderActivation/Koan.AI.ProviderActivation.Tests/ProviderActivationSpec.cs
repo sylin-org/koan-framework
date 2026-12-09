@@ -25,6 +25,7 @@ public sealed class ProviderActivationSpec
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Koan:Ai:AutoDiscoveryEnabled"] = "false",
+            ["Koan:BackgroundServices:Enabled"] = "false",
             ["Koan:Ai:Ollama:Endpoints:0"] = "http://ollama.example:11434",
             ["Koan:Ai:Ollama:DefaultModel"] = "llama3.2",
             ["Koan:Ai:LMStudio:Endpoints:0"] = "http://lmstudio.example:1234",
@@ -55,6 +56,7 @@ public sealed class ProviderActivationSpec
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Koan:Ai:AutoDiscoveryEnabled"] = "false",
+            ["Koan:BackgroundServices:Enabled"] = "false",
             ["ConnectionStrings:LMStudio"] = "http://lmstudio-a.example:1234",
             ["Koan:Ai:LMStudio:Endpoints:0"] = "http://lmstudio-b.example:1234"
         });

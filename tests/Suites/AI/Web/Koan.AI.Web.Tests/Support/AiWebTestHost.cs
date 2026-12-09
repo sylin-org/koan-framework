@@ -24,8 +24,15 @@ internal sealed class AiWebTestHost : IAsyncDisposable
     public const string Development = "Development";
     public const string Production = "Production";
 
+    /// <summary>A spec host holds its periodic workers, as Koan's test hosts do.</summary>
+    public static readonly IReadOnlyDictionary<string, string?> HeldWorkers = new Dictionary<string, string?>
+    {
+        ["Koan:BackgroundServices:Enabled"] = "false"
+    };
+
     private static readonly IReadOnlyDictionary<string, string?> Baseline = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
     {
+        ["Koan:BackgroundServices:Enabled"] = "false",
         // No network discovery and no SSE heartbeat comments: the wire carries only what the specs assert.
         ["Koan:Ai:AutoDiscoveryEnabled"] = "false",
         ["Koan:Web:Sse:Heartbeat"] = "00:00:00"

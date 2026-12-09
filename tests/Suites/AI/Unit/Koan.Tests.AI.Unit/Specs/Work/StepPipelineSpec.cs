@@ -8,6 +8,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Jobs;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -57,14 +58,12 @@ public sealed class StepPipelineSpec
     [Fact]
     public async Task Playbook_Step_emits_SSE_events_receipts_without_double_counting_tokens_and_reports_to_bridge()
     {
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.AddInMemoryAi(ai => ai
-            .Stub<SteppedBrief>(_ => new SteppedBrief("Payment 504", "Infra")));
-
-        using var host = builder.Build();
-        await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Bind(host.Services);
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.AddInMemoryAi(ai => ai
+                    .Stub<SteppedBrief>(_ => new SteppedBrief("Payment 504", "Infra")));
+            }, ct: TestContext.Current.CancellationToken);
 
         try
         {
@@ -111,22 +110,20 @@ public sealed class StepPipelineSpec
         }
         finally
         {
-            await host.StopAsync(TestContext.Current.CancellationToken);
+            await host.DisposeAsync();
         }
     }
 
     [Fact]
     public async Task PlaybookJob_running_stepped_playbook_executes_inline_and_suppresses_raw_prompt_noise()
     {
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.Configure<JobsOptions>(o => o.Mode = JobMode.Inline);
-        builder.Services.AddInMemoryAi(ai => ai
-            .Stub<SteppedBrief>(_ => new SteppedBrief("Payment 504", "Infra")));
-
-        using var host = builder.Build();
-        await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Bind(host.Services);
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.Configure<JobsOptions>(o => o.Mode = JobMode.Inline);
+                services.AddInMemoryAi(ai => ai
+                    .Stub<SteppedBrief>(_ => new SteppedBrief("Payment 504", "Infra")));
+            }, ct: TestContext.Current.CancellationToken);
 
         try
         {
@@ -149,7 +146,7 @@ public sealed class StepPipelineSpec
         }
         finally
         {
-            await host.StopAsync(TestContext.Current.CancellationToken);
+            await host.DisposeAsync();
         }
     }
 }

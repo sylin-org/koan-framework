@@ -19,13 +19,13 @@ namespace Koan.AI.Connectors.Testing;
 /// <para>The host is hermetic: its configuration is the settings dictionary alone, with no appsettings, environment
 /// variables or command line, so a developer's real key or <c>Koan__*</c> variable never reaches it. A key a connector
 /// reads by its variable name (<c>["ANTHROPIC_API_KEY"] = ...</c>) is a setting like any other.
-/// <c>Koan:Ai:AutoDiscoveryEnabled</c> defaults to <c>false</c> so no local engine joins the topology; a setting in
-/// the dictionary wins.</para>
-/// <para>Starting the host attaches it as the process-default <c>AppHost</c>; <see cref="Enter"/> additionally pushes
-/// it as the flow-scoped ambient provider, which concurrent hosts need. Call <see cref="Enter"/> synchronously in the
-/// spec's own flow (an <c>AsyncLocal</c> change made inside an awaited helper does not flow back to its caller) and
-/// dispose its result before disposing the host. <see cref="DisposeAsync"/> stops and disposes the host, which releases
-/// the process-default attachment.</para>
+/// <c>Koan:Ai:AutoDiscoveryEnabled</c> defaults to <c>false</c> so no local engine joins the topology, and
+/// <c>Koan:BackgroundServices:Enabled</c> defaults to <c>false</c> so no periodic worker runs beside the spec; a
+/// setting in the dictionary wins.</para>
+/// <para>The host belongs to the flow that built it. <see cref="Enter"/> selects it for the calling flow, which a spec
+/// holding several hosts needs. Call <see cref="Enter"/> synchronously in the spec's own flow (an <c>AsyncLocal</c>
+/// change made inside an awaited helper does not flow back to its caller) and dispose its result before disposing the
+/// host. <see cref="DisposeAsync"/> stops and disposes the host.</para>
 /// </remarks>
 public sealed class AiWireHost : IAsyncDisposable
 {
@@ -33,6 +33,7 @@ public sealed class AiWireHost : IAsyncDisposable
     public const string DefaultEnvironment = "Test";
 
     private const string AutoDiscoveryKey = "Koan:Ai:AutoDiscoveryEnabled";
+    private const string WorkersKey = "Koan:BackgroundServices:Enabled";
     private const string Disabled = "false";
 
     private IHost? _host;
@@ -72,7 +73,8 @@ public sealed class AiWireHost : IAsyncDisposable
 
         var effective = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
-            [AutoDiscoveryKey] = Disabled
+            [AutoDiscoveryKey] = Disabled,
+            [WorkersKey] = Disabled
         };
         foreach (var (key, value) in settings)
         {

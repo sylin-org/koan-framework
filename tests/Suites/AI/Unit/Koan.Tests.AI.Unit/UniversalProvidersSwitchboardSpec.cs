@@ -32,15 +32,8 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
 {
     private readonly List<string> _tempDirs = [];
 
-    public UniversalProvidersSwitchboardSpec()
-    {
-        Ai.Sources.Reset();
-    }
-
     public void Dispose()
     {
-        Ai.Sources.Reset();
-
         foreach (var dir in _tempDirs)
         {
             try
@@ -367,7 +360,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         }
     }
 
-    private static async Task<IHost> StartAiSwitchboardHost(
+    private async Task<IHost> StartAiSwitchboardHost(
         string claudeExe,
         string onnxModelPath,
         RecordingClaudeCliRunner cliRunner,
@@ -404,13 +397,19 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             startHost: startHost);
     }
 
-    private static async Task<IHost> StartHost(
+    private async Task<IHost> StartHost(
         Dictionary<string, string?> settings,
         Action<IServiceCollection>? configureServices = null,
         bool startHost = true)
     {
-        // A test host never runs as Production, where automatic provisioning is refused (as KoanIntegrationHost).
-        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Test" });
+        // A test host never runs as Production, where automatic provisioning is refused, owns a fresh content root and
+        // holds its periodic workers (as KoanIntegrationHost).
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            EnvironmentName = "Test",
+            ContentRootPath = CreateTempDir("koan-switchboard-root")
+        });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Koan:BackgroundServices:Enabled"] = "false" });
         builder.Configuration.AddInMemoryCollection(settings);
         configureServices?.Invoke(builder.Services);
         builder.Services.AddKoan();

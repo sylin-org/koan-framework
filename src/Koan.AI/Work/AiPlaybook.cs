@@ -86,8 +86,9 @@ public static class AiPlaybook
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(run);
 
+        // The host's durable store when one is composed, else the run memory the host keeps.
         var store = AppHost.Current?.GetService(typeof(IDurablePlaybookRunStore)) as IDurablePlaybookRunStore
-            ?? InMemoryDurablePlaybookRunStore.Instance;
+            ?? AppHost.GetRequiredService<RunMemory>(DurableRunOperation);
 
         await using var session = await store.OpenSession(runId, ct).ConfigureAwait(false);
         if (session.IsCompleted && session.TryGetOutput(out var outputJson))
@@ -289,10 +290,12 @@ public static class AiPlaybook
         }
     }
 
-    private sealed class InMemoryDurablePlaybookRunStore : IDurablePlaybookRunStore
-    {
-        public static readonly InMemoryDurablePlaybookRunStore Instance = new();
+    private const string DurableRunOperation = "AI durable playbook run";
 
+    /// <summary>A host's in-memory durable runs, used while the host composes no <see cref="IDurablePlaybookRunStore"/>.
+    /// It is one singleton of its host, so a run never resumes from another host's checkpoints.</summary>
+    internal sealed class RunMemory : IDurablePlaybookRunStore
+    {
         private readonly ConcurrentDictionary<string, RunState> _runs = new(StringComparer.Ordinal);
 
         public Task<IDurablePlaybookRunSession> OpenSession(string runId, CancellationToken ct = default)

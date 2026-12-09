@@ -9,6 +9,7 @@ using Koan.Core.Hosting.App;
 using Koan.Data.AI;
 using Koan.Data.AI.Attributes;
 using Koan.Data.AI.Workers;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.Hosting;
 
 namespace Koan.Tests.AI.Unit.Specs.Media;
@@ -79,12 +80,11 @@ public sealed class MediaAnalysisExecutorSpec
     public async Task Execute_Transcribe_sets_transcript_property()
     {
         // Arrange
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.AddInMemoryAi(ai => ai.StubTranscription("Hello world transcript"));
-        using var host = builder.Build();
-        await host.StartAsync();
-        AppHost.Bind(host.Services);
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.AddInMemoryAi(ai => ai.StubTranscription("Hello world transcript"));
+            });
 
         var photo = new TestPhoto();
         var metadata = new MediaAnalysisMetadata
@@ -106,7 +106,7 @@ public sealed class MediaAnalysisExecutorSpec
         }
         finally
         {
-            await host.StopAsync();
+            await host.DisposeAsync();
         }
     }
 

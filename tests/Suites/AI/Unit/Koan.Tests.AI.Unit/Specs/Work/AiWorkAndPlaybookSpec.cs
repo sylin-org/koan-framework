@@ -9,6 +9,7 @@ using Koan.AI.Contracts.Models;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Registry;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -140,13 +141,11 @@ public sealed class AiWorkAndPlaybookSpec
     public async Task Judge_and_Verify_produce_Passed_Uncertain_and_Rejected_dispositions()
     {
         double nextScore = 0.92;
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.AddInMemoryAi(ai => ai.StubJudge(_ => (nextScore, $"score={nextScore:F2}")));
-
-        using var host = builder.Build();
-        await host.StartAsync();
-        AppHost.Bind(host.Services);
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.AddInMemoryAi(ai => ai.StubJudge(_ => (nextScore, $"score={nextScore:F2}")));
+            });
 
         try
         {
@@ -168,7 +167,7 @@ public sealed class AiWorkAndPlaybookSpec
         }
         finally
         {
-            await host.StopAsync();
+            await host.DisposeAsync();
         }
     }
 
@@ -181,20 +180,18 @@ public sealed class AiWorkAndPlaybookSpec
         int? capturedHeight = null;
         string? capturedModel = null;
 
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.AddInMemoryAi(ai => ai.StubImage(req =>
-        {
-            capturedPrompt = req.Prompt;
-            capturedWidth = req.Width;
-            capturedHeight = req.Height;
-            capturedModel = req.Model;
-            return expectedBytes;
-        }));
-
-        using var host = builder.Build();
-        await host.StartAsync();
-        AppHost.Bind(host.Services);
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.AddInMemoryAi(ai => ai.StubImage(req =>
+                {
+                    capturedPrompt = req.Prompt;
+                    capturedWidth = req.Width;
+                    capturedHeight = req.Height;
+                    capturedModel = req.Model;
+                    return expectedBytes;
+                }));
+            });
 
         try
         {
@@ -209,43 +206,42 @@ public sealed class AiWorkAndPlaybookSpec
         }
         finally
         {
-            await host.StopAsync();
+            await host.DisposeAsync();
         }
     }
 
     [Fact]
     public async Task Playbook_branching_and_Ai_Traced_capture_step_by_step_receipt_and_compile_time_topology()
     {
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.AddInMemoryAi(ai => ai
-            .Stub<TicketTriage>(input => input.Contains("urgent", StringComparison.OrdinalIgnoreCase)
-                ? new TicketTriage
-                {
-                    Summary = "Database outage in eu-west",
-                    Urgency = UrgencyLevel.High,
-                    SeverityScore = 10,
-                    Customer = new CustomerMeta("Enterprise")
-                }
-                : new TicketTriage
-                {
-                    Summary = "Button color feedback",
-                    Urgency = UrgencyLevel.Low,
-                    SeverityScore = 2,
-                    Customer = new CustomerMeta("Free")
-                })
-            .StubJudge(0.95, "Grounded and concise."));
+        KoanRegistry.AiPlaybookDescriptor[] playbooks = [];
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.AddInMemoryAi(ai => ai
+                    .Stub<TicketTriage>(input => input.Contains("urgent", StringComparison.OrdinalIgnoreCase)
+                        ? new TicketTriage
+                        {
+                            Summary = "Database outage in eu-west",
+                            Urgency = UrgencyLevel.High,
+                            SeverityScore = 10,
+                            Customer = new CustomerMeta("Enterprise")
+                        }
+                        : new TicketTriage
+                        {
+                            Summary = "Button color feedback",
+                            Urgency = UrgencyLevel.Low,
+                            SeverityScore = 2,
+                            Customer = new CustomerMeta("Free")
+                        })
+                    .StubJudge(0.95, "Grounded and concise."));
+                playbooks = KoanRegistry.GetAiPlaybooks(services);
+            });
 
-        var playbooks = KoanRegistry.GetAiPlaybooks(builder.Services);
         var descriptor = playbooks.Should().ContainSingle(p => p.PlaybookType == typeof(SupportTriagePlaybook)).Which;
         descriptor.InputType.Should().Be(typeof(TicketInput));
         descriptor.OutputType.Should().Be(typeof(TicketOutcome));
         descriptor.WorkTypes.Should().Contain(typeof(TriageQualityJudge));
         descriptor.UnderstandTypes.Should().Contain(typeof(TicketTriage));
-
-        using var host = builder.Build();
-        await host.StartAsync();
-        AppHost.Bind(host.Services);
 
         try
         {
@@ -268,7 +264,7 @@ public sealed class AiWorkAndPlaybookSpec
         }
         finally
         {
-            await host.StopAsync();
+            await host.DisposeAsync();
         }
     }
 

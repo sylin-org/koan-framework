@@ -37,6 +37,7 @@ public static class ServiceCollectionExtensions
         }
 
         services.TryAddSingleton<AiProvenancePublisher>();
+        services.TryAddSingleton<AiPlaybook.RunMemory>();
 
         // Register infrastructure
         services.TryAddSingleton<AiElection>();

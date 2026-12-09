@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Koan.AI.Contracts;
 using Koan.Core.Context;
 using Koan.Core.Hosting.App;
 using Koan.Core.Json;
@@ -20,8 +21,9 @@ internal static class AiCache
     private const int EvictionBatchSize = 1024;
 
     private static readonly ConcurrentDictionary<Type, AiCachePolicy?> PolicyCache = new();
-    private static readonly ConditionalWeakTable<object, HostCacheStore> HostStores = new();
-    private static readonly object DefaultHostSentinel = new();
+    // One in-process store per answering pipeline (the host's, or a flow's Ai.With override): it lives and dies with
+    // that pipeline, so a result never crosses hosts. A flow with no pipeline caches nothing.
+    private static readonly ConditionalWeakTable<IAiPipeline, HostCacheStore> HostStores = new();
 
     private static readonly Lazy<CacheClientBridge?> Bridge = new(CreateBridge, LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -58,8 +60,8 @@ internal static class AiCache
     {
         ct.ThrowIfCancellationRequested();
 
-        var store = GetHostStore().Entries;
-        if (store.TryGetValue(key, out var entry))
+        var store = GetHostStore()?.Entries;
+        if (store is not null && store.TryGetValue(key, out var entry))
         {
             if (entry.ExpiresAtUtc is null || entry.ExpiresAtUtc.Value > DateTimeOffset.UtcNow)
             {
@@ -106,17 +108,18 @@ internal static class AiCache
 
         var now = DateTimeOffset.UtcNow;
         DateTimeOffset? expiresAt = policy.Ttl is { } ttl ? now.Add(ttl) : null;
-        var hostStore = GetHostStore();
-        var store = hostStore.Entries;
-
-        lock (hostStore.EvictionLock)
+        if (GetHostStore() is { } hostStore)
         {
-            if (!store.ContainsKey(key) && store.Count >= MaxInProcessEntries)
+            var store = hostStore.Entries;
+            lock (hostStore.EvictionLock)
             {
-                EvictOverflow(store, now);
-            }
+                if (!store.ContainsKey(key) && store.Count >= MaxInProcessEntries)
+                {
+                    EvictOverflow(store, now);
+                }
 
-            store[key] = new CacheEntry(value, expiresAt, now, ++hostStore.NextSequence);
+                store[key] = new CacheEntry(value, expiresAt, now, ++hostStore.NextSequence);
+            }
         }
 
         var bridge = Bridge.Value;
@@ -141,13 +144,10 @@ internal static class AiCache
         }
     }
 
-    internal static int GetInProcessEntryCount() => GetHostStore().Entries.Count;
+    internal static int GetInProcessEntryCount() => GetHostStore()?.Entries.Count ?? 0;
 
-    private static HostCacheStore GetHostStore()
-    {
-        var hostKey = (object?)Ai.TryResolve() ?? (object?)AppHost.Current ?? DefaultHostSentinel;
-        return HostStores.GetValue(hostKey, static _ => new HostCacheStore());
-    }
+    private static HostCacheStore? GetHostStore()
+        => Ai.TryResolve() is { } pipeline ? HostStores.GetValue(pipeline, static _ => new HostCacheStore()) : null;
 
     private static void EvictOverflow(ConcurrentDictionary<string, CacheEntry> store, DateTimeOffset now)
     {

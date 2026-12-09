@@ -1,10 +1,12 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -45,10 +47,10 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var port = GrabFreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [] });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        // Port 0: the socket owns its port from the bind, so suites running side by side never race for one.
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
         var app = builder.Build();
 
         app.MapGet("/health", () => HealthLoading
@@ -212,7 +214,8 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
 
         _app = app;
         await app.StartAsync();
-        BaseUrl = $"http://127.0.0.1:{port}";
+        BaseUrl = (app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.FirstOrDefault()
+            ?? throw new InvalidOperationException("The llama-server wire fixture did not report its bound address.")).TrimEnd('/');
     }
 
     public async ValueTask DisposeAsync()
@@ -230,14 +233,6 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
         .ToArray();
 
     public void Reset() => _requests.Clear();
-
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
-    }
 }
 
 public sealed record RecordedRequest(string Path, string Body, string Authorization);

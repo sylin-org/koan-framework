@@ -4,6 +4,7 @@ using Koan.AI;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Testing;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -21,15 +22,13 @@ public sealed class AiTraceAndAssertAiSpec
     [Fact]
     public async Task StreamTrace_emits_live_step_started_step_completed_and_completed_events()
     {
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddKoan();
-        builder.Services.AddInMemoryAi(ai => ai
-            .Stub<IncidentBrief>(_ => new IncidentBrief("EU payment gateway timeout", "High"))
-            .StubJudge(0.94, "Grounded in incident report."));
-
-        using var host = builder.Build();
-        await host.StartAsync(TestContext.Current.CancellationToken);
-        AppHost.Bind(host.Services);
+        var host = await KoanTestHost.Start(
+            services =>
+            {
+                services.AddInMemoryAi(ai => ai
+                    .Stub<IncidentBrief>(_ => new IncidentBrief("EU payment gateway timeout", "High"))
+                    .StubJudge(0.94, "Grounded in incident report."));
+            }, ct: TestContext.Current.CancellationToken);
 
         try
         {
@@ -71,7 +70,7 @@ public sealed class AiTraceAndAssertAiSpec
         }
         finally
         {
-            await host.StopAsync(TestContext.Current.CancellationToken);
+            await host.DisposeAsync();
         }
     }
 

@@ -9,11 +9,13 @@ using AwesomeAssertions;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Web.Options;
+using Koan.AI.Web.Tests.Support;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -28,6 +30,7 @@ public sealed class AiWebProjectionSpec
     public async Task Package_reference_and_AddKoan_expose_an_inspectable_inactive_projection()
     {
         using var host = await Host.CreateDefaultBuilder()
+            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(AiWebTestHost.HeldWorkers))
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer();
@@ -60,6 +63,7 @@ public sealed class AiWebProjectionSpec
     public async Task Production_without_auth_keeps_health_open_and_fails_closed_on_ai_and_model_management_routes()
     {
         using var host = await Host.CreateDefaultBuilder()
+            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(AiWebTestHost.HeldWorkers))
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer();
@@ -111,6 +115,7 @@ public sealed class AiWebProjectionSpec
     public async Task Production_model_management_requires_both_explicit_enable_and_authentication()
     {
         using var host = await Host.CreateDefaultBuilder()
+            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(AiWebTestHost.HeldWorkers))
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer();
@@ -158,6 +163,7 @@ public sealed class AiWebProjectionSpec
     public async Task Models_redacts_exception_messages_outside_development_and_Ocr_enforces_size_limit()
     {
         using var host = await Host.CreateDefaultBuilder()
+            .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(AiWebTestHost.HeldWorkers))
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer();
