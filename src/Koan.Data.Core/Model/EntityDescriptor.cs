@@ -513,22 +513,24 @@ public sealed partial class EntityDescriptor
 
     internal EntityValidationPlan ValidationPlan { get; }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object> _facets = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Lazy<object>> _facets = new();
 
     /// <summary>
     /// The pillar-owned facet for this Entity, compiled on first request and cached for the descriptor's lifetime.
-    /// One Entity type has one facet instance per facet type, shared by every consumer of that pillar.
+    /// One Entity type has one facet instance per facet type, shared by every consumer of that pillar. A facet compiles
+    /// exactly once even when hosts in one process ask for it at the same moment, so what it records on the descriptor
+    /// (a warning) is recorded once.
     /// </summary>
     public T Facet<T>() where T : class, IEntityFacet, new() =>
         (T)_facets.GetOrAdd(
             typeof(T),
-            static (_, descriptor) =>
+            static (_, descriptor) => new Lazy<object>(() =>
             {
                 var facet = new T();
                 facet.Compile(descriptor);
                 return facet;
-            },
-            this);
+            }, LazyThreadSafetyMode.ExecutionAndPublication),
+            this).Value;
 
     /// <summary>
     /// The member a reflected property names when the type it was reflected from is an Entity; null for any other member.
