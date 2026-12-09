@@ -19,5 +19,6 @@
     <InternalsVisibleTo Include="Koan.Data.Connector.CouchDb.Tests" />
     <InternalsVisibleTo Include="Koan.Data.Connector.Mongo.Tests" />
     <InternalsVisibleTo Include="Koan.Tests.Data.Core" />
+    <InternalsVisibleTo Include="Koan.Tests.Data.Core.Unit" />
   </ItemGroup>
 </Project>

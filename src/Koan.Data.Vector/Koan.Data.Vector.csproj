@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Koan.Tests.Data.Core" />
+    <InternalsVisibleTo Include="Koan.Tests.Data.Core.Unit" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Koan.Data.Core\Koan.Data.Core.csproj" />

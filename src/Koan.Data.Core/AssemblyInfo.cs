@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Koan.Data.Core.Tests")]
 [assembly: InternalsVisibleTo("Koan.Storage")]
 [assembly: InternalsVisibleTo("Koan.Tests.Data.Core")]
+[assembly: InternalsVisibleTo("Koan.Tests.Data.Core.Unit")]
 [assembly: InternalsVisibleTo("Koan.Identity")]
 [assembly: InternalsVisibleTo("Koan.Cache")]
 [assembly: InternalsVisibleTo("Koan.Data.Cutover")]

@@ -55,6 +55,9 @@ a package or AOT output that does not work is `Delivery`; a number that only app
 - **Where a tier lives.** A project that references `Koan.Testing.Containers` is `Contract` unless it says otherwise; any
   other test project is `Composition`. A spec whose tier differs from its project's moves to a project of its own tier;
   do not tag individual tests.
+- **The *.Unit sibling.** When a Composition project holds pure specs, they move to a sibling project named
+  `<Name>.Unit` (`<KoanTestTier>Unit</KoanTestTier>`, minimal references, no host or fixture). Pure model types that both
+  projects need are linked, not copied, and an internal seam the specs read grants `InternalsVisibleTo` to the sibling.
 - **Where saturation goes.** Volume specs sit in the shared kit's saturation class (`DataAdapterSaturation<TFixture>`) and
   in the adapter's `Koan.<Area>.<Adapter>.Saturation` project, or in a `Saturation` project for jobs, identity and
   communication. Default suites never contain them, and forge `scale` runs them on demand.
