@@ -29,6 +29,13 @@ internal static class MongoValues
         return doc;
     }
 
+    /// <summary>
+    /// A DateTime of Kind Unspecified is a UTC wall clock (Koan never assumes a zone), so it is stamped Utc rather than
+    /// converted through the process-local zone.
+    /// </summary>
+    internal static BsonDateTime ToBsonDate(DateTime value)
+        => new(value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime());
+
     private static BsonValue FromJsonValue(JsonValue val)
     {
         if (val.TryGetValue<JsonElement>(out var element))
@@ -37,7 +44,7 @@ internal static class MongoValues
         if (val.TryGetValue<DateTimeOffset>(out var dto))
             return new BsonDateTime(dto.UtcDateTime);
         if (val.TryGetValue<DateTime>(out var dt))
-            return new BsonDateTime(dt.ToUniversalTime());
+            return ToBsonDate(dt);
         if (val.TryGetValue<TimeSpan>(out var ts))
             return new BsonInt64(ts.Ticks);
         if (val.TryGetValue<byte[]>(out var bytes))
@@ -147,7 +154,7 @@ internal static class MongoValues
         double number => new BsonDouble(number),
         decimal number => new BsonDecimal128(number),
         Guid guid => new BsonString(guid.ToString("D")),
-        DateTime dateTime => new BsonDateTime(dateTime.ToUniversalTime()),
+        DateTime dateTime => ToBsonDate(dateTime),
         DateTimeOffset dateTimeOffset => new BsonDateTime(dateTimeOffset.UtcDateTime),
         DateOnly dateOnly => new BsonString(dateOnly.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
         TimeOnly timeOnly => new BsonString(timeOnly.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture)),

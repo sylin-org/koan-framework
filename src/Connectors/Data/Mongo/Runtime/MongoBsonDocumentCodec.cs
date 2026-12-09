@@ -358,7 +358,7 @@ internal sealed class MongoBsonDocumentCodec<TEntity, TKey>
             case DateTimeOffset dto:
                 return new BsonDateTime(dto.UtcDateTime);
             case DateTime dt:
-                return new BsonDateTime(dt.ToUniversalTime());
+                return MongoValues.ToBsonDate(dt);
             case DateOnly dateOnly:
                 return new BsonString(ComparableScalarEncoding.Format(dateOnly));
             case TimeOnly timeOnly:

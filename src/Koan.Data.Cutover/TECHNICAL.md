@@ -68,6 +68,10 @@ Canonical records include a format tag, root identity, runtime family identity, 
 members, explicit type tags, invariant scalar/date/binary encodings, and length framing. Receipts and runtime facts
 contain only safe identities, counts, hashes, durations, and correction codes.
 
+A `DateTime` of Kind `Unspecified` is a UTC wall clock (Koan never assumes a zone), so canonical encoding writes it as the
+same ticks in UTC; a naive source timestamp therefore equals the value a BSON date reads back. Strings and every other
+value compare exactly.
+
 Caller cancellation is honored through verification. Durable commit deliberately ignores caller cancellation once it
 begins so the caller cannot receive an ambiguous activation result. Any pre-commit failure keeps the old route active;
 if mutation might have occurred, disposal persists target quarantine.

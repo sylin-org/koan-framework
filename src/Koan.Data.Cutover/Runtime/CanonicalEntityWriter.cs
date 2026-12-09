@@ -3,12 +3,42 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Data.Core.Polymorphism;
 
 namespace Koan.Data.Cutover.Runtime;
 
 internal static class CanonicalEntityWriter
 {
+    /// <summary>
+    /// The Entity document options plus one rule: a DateTime of Kind Unspecified is a UTC wall clock (Koan never assumes
+    /// a zone), so it canonicalizes as the same ticks in UTC and equals the value a BSON date reads back. Strings and
+    /// every other value compare exactly as before.
+    /// </summary>
+    private static readonly JsonSerializerOptions CanonicalOptions = CreateCanonicalOptions();
+
+    private static JsonSerializerOptions CreateCanonicalOptions()
+        => EntityJsonSerialization.CreateOptions(converters: new JsonConverter[] { new UnspecifiedAsUtcDateTimeConverter() });
+
+    private sealed class UnspecifiedAsUtcDateTimeConverter : JsonConverter<DateTime>
+    {
+        public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.GetDateTime();
+
+        public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+                : value);
+    }
+
+    internal static JsonNode Serialize(object entity)
+    {
+        var utf8 = JsonSerializer.SerializeToUtf8Bytes(entity, entity.GetType(), CanonicalOptions);
+        return JsonNode.Parse(utf8, new JsonNodeOptions { PropertyNameCaseInsensitive = false })
+            ?? throw new InvalidDataException(
+                $"Canonical Entity serialization produced no document for '{entity.GetType().FullName}'.");
+    }
+
     internal static byte[] Write(string rootIdentity, object entity)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootIdentity);
@@ -18,7 +48,7 @@ internal static class CanonicalEntityWriter
         WriteString(writer, "koan-data-cutover-v1");
         WriteString(writer, rootIdentity);
         WriteString(writer, EntityTypeCatalog.TypeId(entity.GetType()));
-        WriteNode(writer, EntityJsonSerialization.SerializeDocumentNode(entity));
+        WriteNode(writer, Serialize(entity));
         writer.Flush();
         return stream.ToArray();
     }

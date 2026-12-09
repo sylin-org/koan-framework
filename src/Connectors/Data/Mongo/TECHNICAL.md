@@ -16,7 +16,7 @@ last_updated: 2026-09-10
 
 ## Storage representation
 
-Managed entities are serialized through `EntityJsonSerialization.CreateOptions(...)` (supporting type-level and options-registered `JsonConverter`s as well as Koan's polymorphic discriminator) and mapped directly to native BSON with `_id` as the physical identity. Camel-case member names and Koan's polymorphic discriminator are stable adapter decisions. `DateTime` and `DateTimeOffset` are normalized to UTC BSON dates; `TimeSpan`, `DateOnly`, and `TimeOnly` use comparable deterministic encodings.
+Managed entities are serialized through `EntityJsonSerialization.CreateOptions(...)` (supporting type-level and options-registered `JsonConverter`s as well as Koan's polymorphic discriminator) and mapped directly to native BSON with `_id` as the physical identity. Camel-case member names and Koan's polymorphic discriminator are stable adapter decisions. `DateTime` and `DateTimeOffset` are normalized to UTC BSON dates (a `DateTime` of Kind `Unspecified` is a UTC wall clock and is stored with the same ticks, never shifted through the process-local zone); `TimeSpan`, `DateOnly`, and `TimeOnly` use comparable deterministic encodings.
 Typed Json.NET tokens flow directly into BSON without reparsing JSON text, retaining CLR integer widths,
 decimal precision and binary token identity. Stored integer widths need not match the model exactly;
 hydration succeeds whenever the value fits. The read path likewise hydrates from typed tokens. Nested JSON documents retain native dates, binary and
