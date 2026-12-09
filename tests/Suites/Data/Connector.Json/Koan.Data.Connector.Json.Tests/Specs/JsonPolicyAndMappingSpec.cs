@@ -70,7 +70,7 @@ public sealed class JsonPolicyAndMappingSpec(JsonFixture fixture, ITestOutputHel
         using (EntityContext.Source("Frozen"))
             await FluentActions.Invoking(() => new FrozenItem { Name = "denied" }.Save())
                 .Should().ThrowAsync<DataSourcePolicyException>();
-        Directory.EnumerateFiles(Fixture.RootPath, "*.json").Should().BeEmpty();
+        Directory.EnumerateFiles(JsonStoreRoot.Of(settings), "*.json").Should().BeEmpty();
     }
 
     public sealed class MappedItem : Entity

@@ -26,7 +26,6 @@ namespace Koan.Data.AI.Tests.Specs;
 /// <c>ValueTask.CompletedTask</c> unconditionally): the save throws the route-horizon refusal and no job is queued.
 /// </para>
 /// </summary>
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class AsyncEmbeddingOnNamedSourceSpec
 {
     private const string SecondarySource = "secondary";

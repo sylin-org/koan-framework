@@ -15,7 +15,7 @@ namespace Koan.Data.VectorAdapterSurface.SqliteVec.Tests;
 
 /// <summary>Live conformance suite for the sqlite-vec adapter.</summary>
 public sealed class SqliteVecConformance(SqliteVecTestFactory fixture, ITestOutputHelper output)
-    : VectorConformance<SqliteVecTestFactory>(fixture, output)
+    : VectorConformance<SqliteVecTestFactory>(fixture, output), IClassFixture<SqliteVecTestFactory>
 {
     private string? _root;
     private string? _externalPath;

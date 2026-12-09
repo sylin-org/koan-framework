@@ -18,7 +18,6 @@ using Xunit;
 
 namespace Koan.Data.AI.Tests;
 
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class AgenticGraphSessionJobSpec : IAsyncLifetime
 {
     private readonly IDisposable _hostFlow = AppHost.OpenFlow();

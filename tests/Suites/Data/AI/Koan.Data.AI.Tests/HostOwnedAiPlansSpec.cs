@@ -18,7 +18,6 @@ namespace Koan.Data.AI.Tests;
 /// The fixtures are private nested types, so Entity discovery cannot bring them to a host: each host has exactly what its
 /// own composition declared.
 /// </remarks>
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class HostOwnedAiPlansSpec
 {
     [Embedding(Async = true, Template = "{Text}")]

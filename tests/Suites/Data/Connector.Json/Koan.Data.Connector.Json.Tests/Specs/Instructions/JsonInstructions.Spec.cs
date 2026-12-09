@@ -20,7 +20,7 @@ public sealed class JsonInstructionsSpec(JsonFixture fixture, ITestOutputHelper 
 
         first.Should().BeTrue();
         second.Should().BeTrue();
-        Directory.Exists(Fixture.RootPath).Should().BeTrue();
+        Directory.Exists(JsonStoreRoot.Of(host.Services)).Should().BeTrue();
     }
 
     [Fact]
@@ -44,8 +44,9 @@ public sealed class JsonInstructionsSpec(JsonFixture fixture, ITestOutputHelper 
         var remaining = await InstructionProbe.All(partition);
         remaining.Should().BeEmpty();
 
-        var jsonFiles = Directory.Exists(Fixture.RootPath)
-            ? Directory.EnumerateFiles(Fixture.RootPath, "*.json", SearchOption.AllDirectories).ToArray()
+        var root = JsonStoreRoot.Of(host.Services);
+        var jsonFiles = Directory.Exists(root)
+            ? Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories).ToArray()
             : [];
 
         jsonFiles.Should().NotBeEmpty();

@@ -11,8 +11,6 @@ using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
-[Collection(nameof(DuckDbConfigurationTruthSpec))]
-[CollectionDefinition(nameof(DuckDbConfigurationTruthSpec), DisableParallelization = true)]
 public sealed class DuckDbConfigurationTruthSpec
 {
     [DataAdapter("duckdb")]

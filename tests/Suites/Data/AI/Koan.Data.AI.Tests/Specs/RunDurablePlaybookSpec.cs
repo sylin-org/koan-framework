@@ -17,7 +17,6 @@ using Xunit;
 
 namespace Koan.Data.AI.Tests.Specs;
 
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class RunDurablePlaybookSpec : IAsyncLifetime
 {
     private readonly IDisposable _hostFlow = AppHost.OpenFlow();

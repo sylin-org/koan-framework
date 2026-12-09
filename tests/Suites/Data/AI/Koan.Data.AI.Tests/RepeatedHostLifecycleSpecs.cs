@@ -13,7 +13,6 @@ namespace Koan.Data.AI.Tests;
 /// Proves that a second real Koan host can use the same closed-generic Entity and AI registry paths
 /// after the first host and its service provider have been disposed.
 /// </summary>
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class RepeatedHostLifecycleSpecs
 {
     [Fact]

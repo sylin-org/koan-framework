@@ -20,7 +20,6 @@ public sealed class DecoupledEmbedArticle : Entity
     public string Body { get; set; } = "";
 }
 
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class EmbeddingWorkerDecouplingSpec
 {
     [Fact]

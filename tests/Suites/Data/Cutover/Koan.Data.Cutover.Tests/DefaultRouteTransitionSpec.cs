@@ -12,8 +12,6 @@ using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
-
 namespace Koan.Data.Cutover.Tests;
 
 public sealed class DefaultRouteTransitionSpec

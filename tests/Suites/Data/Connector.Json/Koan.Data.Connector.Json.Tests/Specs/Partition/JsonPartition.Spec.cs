@@ -50,8 +50,9 @@ public sealed class JsonPartitionSpec(JsonFixture fixture, ITestOutputHelper out
         var afterBDelete = await TenantRecord.All(partitionB);
         afterBDelete.Should().ContainSingle();
 
-        var jsonFiles = Directory.Exists(Fixture.RootPath)
-            ? Directory.EnumerateFiles(Fixture.RootPath, "*.json", SearchOption.AllDirectories).ToArray()
+        var root = JsonStoreRoot.Of(host.Services);
+        var jsonFiles = Directory.Exists(root)
+            ? Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories).ToArray()
             : [];
 
         jsonFiles.Should().NotBeEmpty("each partition should materialize its own json store");

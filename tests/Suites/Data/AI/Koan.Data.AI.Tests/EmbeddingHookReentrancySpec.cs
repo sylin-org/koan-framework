@@ -30,7 +30,6 @@ namespace Koan.Data.AI.Tests;
 /// <c>AfterUpsert</c> → the hook → … → <b>StackOverflow</b> (which terminates the process; this test would crash
 /// the run, not merely fail). The fix routes the hook through the vector-only <c>VectorData.Save</c>.
 /// </summary>
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
 {
     private IntegrationHost? _host;

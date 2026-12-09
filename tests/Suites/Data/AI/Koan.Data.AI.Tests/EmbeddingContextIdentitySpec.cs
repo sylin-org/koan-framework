@@ -16,7 +16,6 @@ namespace Koan.Data.AI.Tests;
 /// the captured Koan context: equal Entity ids in two distinct contexts are two independent jobs, never
 /// last-writer-wins.
 /// </summary>
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class EmbeddingContextIdentitySpec : IAsyncLifetime
 {
     private IntegrationHost? _host;

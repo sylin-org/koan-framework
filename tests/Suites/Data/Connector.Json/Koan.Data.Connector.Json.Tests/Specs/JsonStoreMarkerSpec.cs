@@ -10,8 +10,6 @@ namespace Koan.Data.Connector.Json.Tests.Specs;
 /// between two existing directories was refused because a link or a path prefix can name one directory two ways; the
 /// markers now prove two directories apart and one directory the same.
 /// </summary>
-[Collection(nameof(JsonStoreMarkerSpec))]
-[CollectionDefinition(nameof(JsonStoreMarkerSpec), DisableParallelization = true)]
 public sealed class JsonStoreMarkerSpec
 {
     private const int Rows = 3;

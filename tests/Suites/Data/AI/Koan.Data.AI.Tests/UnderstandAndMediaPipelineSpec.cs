@@ -18,7 +18,6 @@ using Xunit;
 
 namespace Koan.Data.AI.Tests;
 
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
 {
     private IntegrationHost? _host;

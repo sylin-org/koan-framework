@@ -21,7 +21,6 @@ namespace Koan.Data.AI.Tests;
 /// non-parallel collection because their static Entity calls intentionally exercise the
 /// process-default <c>AppHost.Current</c> binding.
 /// </remarks>
-[Collection(nameof(DataAiHostLifecycleCollection))]
 public sealed class VectorModelGuardIntegrationSpecs : IAsyncLifetime
 {
     private IntegrationHost? _host;

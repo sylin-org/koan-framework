@@ -164,6 +164,8 @@ public sealed class DerivedVectorSpaceSpec
         settings["Koan:Data:Sources:Default:Adapter"] = "inmemory";
         settings["Koan:Data:VectorDefaults:DefaultProvider"] = "inmemory";
         settings["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false";
+        // A host built directly runs no background workers unless a spec asks for them.
+        settings["Koan:BackgroundServices:Enabled"] = "false";
 
         var host = Host.CreateDefaultBuilder()
             .UseEnvironment("Test")

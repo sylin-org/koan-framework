@@ -33,6 +33,8 @@ public sealed class EntityAiGatewaySpec
             ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
             ["Koan:Data:VectorDefaults:DefaultProvider"] = "inmemory",
             ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",
+            // A host built directly runs no background workers unless a spec asks for them.
+            ["Koan:BackgroundServices:Enabled"] = "false",
         };
 
         var host = Host.CreateDefaultBuilder()

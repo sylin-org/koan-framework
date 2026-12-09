@@ -3,19 +3,19 @@ using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.VectorAdapterSurface.TestKit;
-using Koan.Testing.Integration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
 namespace Koan.Data.VectorAdapterSurface.SqliteVec.Tests;
 
-public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory, IKoanHostFixture
+/// <summary>
+/// One sqlite-vec store and host per spec class (a class fixture): a class resets and restarts only its own. It is not a
+/// host fixture: the conformance class runs inside the host it boots, and the reference cases bind this one themselves.
+/// </summary>
+public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
 {
     private IHost? _host;
     private string? _root;
-
-    // The live host only: reading the fixture's host must not boot one (Services builds lazily).
-    IServiceProvider? IKoanHostFixture.Services => _host?.Services;
 
     public bool IsAvailable => true;
     public string? UnavailableReason => null;
@@ -60,6 +60,8 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory, IKoanHostF
             {
                 ["Koan:Environment"] = "Development",
                 ["Koan:Tenancy:Posture"] = "Open",
+                // A host built directly runs no background workers unless a spec asks for them.
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["Koan:Data:Sources:VectorTests:Adapter"] = "sqlitevec",
                 ["Koan:Data:Sources:VectorTests:SqliteVec:ConnectionString"] = connection
             }))

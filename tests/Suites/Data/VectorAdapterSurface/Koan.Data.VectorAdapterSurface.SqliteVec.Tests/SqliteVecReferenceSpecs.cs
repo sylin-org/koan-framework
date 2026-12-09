@@ -9,7 +9,8 @@ using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.SqliteVec.Tests;
 
-public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsyncLifetime
+/// <summary>The sqlite-vec reference cases. The class owns its factory, so its resets never reach the conformance class.</summary>
+public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsyncLifetime, IClassFixture<SqliteVecTestFactory>
 {
     private readonly IDisposable _hostFlow = AppHost.OpenFlow();
 
