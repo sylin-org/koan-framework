@@ -65,6 +65,7 @@ public sealed class LoginRedirectUnderPathSpec
         var host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["ConnectionStrings:Redis"] = "localhost:0",
                 ["Logging:LogLevel:Default"] = "Warning",
                 ["Koan:Web:ApplicationUrl"] = applicationUrl,

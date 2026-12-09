@@ -41,6 +41,7 @@ public sealed class ApplicationMiddlewareSpec
         ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
         ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Pooling=False",
         ["Koan:Mcp:EnableStdioTransport"] = "false",
+        ["Koan:BackgroundServices:Enabled"] = "false",
     };
 
     private static void Remove(string path)

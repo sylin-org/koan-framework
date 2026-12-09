@@ -59,14 +59,10 @@ public sealed class ProviderClaimsSpec
     {
         public static async Task<App> Start(Dictionary<string, string?> settings)
         {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            var listen = $"http://127.0.0.1:{port}";
             var configuration = new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Redis"] = "localhost:0",
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["Logging:LogLevel:Default"] = "Warning",
             };
             foreach (var (key, value) in settings) configuration[key] = value;
@@ -75,7 +71,7 @@ public sealed class ProviderClaimsSpec
                 .ConfigureAppConfiguration(b => b.AddInMemoryCollection(configuration))
                 .ConfigureWebHostDefaults(web =>
                 {
-                    web.UseUrls(listen);
+                    web.UseUrls(Loopback.AnyPort);
                     web.UseEnvironment("Development");
                     web.ConfigureServices(services =>
                     {
@@ -88,7 +84,7 @@ public sealed class ProviderClaimsSpec
                 .Build();
             try { await host.StartAsync(TestContext.Current.CancellationToken); }
             catch { host.Dispose(); throw; }
-            return new App(host, listen);
+            return new App(host, Loopback.Address(host));
         }
 
         /// <summary>Follows challenge, authorize and callback with the simulator asked for these roles, then reads <c>/me</c>.</summary>

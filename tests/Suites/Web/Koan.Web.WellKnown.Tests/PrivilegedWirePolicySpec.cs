@@ -166,6 +166,7 @@ public sealed class PrivilegedWirePolicySpec
         {
             web.UseEnvironment("Test");
             web.UseTestServer();
+            web.UseSetting("Koan:BackgroundServices:Enabled", "false");
             web.ConfigureServices(services =>
             {
                 services.AddKoan();

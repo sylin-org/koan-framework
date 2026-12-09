@@ -439,6 +439,7 @@ public sealed class FieldAccessSpec
         {
             web.UseEnvironment("Test");
             web.UseTestServer();
+            web.UseSetting("Koan:BackgroundServices:Enabled", "false");
             web.ConfigureServices(services =>
             {
                 services.AddKoan();

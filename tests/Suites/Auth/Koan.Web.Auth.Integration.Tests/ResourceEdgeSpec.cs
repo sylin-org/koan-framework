@@ -190,11 +190,10 @@ public sealed class ResourceEdgeSpec
 
     private static async Task<App> Start(Dictionary<string, string?> settings)
     {
-        var port = GrabFreePort();
-        var listen = $"http://127.0.0.1:{port}";
         var configuration = new Dictionary<string, string?>
         {
             ["ConnectionStrings:Redis"] = "localhost:0",
+            ["Koan:BackgroundServices:Enabled"] = "false",
             ["Logging:LogLevel:Default"] = "Warning",
             ["Koan:Web:ApplicationUrl"] = ApplicationUrl,
         };
@@ -204,7 +203,7 @@ public sealed class ResourceEdgeSpec
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(configuration))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(listen);
+                web.UseUrls(Loopback.AnyPort);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -218,14 +217,7 @@ public sealed class ResourceEdgeSpec
             .Build();
         try { await host.StartAsync(Ct); }
         catch { host.Dispose(); throw; }
-        return new App(host, listen);
-    }
-
-    private static int GrabFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        return new App(host, Loopback.Address(host));
     }
 
     private sealed class App(IHost host, string listen) : IAsyncDisposable

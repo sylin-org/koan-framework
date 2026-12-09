@@ -5,6 +5,8 @@ using Koan.Testing.Integration;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -33,7 +35,6 @@ public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = FreePort();
         Directory.CreateDirectory(_folder);
         _host = Host.CreateDefaultBuilder()
             .ConfigureLogging(logging => logging.ClearProviders())
@@ -49,7 +50,7 @@ public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
             }))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls($"http://127.0.0.1:{Port}");
+                web.UseUrls("http://127.0.0.1:0");
                 web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
@@ -62,6 +63,8 @@ public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
             })
             .Build();
         await _host.StartAsync(TestContext.Current.CancellationToken);
+        // Port 0: the operating system picks a free port at bind time, so concurrent hosts never collide.
+        Port = new Uri(_host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single().TrimEnd('/')).Port;
     }
 
     /// <summary>A browser whose Test provider persona is <paramref name="email"/>.</summary>
@@ -84,14 +87,6 @@ public sealed class TestConnectorHost : IAsyncLifetime, IKoanHostFixture
         _handler.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try { Directory.Delete(_folder, recursive: true); } catch (IOException) { }
-    }
-
-    private static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
     }
 }
 

@@ -315,11 +315,14 @@ public sealed class UnaddressedFixture : ResourceEdgeFixture
 /// <summary>Outside Development with the application's URL configured.</summary>
 public sealed class AddressedFixture : ResourceEdgeFixture
 {
+    /// <summary>The application's public URL: a name, as behind a proxy, not the loopback port the host binds.</summary>
+    public const string ApplicationUrl = "http://forum.example";
+
     protected override string EnvironmentName => "Staging";
 
     protected override Dictionary<string, string?> Settings() => new(base.Settings())
     {
-        ["Koan:Web:ApplicationUrl"] = BaseUrl,
+        ["Koan:Web:ApplicationUrl"] = ApplicationUrl,
     };
 }
 
@@ -358,7 +361,7 @@ public sealed class AddressedPagesSpec(AddressedFixture host) : IClassFixture<Ad
         claimed.Headers.TryAddWithoutValidation("Authorization", host.Token("http://sibling.example"));
         claimed.Headers.Host = "sibling.example";
         using var named = new HttpRequestMessage(HttpMethod.Get, "/fidelity/whoami");
-        named.Headers.TryAddWithoutValidation("Authorization", host.Token(host.BaseUrl));
+        named.Headers.TryAddWithoutValidation("Authorization", host.Token(AddressedFixture.ApplicationUrl));
         named.Headers.Host = "sibling.example";
 
         using var refused = await client.SendAsync(claimed, ct);

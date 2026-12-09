@@ -41,6 +41,7 @@ public sealed class BaseUrlAuthSwapFixture : IAsyncLifetime, IKoanHostFixture
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["ConnectionStrings:Redis"] = "localhost:0",
                 ["Koan:Web:ApplicationUrl"] = ApplicationUrl,
                 ["Logging:LogLevel:Default"] = "Warning",

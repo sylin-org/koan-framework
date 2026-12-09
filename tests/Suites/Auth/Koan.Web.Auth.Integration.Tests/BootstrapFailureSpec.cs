@@ -23,16 +23,16 @@ public sealed class BootstrapFailureSpec
     [Fact]
     public async Task A_bootstrap_failure_stops_the_host_with_the_failure()
     {
-        var port = GrabFreePort();
         using var host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["ConnectionStrings:Redis"] = "localhost:0",
                 ["Logging:LogLevel:Default"] = "None",
             }))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls($"http://127.0.0.1:{port}");
+                web.UseUrls(Loopback.AnyPort);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(services =>
                 {
@@ -48,14 +48,6 @@ public sealed class BootstrapFailureSpec
         var start = () => host.StartAsync(TestContext.Current.CancellationToken);
 
         (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be(FailingBootstrap.Failure);
-    }
-
-    private static int GrabFreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
-        finally { listener.Stop(); }
     }
 }
 

@@ -2,8 +2,6 @@ using Koan.Testing;
 using TaskGraph;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
-
 namespace Koan.Samples.TaskGraph.Tests;
 
 /// <summary>

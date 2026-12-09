@@ -19,6 +19,8 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,16 +107,10 @@ public class ForumFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        using (var listener = new TcpListener(IPAddress.Loopback, 0))
-        {
-            listener.Start();
-            _port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-        }
-
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={_path};Pooling=False",
                 ["Koan:Mcp:Exposure"] = "Tools",
@@ -123,7 +119,7 @@ public class ForumFixture : IAsyncLifetime, IKoanHostFixture
             }.Concat(Settings())))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls($"http://127.0.0.1:{_port}");
+                web.UseUrls("http://127.0.0.1:0");
                 web.UseEnvironment(EnvironmentName);
                 web.ConfigureServices(services =>
                 {
@@ -156,6 +152,8 @@ public class ForumFixture : IAsyncLifetime, IKoanHostFixture
             })
             .Build();
         await _host.StartAsync(TestContext.Current.CancellationToken);
+        // Port 0: the operating system picks a free port at bind time, so concurrent hosts never collide.
+        _port = new Uri(_host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Port;
 
         using var app = AppHost.PushScope(_host.Services);
         var ct = TestContext.Current.CancellationToken;

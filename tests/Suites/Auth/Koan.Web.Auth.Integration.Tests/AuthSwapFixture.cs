@@ -41,7 +41,6 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = GrabFreePort();
         _host = Host.CreateDefaultBuilder()
             .ConfigureLogging(logging =>
             {
@@ -50,6 +49,7 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
             })
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 // offline-only, mirrors the bootstrap specs
                 ["ConnectionStrings:Redis"] = "localhost:0",
                 // Reproduce the real deployment: the server binds (via UseUrls below) but no ASPNETCORE_URLS reaches
@@ -63,7 +63,7 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
             }))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(BaseUrl);
+                web.UseUrls(Loopback.AnyPort);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -78,6 +78,7 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
             .Build();
 
         await _host.StartAsync();
+        Port = new Uri(Loopback.Address(_host)).Port;
     }
 
     /// <summary>A fresh cookie-aware, non-auto-redirecting client pre-seeded with the dev persona cookie
@@ -138,14 +139,6 @@ public sealed class AuthSwapFixture : IAsyncLifetime, IKoanHostFixture
             await _host.StopAsync();
             _host.Dispose();
         }
-    }
-
-    private static int GrabFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
-        finally { l.Stop(); }
     }
 
     private sealed class ErrorCaptureLoggerProvider(ConcurrentQueue<string> errors) : ILoggerProvider

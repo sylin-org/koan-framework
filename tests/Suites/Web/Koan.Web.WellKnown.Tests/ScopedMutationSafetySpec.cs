@@ -206,6 +206,7 @@ public sealed class ScopedMutationSafetySpec
         var host = Host.CreateDefaultBuilder().ConfigureWebHost(web =>
         {
             web.UseTestServer();
+            web.UseSetting("Koan:BackgroundServices:Enabled", "false");
             web.UseEnvironment("Test");
             web.ConfigureServices(services =>
             {
@@ -225,6 +226,7 @@ public sealed class ScopedMutationSafetySpec
         using var host = Host.CreateDefaultBuilder().ConfigureWebHost(web =>
         {
             web.UseTestServer();
+            web.UseSetting("Koan:BackgroundServices:Enabled", "false");
             web.UseEnvironment("Test");
             web.ConfigureServices(services =>
             {

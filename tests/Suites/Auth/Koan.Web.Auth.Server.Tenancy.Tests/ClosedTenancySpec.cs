@@ -35,6 +35,7 @@ public sealed class ClosedTenancySpec
                 web.UseEnvironment(environment);
                 web.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
                 {
+                    ["Koan:BackgroundServices:Enabled"] = "false",
                     ["Koan:Environment"] = environment,
                     ["Koan:Tenancy:Posture"] = "Closed",
                     ["Koan:Data:Sources:Default:Adapter"] = "sqlite",

@@ -94,6 +94,7 @@ public sealed class ReturnUrlConfigurationSpec
         var configuration = new Dictionary<string, string?>
         {
             ["ConnectionStrings:Redis"] = "localhost:0",
+            ["Koan:BackgroundServices:Enabled"] = "false",
             ["Logging:LogLevel:Default"] = "Warning",
         };
         if (pathBase.Length > 0) configuration["Koan:Web:ApplicationUrl"] = listen + pathBase;

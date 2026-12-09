@@ -25,6 +25,7 @@ public sealed class WebApplicationSpec
             builder.Configuration["Koan:Data:Sources:Default:Adapter"] = "sqlite";
             builder.Configuration["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Pooling=False";
             builder.Configuration["Koan:Mcp:EnableStdioTransport"] = "false";
+            builder.Configuration["Koan:BackgroundServices:Enabled"] = "false";
             builder.WebHost.UseTestServer();
             builder.Services.AddScoped<TenantHolder>();
             builder.Services.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, TenantMiddleware>();

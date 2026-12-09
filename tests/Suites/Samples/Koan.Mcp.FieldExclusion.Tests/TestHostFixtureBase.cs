@@ -40,7 +40,11 @@ public abstract class TestHostFixtureBase : IAsyncLifetime, IKoanHostFixture
     public async ValueTask InitializeAsync()
     {
         var builder = Host.CreateDefaultBuilder()
-            .ConfigureAppConfiguration(ConfigureAppConfiguration)
+            .ConfigureAppConfiguration(cfg =>
+            {
+                cfg.AddInMemoryCollection([new("Koan:BackgroundServices:Enabled", "false")]);
+                ConfigureAppConfiguration(cfg);
+            })
             .ConfigureWebHost(web =>
             {
                 web.UseTestServer();

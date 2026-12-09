@@ -133,6 +133,7 @@ public sealed class ToolsThatCannotStartSpec
         var host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Pooling=False",
                 ["Koan:Mcp:EnableStdioTransport"] = "false",

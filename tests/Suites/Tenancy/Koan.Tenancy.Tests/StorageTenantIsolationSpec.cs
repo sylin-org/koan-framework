@@ -28,8 +28,23 @@ namespace Koan.Tenancy.Tests;
 /// path), the unscoped fail-closed gate, the <c>[HostScoped]</c> exemption, presign translation, and hostile-path
 /// rejection.
 /// </summary>
-public sealed class StorageTenantIsolationSpec
+public sealed class StorageTenantIsolationSpec(StorageTenantIsolationSpec.ClosedStorageHost host)
+    : IClassFixture<StorageTenantIsolationSpec.ClosedStorageHost>
 {
+    /// <summary>
+    /// The one host shape most facts here share: Closed posture over a Local storage profile. Facts keep apart by the
+    /// containers and blob names they write, so they share this host instead of booting one each.
+    /// </summary>
+    public sealed class ClosedStorageHost : IAsyncLifetime
+    {
+        internal TenancyRuntimeFixture Runtime { get; private set; } = null!;
+
+        public async ValueTask InitializeAsync()
+            => Runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+
+        public ValueTask DisposeAsync() => Runtime.DisposeAsync();
+    }
+
     private static IReadOnlyDictionary<string, string?> Posture(string p)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = p };
 
@@ -101,7 +116,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: two tenants writing the SAME blob name get physically distinct, isolated blobs")]
     public async Task Two_tenants_same_name_are_isolated()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
 
         using (Tenant.Use("acme")) await TenantBlob.Onboard("photo.jpg", Bytes("ACME-PIXELS"));
@@ -118,7 +133,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: the MediaEntity surface (Upload + the OpenRead override) isolates — the surface PhotoAsset uses")]
     public async Task MediaEntity_surface_is_isolated()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
 
         using (Tenant.Use("acme")) await StudioPhoto.Upload(Bytes("ACME-IMG"), "sunset.jpg");
@@ -133,7 +148,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: a raw IStorageService op (type-erased) is isolated by the ambient tenant (fail-safe)")]
     public async Task Raw_storage_service_is_isolated_by_the_ambient_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
         var svc = runtime.Services.GetRequiredService<IStorageService>();
 
@@ -147,7 +162,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage semantics: raw writes and lists expose logical keys while remaining tenant-bounded")]
     public async Task Raw_results_are_logical_and_lists_are_tenant_bounded()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
         var svc = runtime.Services.GetRequiredService<IStorageService>();
 
@@ -174,7 +189,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: tenants differing only in case ('Acme' and 'acme') are isolated on lower-case keys, and each lists its own")]
     public async Task Tenants_differing_only_in_case_are_isolated()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
         var svc = runtime.Services.GetRequiredService<IStorageService>();
 
@@ -207,7 +222,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage semantics: raw operations fail without context unless host intent is explicit")]
     public async Task Raw_operations_require_context_or_explicit_host_intent()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
         var svc = runtime.Services.GetRequiredService<IStorageService>();
 
@@ -225,7 +240,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: range, exists, head, and delete share the same bound identity")]
     public async Task Remaining_local_verbs_share_the_bound_identity()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
         var svc = runtime.Services.GetRequiredService<IStorageService>();
 
@@ -281,7 +296,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: an unscoped write of a tenant-scoped blob fails closed (Closed posture)")]
     public async Task Unscoped_write_fails_closed()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
 
         // No tenant in scope (Test env ⇒ no dev-seed) ⇒ a tenant-scoped blob op must fail closed, not land globally.
@@ -292,7 +307,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: a [HostScoped] blob is unprefixed and shared across tenants")]
     public async Task HostScoped_blob_is_shared()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
 
         await SystemBlob.Onboard("banner.png", Bytes("SHARED"));   // [HostScoped] ⇒ no tenant needed, no prefix
@@ -303,7 +318,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: a write-return entity holds the LOGICAL key + name (not the physical composed key)")]
     public async Task Write_return_entity_holds_the_logical_key_and_name()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
 
         using (Tenant.Use("acme"))
@@ -317,13 +332,13 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: the IStorageObject extension helpers honour scope (HostScoped read unprefixed) + keep the logical key on CopyTo")]
     public async Task IStorageObject_extensions_respect_scope_and_logical_key()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
 
         // [HostScoped] blob read through an IStorageObject-typed reference (binds the extension, not the scoped
         // instance method): must stay unprefixed (the extension declares StorageScope.For(obj.GetType())).
-        await SystemBlob.Onboard("banner.png", Bytes("SHARED"));
-        IStorageObject hostBlob = SystemBlob.Ref("banner.png");
+        await SystemBlob.Onboard("banner-ext.png", Bytes("SHARED"));
+        IStorageObject hostBlob = SystemBlob.Ref("banner-ext.png");
         using (Tenant.Use("acme")) (await hostBlob.ReadAllText()).Should().Be("SHARED");
 
         // CopyTo via the IStorageObject extension keeps the LOGICAL key (no physical round-trip ⇒ no double-prefix).
@@ -340,7 +355,7 @@ public sealed class StorageTenantIsolationSpec
     [Fact(DisplayName = "storage isolation: a path-hostile tenant id is rejected by the sanitizing formatter")]
     public async Task Hostile_tenant_id_is_rejected()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        var runtime = host.Runtime;
         runtime.BindHost();
 
         // A tenant whose id would traverse out of its prefix ("../globex/...") cannot become a blob path segment.

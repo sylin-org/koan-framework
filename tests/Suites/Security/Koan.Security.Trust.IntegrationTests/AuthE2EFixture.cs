@@ -49,6 +49,7 @@ public sealed class AuthE2EFixture : IAsyncLifetime, IKoanHostFixture
             // Offline-only, mirrors the bootstrap specs.
             .ConfigureAppConfiguration(cfg => cfg.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["ConnectionStrings:Redis"] = "localhost:0",
             }))
             .ConfigureWebHost(web =>

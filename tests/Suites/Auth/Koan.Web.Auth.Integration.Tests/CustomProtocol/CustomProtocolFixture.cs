@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using System.Collections.Generic;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -30,6 +32,10 @@ public sealed class CustomProtocolFixture : IAsyncLifetime, IKoanHostFixture
     {
         _host = Host.CreateDefaultBuilder()
             .ConfigureLogging(logging => logging.ClearProviders())
+            .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Koan:BackgroundServices:Enabled"] = "false",
+            }))
             .ConfigureWebHostDefaults(web =>
             {
                 web.UseUrls("http://127.0.0.1:0");

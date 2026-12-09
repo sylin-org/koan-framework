@@ -115,11 +115,10 @@ public sealed class FailureLandingSpec
 
     internal static async Task<App> Start(Dictionary<string, string?> settings)
     {
-        var port = GrabFreePort();
-        var baseUrl = $"http://127.0.0.1:{port}";
         var configuration = new Dictionary<string, string?>
         {
             ["ConnectionStrings:Redis"] = "localhost:0",
+            ["Koan:BackgroundServices:Enabled"] = "false",
             ["Logging:LogLevel:Default"] = "Warning",
         };
         foreach (var (key, value) in settings) configuration[key] = value;
@@ -128,7 +127,7 @@ public sealed class FailureLandingSpec
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(configuration))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(baseUrl);
+                web.UseUrls(Loopback.AnyPort);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -141,14 +140,7 @@ public sealed class FailureLandingSpec
             .Build();
         try { await host.StartAsync(TestContext.Current.CancellationToken); }
         catch { host.Dispose(); throw; }
-        return new App(host, baseUrl);
-    }
-
-    private static int GrabFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        return new App(host, Loopback.Address(host));
     }
 
     internal sealed class App(IHost host, string baseUrl) : IAsyncDisposable

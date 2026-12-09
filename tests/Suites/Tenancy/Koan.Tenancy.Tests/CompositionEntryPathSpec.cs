@@ -119,6 +119,7 @@ public sealed class CompositionEntryPathSpec : IDisposable
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["Koan:Environment"] = "Test",
                 ["Koan:AllowMagicInProduction"] = "true",
                 ["Koan:Tenancy:Posture"] = "Closed",

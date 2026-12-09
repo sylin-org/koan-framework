@@ -65,17 +65,17 @@ public sealed class AcceptedBaseUrlFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        Port = GrabFreePort();
 
         _host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(b => b.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["ConnectionStrings:Redis"] = "localhost:0",
                 ["Logging:LogLevel:Default"] = "Warning",
             }))
             .ConfigureWebHostDefaults(web =>
             {
-                web.UseUrls(BaseUrl);
+                web.UseUrls(Loopback.AnyPort);
                 web.UseEnvironment("Development");
                 web.ConfigureServices(s =>
                 {
@@ -89,6 +89,7 @@ public sealed class AcceptedBaseUrlFixture : IAsyncLifetime, IKoanHostFixture
             .Build();
 
         await _host.StartAsync();
+        Port = new Uri(Loopback.Address(_host)).Port;
     }
 
     public async ValueTask DisposeAsync()
@@ -98,14 +99,6 @@ public sealed class AcceptedBaseUrlFixture : IAsyncLifetime, IKoanHostFixture
             await _host.StopAsync();
             _host.Dispose();
         }
-    }
-
-    private static int GrabFreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
-        finally { l.Stop(); }
     }
 
     private sealed class MemoryApplicationUrlStore(string? value) : IApplicationUrlStore

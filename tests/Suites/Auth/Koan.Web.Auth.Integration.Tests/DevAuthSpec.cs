@@ -107,15 +107,11 @@ public sealed class DevAuthSpec
         public static async Task<App> Start(string environment, Dictionary<string, string?> settings,
             Action<IServiceCollection>? configure = null)
         {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            var listen = $"http://127.0.0.1:{port}";
 
             var config = new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Redis"] = "localhost:0",
+                ["Koan:BackgroundServices:Enabled"] = "false",
                 ["Logging:LogLevel:Default"] = "Warning",
             };
             foreach (var (key, value) in settings) config[key] = value;
@@ -124,7 +120,7 @@ public sealed class DevAuthSpec
                 .ConfigureAppConfiguration(b => b.AddInMemoryCollection(config))
                 .ConfigureWebHostDefaults(web =>
                 {
-                    web.UseUrls(listen);
+                    web.UseUrls(Loopback.AnyPort);
                     web.UseEnvironment(environment);
                     web.ConfigureServices(s =>
                     {
@@ -139,7 +135,7 @@ public sealed class DevAuthSpec
 
             try { await host.StartAsync(Ct); }
             catch { host.Dispose(); throw; }
-            return new App(host, listen);
+            return new App(host, Loopback.Address(host));
         }
 
         public IServiceProvider Services => host.Services;

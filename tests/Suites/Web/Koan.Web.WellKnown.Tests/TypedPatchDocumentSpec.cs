@@ -23,13 +23,29 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Web.WellKnown.Tests;
 
 /// <summary>Typed merge/partial restoration, independent of the provider's own patch instruction path.</summary>
-public sealed class TypedPatchDocumentSpec
+public sealed class TypedPatchDocumentSpec(TypedPatchDocumentSpec.PatchHost patchHost) : IClassFixture<TypedPatchDocumentSpec.PatchHost>
 {
+    /// <summary>One host for the facts that patch over HTTP or the endpoint; each seeds a row under its own id.</summary>
+    public sealed class PatchHost : IAsyncLifetime, IKoanHostFixture
+    {
+        public IHost App { get; private set; } = null!;
+        IServiceProvider? IKoanHostFixture.Services => App?.Services;
+
+        public async ValueTask InitializeAsync() => App = await Start();
+
+        public async ValueTask DisposeAsync()
+        {
+            await App.StopAsync(CancellationToken.None);
+            App.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -269,31 +285,24 @@ public sealed class TypedPatchDocumentSpec
     [Fact]
     public async Task Dry_run_rehearses_the_copy_and_persists_nothing()
     {
-        using var host = await Start();
-        try
+        var host = patchHost.App;
+        var original = await New(withTags: true).Save();
+        using var scope = host.Services.CreateScope();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<PatchDocumentEntity>>();
+        var result = await endpoint.Patch(new EntityPatchRequest<PatchDocumentEntity>
         {
-            var original = await New(withTags: true).Save();
-            using var scope = host.Services.CreateScope();
-            var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<PatchDocumentEntity>>();
-            var result = await endpoint.Patch(new EntityPatchRequest<PatchDocumentEntity>
-            {
-                Context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), default, user: new ClaimsPrincipal()),
-                Id = original.Id,
-                Patch = new JsonObject { ["name"] = "rehearsed" },
-                Kind = EntityPatchKind.PartialJson,
-                DryRun = true,
-            });
-            result.ShortCircuitResult.Should().BeNull();
-            result.Model!.Name.Should().Be("rehearsed");
-            var stored = (await PatchDocumentEntity.Get(original.Id))!;
-            stored.Name.Should().Be("before");
-            stored.Tags.Should().Equal("public", "private");
-            stored.Retained.Should().Be("domain-state");
-        }
-        finally
-        {
-            await host.StopAsync(CancellationToken.None);
-        }
+            Context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), default, user: new ClaimsPrincipal()),
+            Id = original.Id,
+            Patch = new JsonObject { ["name"] = "rehearsed" },
+            Kind = EntityPatchKind.PartialJson,
+            DryRun = true,
+        });
+        result.ShortCircuitResult.Should().BeNull();
+        result.Model!.Name.Should().Be("rehearsed");
+        var stored = (await PatchDocumentEntity.Get(original.Id))!;
+        stored.Name.Should().Be("before");
+        stored.Tags.Should().Equal("public", "private");
+        stored.Retained.Should().Be("domain-state");
     }
 
     [Theory]
@@ -301,24 +310,17 @@ public sealed class TypedPatchDocumentSpec
     [InlineData("application/merge-patch+json")]
     public async Task HTTP_name_patch_preserves_typed_collection_state(string contentType)
     {
-        using var host = await Start();
-        try
-        {
-            var original = await New(withTags: true).Save();
-            using var client = host.GetTestClient();
-            using var request = new HttpRequestMessage(HttpMethod.Patch, "/typed-patch/" + original.Id)
-            { Content = new StringContent("{\"name\":\"after\"}", Encoding.UTF8, contentType) };
-            var response = await client.SendAsync(request);
-            response.StatusCode.Should().Be(HttpStatusCode.OK, "{0}", await response.Content.ReadAsStringAsync());
-            var stored = (await PatchDocumentEntity.Get(original.Id))!;
-            stored.Name.Should().Be("after");
-            stored.Tags.Should().Equal("public", "private");
-            stored.Retained.Should().Be("domain-state");
-        }
-        finally
-        {
-            await host.StopAsync(CancellationToken.None);
-        }
+        var host = patchHost.App;
+        var original = await New(withTags: true).Save();
+        using var client = host.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/typed-patch/" + original.Id)
+        { Content = new StringContent("{\"name\":\"after\"}", Encoding.UTF8, contentType) };
+        var response = await client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "{0}", await response.Content.ReadAsStringAsync());
+        var stored = (await PatchDocumentEntity.Get(original.Id))!;
+        stored.Name.Should().Be("after");
+        stored.Tags.Should().Equal("public", "private");
+        stored.Retained.Should().Be("domain-state");
     }
 
     [Theory]
@@ -326,43 +328,29 @@ public sealed class TypedPatchDocumentSpec
     [InlineData("reject", HttpStatusCode.UnprocessableEntity)]
     public async Task HTTP_merge_null_policy_has_a_corrective_result(string policy, HttpStatusCode expected)
     {
-        using var host = await Start();
-        try
-        {
-            var original = await New().Save();
-            using var client = host.GetTestClient();
-            using var request = new HttpRequestMessage(HttpMethod.Patch, "/typed-patch/" + original.Id + "?nulls=" + policy)
-            { Content = new StringContent("{\"quantity\":null}", Encoding.UTF8, "application/merge-patch+json") };
-            var response = await client.SendAsync(request);
-            response.StatusCode.Should().Be(expected);
-            (await PatchDocumentEntity.Get(original.Id))!.Quantity.Should().Be(policy == "default" ? 0 : 9);
-        }
-        finally
-        {
-            await host.StopAsync(CancellationToken.None);
-        }
+        var host = patchHost.App;
+        var original = await New().Save();
+        using var client = host.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/typed-patch/" + original.Id + "?nulls=" + policy)
+        { Content = new StringContent("{\"quantity\":null}", Encoding.UTF8, "application/merge-patch+json") };
+        var response = await client.SendAsync(request);
+        response.StatusCode.Should().Be(expected);
+        (await PatchDocumentEntity.Get(original.Id))!.Quantity.Should().Be(policy == "default" ? 0 : 9);
     }
 
     [Fact]
     public async Task HTTP_identity_patch_refuses_correctively_without_saving()
     {
-        using var host = await Start();
-        try
-        {
-            var original = await New().Save();
-            using var client = host.GetTestClient();
-            using var request = new HttpRequestMessage(HttpMethod.Patch, "/typed-patch/" + original.Id)
-            { Content = new StringContent("{\"id\":\"" + original.Id + "\"}", Encoding.UTF8, "application/merge-patch+json") };
-            var response = await client.SendAsync(request);
-            response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-            var stored = (await PatchDocumentEntity.Get(original.Id))!;
-            stored.Name.Should().Be("before");
-            stored.Id.Should().Be(original.Id);
-        }
-        finally
-        {
-            await host.StopAsync(CancellationToken.None);
-        }
+        var host = patchHost.App;
+        var original = await New().Save();
+        using var client = host.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/typed-patch/" + original.Id)
+        { Content = new StringContent("{\"id\":\"" + original.Id + "\"}", Encoding.UTF8, "application/merge-patch+json") };
+        var response = await client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var stored = (await PatchDocumentEntity.Get(original.Id))!;
+        stored.Name.Should().Be("before");
+        stored.Id.Should().Be(original.Id);
     }
 
     private static PatchDocumentEntity Apply(PatchDocumentEntity target, JsonObject patch, bool merge)
@@ -384,6 +372,7 @@ public sealed class TypedPatchDocumentSpec
         var host = Host.CreateDefaultBuilder().ConfigureWebHost(web =>
         {
             web.UseEnvironment("Test"); web.UseTestServer();
+            web.UseSetting("Koan:BackgroundServices:Enabled", "false");
             web.ConfigureServices(services => { services.AddKoan(); services.AddKoanControllersFrom<PatchDocumentController>(); });
             web.Configure(_ => { });
         }).Build();
