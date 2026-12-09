@@ -17,8 +17,6 @@ namespace AotRelational;
 /// </summary>
 internal static class Program
 {
-    private const string SqliteAdapterPrefix = "RelationalStore";
-
     // Reflection-based JSON/relational materialization and MVC controller discovery reach these types late-bound, so ILC
     // must be told to keep them (nativeaot-howto.md §2); NativeAotRoots.xml keeps them as well.
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Note))]
@@ -47,8 +45,14 @@ internal static class Program
         }
     }
 
-    /// <summary>Whether the adapter that took the call is the SQLite floor's.</summary>
-    internal static bool IsSqlite(string adapter) => adapter.StartsWith(SqliteAdapterPrefix, StringComparison.Ordinal);
+    /// <summary>Whether this build references the SQLite floor. Every relational connector runs the one RelationalStore, so the
+    /// adapter type name cannot tell them apart; the connector the project referenced (AotRelational.csproj) is the fact.</summary>
+    internal static bool IsSqlite(string adapter) =>
+#if KOAN_AOT_SQLITE
+        true;
+#else
+        false;
+#endif
 
     private static async Task<int> Probe()
     {

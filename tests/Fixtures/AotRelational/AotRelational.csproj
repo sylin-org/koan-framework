@@ -33,6 +33,11 @@
     <TrimmerRootDescriptor Include="NativeAotRoots.xml" />
   </ItemGroup>
 
+  <!-- Every relational connector runs RelationalStore, so only the referenced connector says whether SQLite DDL is valid. -->
+  <PropertyGroup Condition="'$(Connector)' == 'Sqlite'">
+    <DefineConstants>$(DefineConstants);KOAN_AOT_SQLITE</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(Connector)' == 'Sqlite'">
     <ProjectReference Include="..\..\..\src\Connectors\Data\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
   </ItemGroup>

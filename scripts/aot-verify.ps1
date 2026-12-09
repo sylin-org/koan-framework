@@ -71,7 +71,7 @@ $cells = [ordered]@{
         Image   = $null
     }
     Postgres = @{
-        Adapter       = 'NpgsqlRepository`2'
+        Adapter       = 'RelationalStore`2'
         Image         = 'postgres:17'
         Port          = 55432
         ContainerPort = 5432
@@ -81,7 +81,7 @@ $cells = [ordered]@{
         Conn          = 'Host=localhost;Port=55432;Username=koan;Password=koanpw;Database=koanaot'
     }
     Cockroach = @{
-        Adapter       = 'NpgsqlRepository`2'
+        Adapter       = 'RelationalStore`2'
         Image         = 'cockroachdb/cockroach:latest-v24.3'
         Args          = @('start-single-node', '--insecure')
         Port          = 56257
@@ -92,7 +92,7 @@ $cells = [ordered]@{
         Conn          = 'Host=localhost;Port=56257;Username=root;Database=koanaot;SSL Mode=Disable'
     }
     MySql = @{
-        Adapter       = 'MySqlRepository`2'
+        Adapter       = 'RelationalStore`2'
         Image         = 'mysql:8.4'
         Port          = 53306
         ContainerPort = 3306
@@ -105,7 +105,7 @@ $cells = [ordered]@{
     # port -- the documented container env contract (FIREBIRD_CONF_* keys are written into
     # firebird.conf verbatim and must match the file's casing; the image ignores ISC_PASSWORD).
     Firebird = @{
-        Adapter       = 'FirebirdRepository`2'
+        Adapter       = 'RelationalStore`2'
         Image         = 'firebirdsql/firebird:5.0.4'
         Port          = 55305
         ContainerPort = 3050
@@ -123,7 +123,7 @@ $cells = [ordered]@{
     # Pure HttpClient, no driver -- if this cell ever goes red, the wire path itself broke, not a
     # native dependency. Readiness is the documented `/_up` endpoint from the host.
     CouchDb = @{
-        Adapter       = 'CouchDbRepository`2'
+        Adapter       = 'CouchDbStore`2'
         Image         = 'couchdb:3.5'
         Port          = 55984
         ContainerPort = 5984
@@ -156,7 +156,7 @@ $cells = [ordered]@{
         Conn         = 'Server=localhost,51433;Database=koanaot;User Id=sa;Password=Koan_Pw123!;TrustServerCertificate=True'
     }
     SqlServer = @{
-        Adapter       = 'SqlServerRepository`2'
+        Adapter       = 'RelationalStore`2'
         Image         = 'mcr.microsoft.com/mssql/server:2022-latest'
         Port          = 51433
         ContainerPort = 1433
