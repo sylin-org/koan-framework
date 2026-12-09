@@ -16,7 +16,7 @@ namespace Koan.Tenancy.Tests;
 /// compiles it at its repository chokepoint; no Tenancy-owned Data guard participates. Exercises dev fallback,
 /// missing-context refusal, concrete tenant binding, and the <c>[HostScoped]</c> control-plane exemption.
 /// </summary>
-public sealed class TenantEnforcementSpec
+public sealed class TenantEnforcementSpec(ClosedTenancyHost closed)
 {
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };
@@ -24,7 +24,7 @@ public sealed class TenantEnforcementSpec
     [Fact]
     public async Task Closed_blocks_a_tenant_scoped_write_with_no_tenant_in_scope()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
 
         var act = async () => await ScopedThing.Upsert(new ScopedThing { Title = "x" });
@@ -36,7 +36,7 @@ public sealed class TenantEnforcementSpec
     [Fact]
     public async Task Closed_blocks_a_tenant_scoped_read_with_no_tenant_in_scope()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
 
         var act = async () => await ScopedThing.All();
@@ -48,7 +48,7 @@ public sealed class TenantEnforcementSpec
     [Fact]
     public async Task Closed_allows_the_write_inside_a_tenant_scope()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
 
         using (Tenant.Use("t1"))
@@ -61,7 +61,7 @@ public sealed class TenantEnforcementSpec
     [Fact]
     public async Task Closed_allows_a_host_scoped_entity_without_any_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
 
         // [HostScoped] entities opt out of tenant scoping — the quiet, legitimate system exception.

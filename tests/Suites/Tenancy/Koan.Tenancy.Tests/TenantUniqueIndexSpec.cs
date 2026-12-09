@@ -15,7 +15,7 @@ namespace Koan.Tenancy.Tests;
 /// DATA-0150 through a real <c>AddKoan()</c> boot with <c>Koan.Tenancy</c> on SQLite: a unique <c>[Index]</c> is unique
 /// per tenant, and a duplicate is reported as a conflict that names neither tenant nor index.
 /// </summary>
-public sealed class TenantUniqueIndexSpec
+public sealed class TenantUniqueIndexSpec(ClosedTenancyHost closed)
 {
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };
@@ -29,7 +29,7 @@ public sealed class TenantUniqueIndexSpec
     [Fact(DisplayName = "DATA-0150: a unique index is unique per tenant under Koan.Tenancy")]
     public async Task Unique_index_is_unique_per_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _ = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 

@@ -37,6 +37,32 @@ public static class ManagedFieldNoLeak
     /// <summary>Declares the Logical scope dimension while the owning host is composing.</summary>
     public static void Declare() => ConformanceScope.Logical(Dimension, static () => _scope.Value, static type => type == typeof(ScopedDoc));
 
+    /// <summary>
+    /// Relational stores wipe by scope: no scope bound sees every row (the host path is unfiltered), and a scoped
+    /// <c>RemoveAll</c> removes only that scope's rows, never an unscoped truncate.
+    /// </summary>
+    public static async Task AssertHostSeesAllAndScopedRemoveAll()
+    {
+        try
+        {
+            using var _part = EntityContext.Partition("mfnl-" + Guid.CreateVersion7().ToString("n"));
+
+            ScopedDoc a, b;
+            using (Scope("A")) a = await new ScopedDoc { Title = "a" }.Save();
+            using (Scope("B")) b = await new ScopedDoc { Title = "b" }.Save();
+
+            (await ScopedDoc.All()).Select(d => d.Id).Should().BeEquivalentTo(new[] { a.Id, b.Id });
+
+            using (Scope("A")) await ScopedDoc.RemoveAll();
+            using (Scope("A")) (await ScopedDoc.All()).Should().BeEmpty();
+            using (Scope("B")) (await ScopedDoc.All()).Select(d => d.Id).Should().Equal(b.Id);
+        }
+        finally
+        {
+            _scope.Value = null;
+        }
+    }
+
     /// <summary>Runs the no-leak matrix against the host that already consumed <see cref="Declare"/>.</summary>
     public static async Task AssertNoLeak()
     {

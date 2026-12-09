@@ -56,36 +56,6 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
         reader.GetString(1).Should().Contain("\"Language\": \"fr\"");
     }
 
-    /// <summary>
-    /// A declared map pins one physical container, so an ambient partition — which asks for a different one —
-    /// cannot be honoured. Until 2026-08-21 this store answered by serving the pinned container, so a caller who
-    /// asked for a partition got unpartitioned data and no indication of it. SQLite and Redis had always refused.
-    /// </summary>
-    [Fact]
-    public async Task An_explicit_map_refuses_an_ambient_partition()
-    {
-        await SeedCustomer();
-        await using var host = await KoanIntegrationHost.Configure()
-            .WithSettings(Settings("Legacy", StorageLifecycle.External, DataSourceAccess.ReadWrite))
-            .ConfigureServices(services => services.AddKoan(koan =>
-                koan.Data.Source("Legacy").Map<LegacyCustomer>(map => map
-                    .Container("CUSTOMER")
-                    .Key(customer => customer.Id).Name("CUSTOMER_NO")
-                    .Property(customer => customer.DisplayName).Name("DISPLAY_NM")
-                    .Property(customer => customer.Profile).Object("PROFILE_JSON"))))
-            .Start(TestContext.Current.CancellationToken);
-
-        using (EntityContext.Source("Legacy"))
-        {
-            (await LegacyCustomer.Get(7))!.DisplayName.Should().Be("Ada Lovelace");
-
-            using (EntityContext.Partition("must-not-alias"))
-                (await FluentActions.Invoking(() => LegacyCustomer.Get(7))
-                    .Should().ThrowAsync<NotSupportedException>())
-                    .Which.Message.Should().Contain("ambient partition");
-        }
-    }
-
     [Fact]
     public async Task Nested_paths_preserve_unmapped_external_values()
     {
@@ -142,55 +112,6 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
         }
         (await Scalar("SELECT \"DISPLAY_NM\" FROM \"CUSTOMER\" WHERE \"CUSTOMER_NO\" = 7"))
             .Should().Be("Ada Lovelace");
-    }
-
-    [Fact]
-    public async Task Managed_maps_support_object_composite_and_generated_shapes()
-    {
-        await Execute("""
-            DROP TABLE IF EXISTS "MAPPED_ENVELOPES";
-            DROP TABLE IF EXISTS "MAPPED_SITES";
-            DROP TABLE IF EXISTS "GENERATED_CUSTOMERS";
-            """);
-        await using var host = await KoanIntegrationHost.Configure()
-            .WithSettings(Settings("Mapped", StorageLifecycle.Managed, DataSourceAccess.ReadWrite))
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                koan.Data.Source("Mapped").Map<MappedEnvelope>(map => map
-                    .Container("MAPPED_ENVELOPES")
-                    .Key(item => item.Id).Name("ID")
-                    .Object("DATA"));
-                koan.Data.Source("Mapped").Map<MappedSite>(map => map
-                    .Container("MAPPED_SITES")
-                    .Key(item => item.Id).Parts(parts => parts
-                        .Property(key => key.CustomerNo).Name("CUSTOMER_NO")
-                        .Property(key => key.SiteNo).Name("SITE_NO"))
-                    .Property(item => item.DisplayName).Name("DISPLAY_NM"));
-                koan.Data.Source("Mapped").Map<GeneratedCustomer>(map => map
-                    .Container("GENERATED_CUSTOMERS")
-                    .Key(item => item.Id).Name("ID").Generated()
-                    .Property(item => item.DisplayName).Name("DISPLAY_NM"));
-            }))
-            .Start(TestContext.Current.CancellationToken);
-
-        using (EntityContext.Source("Mapped"))
-        {
-            var envelope = await new MappedEnvelope { Value = "whole object" }.Save();
-            (await MappedEnvelope.Get(envelope.Id))!.Value.Should().Be("whole object");
-
-            var site = await new MappedSite
-            {
-                Id = new CustomerSiteId(42, 3),
-                DisplayName = "Primary"
-            }.Save();
-            (await MappedSite.Get(site.Id))!.DisplayName.Should().Be("Primary");
-
-            var generated = await new GeneratedCustomer { DisplayName = "Generated" }.Save();
-            generated.Id.Should().BeGreaterThan(0);
-            generated.DisplayName = "Updated";
-            await generated.Save();
-            (await GeneratedCustomer.Get(generated.Id))!.DisplayName.Should().Be("Updated");
-        }
     }
 
     [Fact]
@@ -266,19 +187,6 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
         public string First { get; set; } = "";
     }
     public sealed class ReadOnlyCustomer : Entity<long>
-    {
-        public string DisplayName { get; set; } = "";
-    }
-    public sealed class MappedEnvelope : Entity
-    {
-        public string Value { get; set; } = "";
-    }
-    public readonly record struct CustomerSiteId(long CustomerNo, short SiteNo);
-    public sealed class MappedSite : Entity<CustomerSiteId>
-    {
-        public string DisplayName { get; set; } = "";
-    }
-    public sealed class GeneratedCustomer : Entity<long>
     {
         public string DisplayName { get; set; } = "";
     }

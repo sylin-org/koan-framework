@@ -408,7 +408,13 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             EnvironmentName = "Test",
             ContentRootPath = CreateTempDir("koan-switchboard-root")
         });
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Koan:BackgroundServices:Enabled"] = "false" });
+        // Discovery probes localhost AI services and waits out their connect timeouts (about 4 s a host): none of these
+        // specs is about discovery, and the AI cells that need an election configure their sources explicitly.
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Koan:BackgroundServices:Enabled"] = "false",
+            ["Koan:Ai:AutoDiscoveryEnabled"] = "false",
+        });
         builder.Configuration.AddInMemoryCollection(settings);
         configureServices?.Invoke(builder.Services);
         builder.Services.AddKoan();

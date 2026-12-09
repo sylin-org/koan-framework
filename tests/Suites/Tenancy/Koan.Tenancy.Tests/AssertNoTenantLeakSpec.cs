@@ -25,21 +25,8 @@ namespace Koan.Tenancy.Tests;
 /// partition, raw-path fail-closed, the non-isolating-adapter fail-closed, and the Open un-scoped path (unstamped).
 /// The discriminator is never a POCO property — it is the invisible field the framework injects and filters.
 /// </summary>
-public sealed class AssertNoTenantLeakSpec(AssertNoTenantLeakSpec.ClosedHost host)
-    : IClassFixture<AssertNoTenantLeakSpec.ClosedHost>
+public sealed class AssertNoTenantLeakSpec(ClosedTenancyHost host)
 {
-    /// <summary>
-    /// The host shape most facts here share: Closed posture over the default SQLite store. Facts keep their rows apart
-    /// by partition (<see cref="Isolate"/>) and by tenant, so they share this host instead of booting one each.
-    /// </summary>
-    public sealed class ClosedHost : IAsyncLifetime
-    {
-        internal TenancyRuntimeFixture Runtime { get; private set; } = null!;
-
-        public async ValueTask InitializeAsync() => Runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-
-        public ValueTask DisposeAsync() => Runtime.DisposeAsync();
-    }
 
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };

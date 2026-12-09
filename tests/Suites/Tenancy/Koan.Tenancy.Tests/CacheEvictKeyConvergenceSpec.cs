@@ -29,7 +29,7 @@ namespace Koan.Tenancy.Tests;
 /// real oracle — it distinguishes "the write path and the evict path agreed on the key" from "evict built a
 /// different key and quietly no-op'd", which is precisely the bug this file exists to catch.</para>
 /// </summary>
-public sealed class CacheEvictKeyConvergenceSpec
+public sealed class CacheEvictKeyConvergenceSpec(ClosedTenancyHost closed)
 {
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };
@@ -52,7 +52,7 @@ public sealed class CacheEvictKeyConvergenceSpec
     [Fact(DisplayName = "cache evict convergence: Entity Cache eviction under the same tenant removes the scoped entry")]
     public async Task Entity_cache_eviction_under_the_same_tenant_evicts_the_scoped_entry()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _iso = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
@@ -75,7 +75,7 @@ public sealed class CacheEvictKeyConvergenceSpec
     [Fact(DisplayName = "cache evict convergence: Entity Cache eviction under one tenant does not touch another tenant's cached entry")]
     public async Task Entity_cache_eviction_does_not_touch_another_tenants_cached_entry()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _iso = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
@@ -107,7 +107,7 @@ public sealed class CacheEvictKeyConvergenceSpec
     [Fact(DisplayName = "cache evict convergence: finite Entity Cache eviction removes each scoped entry")]
     public async Task Finite_entity_cache_eviction_removes_each_scoped_entry()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _iso = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
@@ -132,7 +132,7 @@ public sealed class CacheEvictKeyConvergenceSpec
     [Fact(DisplayName = "cache evict convergence: an unset id is an explicit skip, not a throw")]
     public async Task Unset_id_is_an_explicit_skip()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
 
         var eviction = await new UnsetEvictNote().Cache.Evict();
@@ -146,7 +146,7 @@ public sealed class CacheEvictKeyConvergenceSpec
     [Fact(DisplayName = "cache evict convergence: a non-axis [HostScoped] [Cacheable] entity is evicted via the partition-aware key")]
     public async Task Entity_cache_eviction_evicts_a_non_axis_entity_via_the_partition_aware_key()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _iso = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
@@ -165,7 +165,7 @@ public sealed class CacheEvictKeyConvergenceSpec
     [Fact(DisplayName = "cache evict convergence: a custom Entity key template is shared by repository writes and explicit eviction")]
     public async Task Custom_key_template_is_shared_by_repository_and_explicit_eviction()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _iso = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 

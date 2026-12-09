@@ -20,7 +20,7 @@ namespace Koan.Tenancy.Tests;
 /// <c>.HardDelete()</c> bypass is plane-specific — it still cannot reach another tenant's row. Plus the fail-closed
 /// proof: a <c>[SoftDelete]</c> entity on a non-isolating adapter (JSON) fails closed cleanly rather than throwing mid-read.
 /// </summary>
-public sealed class TenantSoftDeleteSpec
+public sealed class TenantSoftDeleteSpec(ClosedTenancyHost closed)
 {
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };
@@ -39,7 +39,7 @@ public sealed class TenantSoftDeleteSpec
     [Fact(DisplayName = "tenant × soft-delete: Delete soft-removes only the caller's row; other tenants are untouched and can't see it")]
     public async Task Soft_delete_stays_tenant_scoped()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _iso = Isolate();
 
@@ -60,7 +60,7 @@ public sealed class TenantSoftDeleteSpec
     [Fact(DisplayName = "tenant × soft-delete: .HardDelete() is plane-specific — it still cannot reach another tenant's row")]
     public async Task HardDelete_stays_tenant_scoped()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _iso = Isolate();
 

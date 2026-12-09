@@ -15,7 +15,7 @@ namespace Koan.Tenancy.Tests;
 /// stored value, OnSave timestamps included, and still reads and writes only inside the caller's tenant: the moved row
 /// keeps its tenant, and another tenant's rows are neither read nor reached.
 /// </summary>
-public sealed class TenantTransferSpec
+public sealed class TenantTransferSpec(ClosedTenancyHost closed)
 {
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };
@@ -31,7 +31,7 @@ public sealed class TenantTransferSpec
     [Fact(DisplayName = "DATA-0149: an exact Move keeps stored timestamps and stays inside the caller's tenant")]
     public async Task Exact_move_keeps_stored_values_inside_the_callers_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
+        var runtime = closed.Runtime;
         runtime.BindHost();
         var hot = "hot" + Guid.CreateVersion7().ToString("n");
         var archive = "archive" + Guid.CreateVersion7().ToString("n");

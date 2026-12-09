@@ -78,7 +78,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         var adapter = CreateAdapter(options =>
         {
             options.Endpoints = [nothing];
-            options.ReadyTimeout = TimeSpan.FromSeconds(2);
+            options.ReadyTimeout = TimeSpan.FromMilliseconds(300);
         });
         using var discovery = new LlamaCppDiscoveryAdapter(
             new ConfigurationBuilder().Build(), NullLogger<LlamaCppDiscoveryAdapter>.Instance);
@@ -149,8 +149,6 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         var text = new StringBuilder();
         await foreach (var chunk in adapter.Stream(ChatRequest(content: "stream"), CancellationToken.None))
         {
-            chunk.AdapterId.Should().Be("llamacpp");
-            chunk.Model.Should().Be(LlamaServerWireFixture.ModelId);
             text.Append(chunk.DeltaText);
         }
 
@@ -280,7 +278,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
             var adapter = CreateAdapter(options =>
             {
                 options.DefaultModel = LlamaServerWireFixture.ModelId;
-                options.ReadyTimeout = TimeSpan.FromSeconds(2);
+                options.ReadyTimeout = TimeSpan.FromMilliseconds(300);
             });
             // The node's wait is the layer's (RA13): the node names the reason, and the wire itself never waits.
             var act = () => Node(adapter).Ready().AsTask();

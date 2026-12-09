@@ -19,7 +19,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
 
     /// <summary>
     /// Test partitions exercised by these specs. Override to extend / replace.
-    /// InitializeAsync clears each before every test for isolation.
+    /// They are provisioned once per factory; each spec clears the ones it uses.
     /// </summary>
     protected virtual IReadOnlyList<string> KnownPartitions { get; } = new[]
     {
@@ -29,12 +29,24 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
         "to-clear", "same", "own", "ambient", "Cased", "cased"
     };
 
+    /// <summary>
+    /// What an adapter's store needs before any transfer spec runs, once per factory: the reset, the entity's table and,
+    /// for each known partition, its own (relational adapters do not create a partition-suffixed table on first write,
+    /// and a document store provisions a collection per partition, which is the slow part). Specs then keep apart by data:
+    /// each one clears the partitions it uses (<see cref="Clean"/>) instead of every spec clearing every partition.
+    /// </summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TFactory, Task> Provisioned = new();
+
     public async ValueTask InitializeAsync()
     {
         if (!Factory.IsAvailable) return;
-        // See AdapterSurfaceSpecsBase for the Phase 1c rationale on this reset.
         // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
         using var setup = AppHost.PushScope(Factory.Services);
+        await Provisioned.GetValue(Factory, _ => Provision());
+    }
+
+    private async Task Provision()
+    {
         await Factory.Reset();
 
         try
@@ -44,8 +56,6 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
         }
         catch { /* not all adapters support this instruction */ }
 
-        // Relational adapters need ensureCreated under each partition context — partition-suffixed
-        // tables aren't auto-created on first write. See AdapterPartitionSpecsBase for full context.
         foreach (var partition in KnownPartitions)
         {
             try
@@ -56,9 +66,12 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
             }
             catch { /* adapter may not support per-partition schema or the instruction */ }
         }
+    }
 
-        // Each transfer spec needs both source and destination empty.
-        foreach (var partition in KnownPartitions)
+    /// <summary>Each transfer spec needs its source and destination empty: it clears the partitions it uses.</summary>
+    protected static async Task Clean(params string[] partitions)
+    {
+        foreach (var partition in partitions)
         {
             try { await Data<Widget, string>.DeleteAll(partition); } catch { }
         }
@@ -84,6 +97,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("src", "dst");
 
         await SeedPartition("src", count: 3);
 
@@ -115,6 +129,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("src", "dst");
 
         await SeedPartition("src", count: 3);
 
@@ -139,6 +154,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("staging", "prod");
 
         await SeedPartition("staging", count: 4);
 
@@ -163,6 +179,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("mixed", "high");
 
         using (EntityContext.With(partition: "mixed"))
         {
@@ -189,6 +206,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("src-direct", "dst-direct");
 
         await SeedPartition("src-direct", count: 5);
 
@@ -211,6 +229,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("src-move", "dst-move");
 
         await SeedPartition("src-move", count: 3);
 
@@ -233,6 +252,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("fl-src", "fl-dst");
 
         await SeedPartition("fl-src", count: 2);
 
@@ -252,6 +272,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("fl-src-move", "fl-dst-move");
 
         await SeedPartition("fl-src-move", count: 2);
 
@@ -273,6 +294,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("to-clear");
 
         await SeedPartition("to-clear", count: 4);
 
@@ -291,6 +313,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("same");
 
         await SeedPartition("same", count: 2);
 
@@ -311,6 +334,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("own");
 
         await SeedPartition("own", count: 2);
 
@@ -328,6 +352,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("ambient");
 
         await SeedPartition("ambient", count: 2);
 
@@ -347,6 +372,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("Cased", "cased");
 
         await SeedPartition("Cased", count: 2);
 
@@ -364,6 +390,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("own");
 
         await SeedPartition("own", count: 2);
 
@@ -381,6 +408,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         SkipIfTransferUnsupported();
         SkipIfUnavailable();
+        await Clean("own");
 
         await SeedPartition("own", count: 2);
 

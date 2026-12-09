@@ -4,7 +4,7 @@ using System.Linq;
 using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core.Sorting;
 
-namespace Koan.Data.Connector.InMemory.Tests.Specs.Sorting;
+namespace Koan.Tests.Data.Core.Specs.Sorting;
 
 /// <summary>
 /// Unit tests for the structured sort contract (DATA-0092). These exercise the pure utility classes

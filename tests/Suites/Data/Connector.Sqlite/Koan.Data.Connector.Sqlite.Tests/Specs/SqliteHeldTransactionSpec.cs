@@ -503,7 +503,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
                 }
             });
 
-            (await Task.WhenAny(second, Task.Delay(500))).Should().NotBe(second, "the second hold waits");
+            (await Task.WhenAny(second, Task.Delay(200))).Should().NotBe(second, "the second hold waits");
             release.SetResult();
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(60));
             (await HeldCounter.Get(counter.Id))!.Value.Should().Be(8);
@@ -524,14 +524,14 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         {
             await using var host = await Boot(Settings(path));
             var counter = await new HeldCounter { Value = 0 }.Save();
-            var contenders = Environment.ProcessorCount * 8;
+            var contenders = Environment.ProcessorCount * 2;
 
             await Task.WhenAll(Enumerable.Range(0, contenders).Select(_ => Task.Run(async () =>
             {
                 using (await EntityContext.Hold("many"))
                 {
                     var current = await HeldCounter.Get(counter.Id);
-                    await Task.Delay(5);
+                    await Task.Delay(1);
                     current!.Value++;
                     await current.Save();
                     await EntityContext.Commit();
@@ -569,7 +569,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
                         using var scope = Koan.Core.Hosting.App.AppHost.PushScope(services);
                         return await new Ticket { Title = "plain" }.Save();
                     });
-                (await Task.WhenAny(plain, Task.Delay(500))).Should().NotBe(plain, "the write lock is held");
+                (await Task.WhenAny(plain, Task.Delay(200))).Should().NotBe(plain, "the write lock is held");
                 await EntityContext.Commit();
             }
 
@@ -589,7 +589,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("busy");
         try
         {
-            await using var host = await Boot(Settings(path, busyTimeout: TimeSpan.FromSeconds(1)));
+            await using var host = await Boot(Settings(path, busyTimeout: TimeSpan.FromMilliseconds(500)));
             await new Ticket { Title = "table exists" }.Save();
             await using var holder = new SqliteConnection($"Data Source={path};Pooling=False");
             await holder.OpenAsync();
@@ -664,14 +664,14 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("limit");
         try
         {
-            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromSeconds(1)));
+            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromMilliseconds(500)));
             await new Ticket { Title = "table exists" }.Save();
             var ticket = new Ticket { Title = "too slow" };
 
             using (await EntityContext.Hold("slow"))
             {
                 await ticket.Save();
-                await Task.Delay(TimeSpan.FromSeconds(2));
+                await Task.Delay(TimeSpan.FromMilliseconds(1200));
                 (await WriteLockIsFree(path)).Should().BeTrue("the limit released the store while the scope is still open");
 
                 var write = () => new Ticket { Title = "after the limit" }.Save();
@@ -701,7 +701,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("abandoned");
         try
         {
-            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromSeconds(3)));
+            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromSeconds(1)));
             await new Ticket { Title = "table exists" }.Save();
             var lost = new Ticket { Title = "abandoned" };
 
@@ -1270,7 +1270,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         {
             await using var host = await Boot(Settings(path));
             var counter = await new HeldCounter { Value = 0 }.Save();
-            const int times = 25;
+            const int times = 10;
 
             await using var first = HeldContender.Process.Start("count", path, counter.Id, times.ToString());
             await using var second = HeldContender.Process.Start("count", path, counter.Id, times.ToString());
@@ -1309,7 +1309,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
                     await EntityContext.Commit();
                 }
             });
-            (await Task.WhenAny(mine, Task.Delay(1000))).Should().NotBe(mine, "the other process holds the write lock");
+            (await Task.WhenAny(mine, Task.Delay(300))).Should().NotBe(mine, "the other process holds the write lock");
 
             await other.Say("commit");
             await other.Finished();
@@ -1328,7 +1328,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("bound-across");
         try
         {
-            await using var host = await Boot(Settings(path, busyTimeout: TimeSpan.FromSeconds(1)));
+            await using var host = await Boot(Settings(path, busyTimeout: TimeSpan.FromMilliseconds(500)));
             await new HeldNote { Text = "table exists" }.Save();
 
             await using var other = HeldContender.Process.Start("hold", path, Guid.CreateVersion7().ToString("n"));

@@ -20,7 +20,7 @@ namespace Koan.Tenancy.Tests;
 /// cache must neither answer for them nor learn of them before the commit. Through a real <c>AddKoan()</c> boot on SQLite,
 /// the one suite that composes Koan.Cache with that route.
 /// </summary>
-public sealed class CacheHoldSpec
+public sealed class CacheHoldSpec(ClosedTenancyHost closed)
 {
     [HostScoped]
     [Cacheable(300)]
@@ -57,7 +57,7 @@ public sealed class CacheHoldSpec
     [Fact]
     public async Task Inside_a_hold_a_read_sees_its_own_write_while_other_flows_read_the_committed_value_and_the_commit_retires_it()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture);
+        var runtime = closed.Runtime;
         runtime.BindHost();
         var partition = "p" + Guid.CreateVersion7().ToString("n");
         using var _ = EntityContext.Partition(partition);
@@ -80,7 +80,7 @@ public sealed class CacheHoldSpec
     [Fact]
     public async Task An_atomic_commit_that_fails_leaves_nothing_in_the_cache_and_one_that_lands_retires_what_it_wrote()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture);
+        var runtime = closed.Runtime;
         runtime.BindHost();
         var partition = "p" + Guid.CreateVersion7().ToString("n");
         using var _ = EntityContext.Partition(partition);
@@ -115,7 +115,7 @@ public sealed class CacheHoldSpec
     [Fact]
     public async Task A_save_reports_its_outcome_on_a_cached_entity_and_the_cache_follows_it()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture);
+        var runtime = closed.Runtime;
         runtime.BindHost();
         var partition = "p" + Guid.CreateVersion7().ToString("n");
         using var _ = EntityContext.Partition(partition);
@@ -147,7 +147,7 @@ public sealed class CacheHoldSpec
     [Fact]
     public async Task A_failed_batch_inside_a_hold_leaves_the_store_and_the_cache_agreeing()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture);
+        var runtime = closed.Runtime;
         runtime.BindHost();
         using var _ = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
         var claim = await new HeldCachedClaim { Code = "taken", Title = "committed" }.Save();
@@ -171,7 +171,7 @@ public sealed class CacheHoldSpec
     [Fact]
     public async Task A_successful_batch_inside_a_hold_retires_its_entries_at_the_commit()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture);
+        var runtime = closed.Runtime;
         runtime.BindHost();
         var partition = "p" + Guid.CreateVersion7().ToString("n");
         using var _ = EntityContext.Partition(partition);
@@ -191,7 +191,7 @@ public sealed class CacheHoldSpec
     [Fact]
     public async Task A_rolled_back_hold_leaves_no_phantom_in_the_cache()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture);
+        var runtime = closed.Runtime;
         runtime.BindHost();
         var partition = "p" + Guid.CreateVersion7().ToString("n");
         using var _ = EntityContext.Partition(partition);

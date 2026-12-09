@@ -75,13 +75,13 @@ another tier by [PROPOSAL.md](PROPOSAL.md). Judgement calls are left for the own
 
 | Family | Lines | Specs | Verdict |
 |---|---:|---:|---|
-| `SqliteHeldTransactionSpec` | 1,261 | 40 | Shrink (owner): 76 s. Transaction semantics belong to Data.Core; Sqlite should be one cell of a shared held-transaction kit, with only Sqlite-specific failure mapping kept here |
+| `SqliteHeldTransactionSpec` | 1,261 | 40 | Done (`b2e45833f`): the claims are SQLite file locks (`BEGIN IMMEDIATE`, busy timeout, cross-process holds), so it stays; the kit's `HeldTransaction_commits_rolls_back_or_fails_closed` already owns the generic claim. Busy and hold bounds, contender counts and counter rounds shrank; same specs |
 | `SqliteCommandSpec` | 860 | 25 | Keep, shrink the setup: raw-command mechanics are connector-owned; 50 s is host boot per spec, not per claim |
 | `SqliteStoredEncodingsSpec` | 384 | 4 | Keep: stored-form encodings are the connector's own |
 | `SqliteAtomicCommitSpec` | 334 | 11 | Keep (28 s): the commit boundary is Sqlite's |
-| `SqliteLexicalSearchSpec` | 321 | 14 | Move to a shared lexical-search kit (owner): `PostgresLexicalSearchSpec` (219 lines, 10 specs, 34 s) asserts the same behaviours per adapter |
+| `SqliteLexicalSearchSpec` | 321 | 14 | Done (`14bd07240`): ten shared specs live in `RelationalLexicalSearchSpecs` (Relational.TestKit); Sqlite keeps seven of its own (page width, typed case-fold, predicate chain, unrunnable predicate, SearchIndex facade, probe measured once, atomic save), Postgres keeps its GIN index spec |
 | `SqliteSourceNodeSpec`, `SqliteSequenceHeadSpec`, `SqliteLegacyMappingSpec`, `SqlitePostureSpec` | 1,157 | 31 | Keep: connector mechanics. `LegacyMapping` also repeats in Cockroach, Postgres, MySql, Firebird, DuckDb (see cross-adapter bodies) |
-| `ReadFilterContributorSpec`, `ManagedFieldNoLeakSpec`, `StorageNameParticleNoLeakSpec`, `SqliteProviderBoundedPagingSpec`, `SqliteConnectionLifecycleSpec` | about 900 | about 20 | Move into the relational kit (owner): the DuckDb copies have identical bodies, and the memory-database lifecycle specs are identical across the two |
+| `ReadFilterContributorSpec`, `ManagedFieldNoLeakSpec`, `StorageNameParticleNoLeakSpec`, `SqliteProviderBoundedPagingSpec`, `SqliteConnectionLifecycleSpec` | about 900 | about 20 | Done (`14bd07240`): read-scope, managed-field and storage-name claims are `RelationalConformance` specs (`RelationalConformance.SharedClaims.cs`) every relational adapter inherits; the connection-lifecycle pair is `EmbeddedConnectionLifecycleSpecs`; the connector copies are deleted |
 
 The src side is only the 1,839-line connector. The tests drive Data.Core and the relational layer through it, so
 the ratio mostly says that the relational kit does not yet hold these claims.
@@ -99,16 +99,16 @@ the ratio mostly says that the relational kit does not yet hold these claims.
 
 | Family | Lines | Tests | Verdict |
 |---|---:|---:|---|
-| `CacheHoldSpec` | 189 | 6 | Shrink (owner): 27 s, about 4.5 s per spec, each boots a host. Share one `TenancyRuntimeFixture` host |
-| `TenancyIsolationGradeSpec`, `CompositionEntryPathSpec`, `TenantEnforcementSpec` | 363 | 13 | Shrink (owner): 24 to 27 s each for 2 to 6 specs; the cost is host boot. Same remedy |
+| `CacheHoldSpec` | 189 | 6 | Done (`38e86817c`): the Closed-posture specs share one assembly-fixture host (`ClosedTenancyHost`) and keep rows apart by partition and tenant (T6) |
+| `TenancyIsolationGradeSpec`, `CompositionEntryPathSpec`, `TenantEnforcementSpec` | 363 | 13 | Done for `TenantEnforcementSpec` and the other Closed cells (`38e86817c`); `TenancyIsolationGradeSpec` and `CompositionEntryPathSpec` keep their own hosts because the boot shape is the subject. Suite: 107 tests in about 14 s |
 | `StorageTenantIsolationSpec`, `VectorTenantIsolationSpec`, `AssertNoTenantLeakSpec` | 711 | 25 | Keep: each proves isolation on a different pillar. Time sits in the unlabeled display-name specs (141 s in TRX), which the family view cannot attribute |
 
 ### Koan.AI.Connector.LlamaCpp.Tests (now 3.99; 41 tests)
 
 `LlamaCppAdapterWireSpecs` (347 lines): three specs deleted above. Remaining overlap with the kit that is not
 clean enough to delete: `Stream_yields_deltas_in_order_until_done` repeats the kit's ordered-delta spec but also
-asserts `stream_options.include_usage`. Shrink to that one assertion (owner). `Discovery_is_reach_a_port_where_nothing_listens...`
-takes 6 s (a connect timeout); keep, shorten the timeout.
+asserts `stream_options.include_usage`. Done (`00efac70f`): the per-chunk identity asserts are dropped and the text and wire
+claim stay. `Discovery_is_reach_a_port_where_nothing_listens...` now waits 300 ms of ready timeout (6 s to 2.7 s).
 
 ### Koan.Mcp.Conformance.Tests (3.45; 4,055 lines, 180 tests, 7 s) and Koan.Web.Extensions.Tests (3.42; 3,379 lines, 186 tests, 3 s)
 
@@ -119,7 +119,7 @@ Verdict: keep. If the owner wants a smaller surface, `FieldAccessSpec` (308 line
 ### Koan.Data.Connector.InMemory.Tests (3.41; 1,276 lines, 86 tests, 38 s) and Koan.Data.Connector.Postgres.Tests (3.19; 2,410 lines, 107 tests, 409 s)
 
 - InMemory: `SortContractUnitSpecs` (243 lines, 21 specs) is pure sort-contract logic in an adapter project: move
-  to Unit (`Koan.Tests.Data.Core`) (owner). `InMemoryPartition.Partition_scopes_isolate_entities` overlaps the
+  to Unit (`Koan.Tests.Data.Core`). Done (`d1c239dd4`): 21 specs, 0.13 s. `InMemoryPartition.Partition_scopes_isolate_entities` overlaps the
   kit's three isolation-mode specs; judgement, left listed.
 - Postgres: `PostgresLegacyMappingSpec` (263 lines) is identical in body to the Cockroach one for two specs
   (27 and 41 lines): lift to the relational kit. `PostgresLexicalSearchSpec` as for Sqlite.
@@ -136,7 +136,7 @@ Wire, projection and hook specs: 1 to 4 specs per 150 to 330 lines because each 
   the relational kit as above.
 - Auth.Server and Classification: fast, 5 and 12 s. Keep.
 
-### Cross-adapter identical bodies (owner)
+### Cross-adapter identical bodies (done, `14bd07240`)
 
 A scan for identical normalized test bodies of four lines or more found 33 groups. The conformance-style ones
 (eight adapters each running the same `SortPushdownConvergence` calls; `Scoped_deletes_are_atomic_at_the_store`
@@ -152,7 +152,14 @@ own once and adapters would call, which fits "thin adapters, centralize commonal
   18 lines).
 - Mongo, Postgres, SqlServer: `Field_transform_round_trips`; Firebird and MySql: `An_explicit_map_refuses_an_ambient_partition`.
 
-None was deleted: each runs against a different backend. Lifting them is a TT-follow-up for the kit owner.
+Lifted into the relational kit (`RelationalConformance.SharedClaims.cs`, `RelationalLexicalSearchSpecs`,
+`EmbeddedConnectionLifecycleSpecs`, `RelationalDirectBoundedReadSpecs`): the DuckDb/Sqlite bodies, the batch, field
+transform, managed-map and ambient-partition specs, and the Postgres/SqlServer direct-query pair. The connector copies
+are deleted; each adapter keeps its dialect SQL and its own bounded-write spec. Kept where they are: Mongo `Field_transform`
+and batch (no document kit exists), `Nested_paths_preserve_unmapped_external_values` and the external-table specs
+(adapter DDL), Sqlite DirectEntityQuery (different shape). Relational adapters that lacked a moved spec and now gain it by
+inheritance: MySql, Firebird and Cockroach (read-scope and mapped shapes), Postgres and SqlServer (lexical kit cells);
+adding them is right because the isolation modes are Required of every adapter, so no extra gating is needed.
 
 ## Time tail by family
 
@@ -166,10 +173,10 @@ From the same TRX. Volume specs have since moved to Saturation (TT2/TT3); what i
 | `Data.Connector.Redis`, `CouchDb`, `Firebird`, `Couchbase`, `Mongo`, `DynamoDb` conformance | 19 to 28 each | 90 to 236 s | Moved by TT2 (volume); re-measure |
 | `VectorAdapterSurface` Milvus, PgVector, MongoAtlasVector | 36 each | 104 to 152 s | Keep in Contract; container boot dominates (conformance 36 to 43 s of it) |
 | `Jobs.Adapter.Sqlite.Tests` `HighVolumeScanShapeSpec` | 3 | 79 s | Moved to Saturation by TT2 |
-| `Web.AdapterSurface.Couchbase.Tests` `CouchbaseTransferSpecs` | 15 | 77 s | Shrink (owner): 5 s per transfer spec |
+| `Web.AdapterSurface.Couchbase.Tests` `CouchbaseTransferSpecs` | 15 | 77 s | Done (`abc5020ee`): the known partitions are provisioned once per factory and each spec cleans only its own; Docker-only, rerun to measure |
 | `Identity.Sqlite.Tests` `RoleSqliteSpec` | 7 | 66 s | Moved by TT2 (`RoleCrowds`); the Composition cells are now small |
 | `Packaging.Tests` `SemanticActivationManifestBuildTests` | 6 | 44 s | Delivery (nested build): keep |
-| `Tests.AI.Unit` `UniversalProvidersSwitchboardSpec` | 4 | 33 s | Shrink (owner): 8 s each for a switchboard unit; a host boot per spec in a "Unit" project |
+| `Tests.AI.Unit` `UniversalProvidersSwitchboardSpec` | 4 | 33 s | Done (`1be1c7b9e`): auto-discovery off in every cell's host; 29 s to 3 s |
 
 ## Per test project
 

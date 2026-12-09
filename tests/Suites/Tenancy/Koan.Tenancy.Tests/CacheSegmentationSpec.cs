@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Koan.Tenancy.Tests;
 
-public sealed class CacheSegmentationSpec
+public sealed class CacheSegmentationSpec(ClosedTenancyHost closed)
 {
     private static IReadOnlyDictionary<string, string?> Closed()
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" };
@@ -16,7 +16,8 @@ public sealed class CacheSegmentationSpec
     [Fact]
     public async Task Generic_keys_singleflight_and_tags_are_tenant_local()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Closed());
+        var runtime = closed.Runtime;
+        runtime.BindHost();
         var cache = runtime.Services.GetRequiredService<ICacheClient>();
         var key = new CacheKey("orders:dashboard");
         var options = new CacheEntryOptions().WithTags("orders");
@@ -70,7 +71,8 @@ public sealed class CacheSegmentationSpec
     [Fact]
     public async Task Generic_cache_refuses_a_missing_hard_segmentation_context()
     {
-        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Closed());
+        var runtime = closed.Runtime;
+        runtime.BindHost();
         var cache = runtime.Services.GetRequiredService<ICacheClient>();
 
         var act = async () => await cache.Exists(

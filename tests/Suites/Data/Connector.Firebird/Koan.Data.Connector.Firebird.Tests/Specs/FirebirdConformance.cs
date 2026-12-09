@@ -20,6 +20,8 @@ public sealed class FirebirdConformance(FirebirdFixture fixture, ITestOutputHelp
 
     protected override RelationalFailureSamples FailureSamples => FirebirdFailures;
 
+    protected override string ScalarOne => "SELECT 1 FROM RDB$DATABASE";
+
     protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
     {
         FirebirdConnector.ClearPool(Fixture.ConnectionString);
