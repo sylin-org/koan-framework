@@ -11,7 +11,7 @@ last_updated: 2026-09-10
 
 - Provider `mongo` (alias `mongodb`, priority 20) is registered by `AddKoan()`.
 - `MongoAdapterFactory` (`IDataStoreFactory`, `IDataSourceNodeFactory`) is the sole route, node, and store authority. It also supplies source inspection and registered pipeline execution without manufacturing an Entity store.
-- `IMongoClientProvider` / `MongoClientProvider` (`Koan.Mongo`) owns the bounded `RouteHolder<MongoClient>` pool per endpoint and resolves `auto` / `zen-garden://` discovery through the shared `MongoAdapter` source node.
+- `IMongoClientProvider` / `MongoClientProvider` (`Koan.Mongo`) owns the bounded `RouteHolder<MongoClient>` pool per endpoint and opens a client only on a resolved route: `auto` and `zen-garden://` are read from the reached `mongo` node, never parsed as connection strings.
 - One `MongoStore<TEntity,TKey>` (`IDataStore<TEntity,TKey>`) implements managed and explicit-mapping behavior through `MongoBsonDocumentCodec<TEntity,TKey>`, `MongoBsonSpelling<TEntity,TKey>`, and `MongoSchema<TEntity,TKey>`; there is no compatibility repository or alternate execution stack. Error translation declares static `FailureMap` (`MongoAdapter.Failures`) through `StoreProfile.Failures`.
 
 ## Storage representation
@@ -106,10 +106,12 @@ one-field scalar receipt.
 
 ## Discovery, readiness, and resources
 
-Options materialization normalizes configuration without provider I/O. On first use, default `auto` connection
-resolution asynchronously uses `IServiceDiscoveryCoordinator`; explicit `zen-garden://` intent is required and
-fail-closed. Concurrent callers share one resolution, while cancellation abandons only the caller's wait. Concrete
-native endpoints bypass discovery. Health probes use the same route and client owner as data operations. Referencing
+Options materialization normalizes configuration without provider I/O. The node graph resolves the route at reach:
+`auto` through `IServiceDiscoveryCoordinator.DiscoverService`, and an explicit `zen-garden://` intent through
+`ResolveServiceIntent`, which is required and fail-closed (the node is `Misconfigured` with the explicit-intent
+diagnosis and never falls back to automatic discovery). A source whose connection is an intent declares it as its own
+node's route; stores read that node's resolved route. Concurrent callers share one resolution, while cancellation
+abandons only the caller's wait. Concrete native endpoints bypass discovery. Health probes use the same route and client owner as data operations. Referencing
 the package alone does not create a MongoDB client or start discovery.
 
 Route clients are bounded; the per-repository collection memo evicts its least recently used entry. Driver clients are reused for the host lifetime and

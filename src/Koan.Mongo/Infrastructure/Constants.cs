@@ -5,7 +5,6 @@ internal static class Constants
     internal static class Configuration
     {
         internal const string Auto = "auto";
-        internal const string ZenGardenPrefix = "zen-garden://";
         internal const string Section = "Koan:Mongo";
         internal const string ConnectionString = Section + ":ConnectionString";
         internal const string DisableAutoDetection = Section + ":DisableAutoDetection";

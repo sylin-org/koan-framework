@@ -1,6 +1,7 @@
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Routes;
+using Koan.Data.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,10 +23,10 @@ internal sealed class QdrantDiscoveryAdapter(
     public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
         var opts = options?.Value ?? new QdrantOptions();
-        var probe = new QdrantSourceProbe(
+        var probe = new HttpSourceProbe(
+            QdrantVectorAdapterFactory.Source(opts),
             _configuration,
             time ?? TimeProvider.System,
-            QdrantHttp.CreateProfile(opts),
             opts.ApiKey);
         return probe.Probe(route, ct);
     }

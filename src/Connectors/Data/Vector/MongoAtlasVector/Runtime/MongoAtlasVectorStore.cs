@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Globalization;
+using Koan.Core.Failures;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Connector.Mongo;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Tools;
@@ -127,7 +129,7 @@ internal sealed class MongoAtlasVectorStore<TKey>(
             {
                 await Database.CreateCollectionAsync(space.Container.Value, cancellationToken: ct).ConfigureAwait(false);
             }
-            catch (MongoCommandException error) when (error.Code == 48)
+            catch (MongoCommandException error) when (Conflicts(error))
             {
                 // Another host won the collection-create race; validate its shape below.
             }
@@ -143,9 +145,7 @@ internal sealed class MongoAtlasVectorStore<TKey>(
                     ct)
                 .ConfigureAwait(false);
         }
-        catch (MongoCommandException error) when (
-            error.Code is 68 or 85 or 86 ||
-            error.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+        catch (MongoCommandException error) when (Conflicts(error))
         {
             // Another host won the index-create race; inspect the winner.
         }
@@ -605,6 +605,10 @@ internal sealed class MongoAtlasVectorStore<TKey>(
         return documents.Select(static document => document["_id"].AsString)
             .ToHashSet(StringComparer.Ordinal);
     }
+
+    // NamespaceExists, IndexAlreadyExists, IndexOptionsConflict and IndexKeySpecsConflict are Conflict in Mongo's map.
+    private static bool Conflicts(MongoCommandException error) =>
+        MongoAdapterFactory.DataFailures.Classify(error, out _).Kind == AdapterFailureKind.Conflict;
 
     private InvalidOperationException AtlasRequired(Exception error) => new(
         $"MongoAtlasVector source requires a MongoDB Atlas deployment with Search and Vector Search enabled; " +

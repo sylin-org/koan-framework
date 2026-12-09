@@ -1,18 +1,15 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using Koan.Core.Failures;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Routes;
-using Koan.Core.Security;
-using Microsoft.Extensions.Configuration;
 
 namespace Koan.Data.Vector.SearchEngine;
 
-/// <summary>Shared HTTP profile, failure taxonomy, endpoint helpers, and source probe for search-engine vector connectors.</summary>
+/// <summary>Shared HTTP profile, failure taxonomy and request helpers for search-engine vector connectors.</summary>
 public static class SearchEngineHttp
 {
     private static readonly MediaTypeHeaderValue JsonMediaType = new("application/json");
@@ -113,49 +110,6 @@ public static class SearchEngineHttp
         }
     }
 
-    public static bool IsAuto(string? value) =>
-        string.IsNullOrWhiteSpace(value) ||
-        string.Equals(value.Trim(), SearchEngineConstants.Automatic, StringComparison.OrdinalIgnoreCase);
-
-    public static Uri NormalizeEndpoint(string? endpoint, string displayName = "Search engine")
-    {
-        if (!Uri.TryCreate(endpoint?.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-        {
-            throw new InvalidOperationException(
-                $"{displayName} endpoint '{endpoint}' must be an absolute HTTP or HTTPS URI.");
-        }
-
-        var builder = new UriBuilder(uri)
-        {
-            Path = uri.AbsolutePath.TrimEnd('/') + "/",
-            Query = string.Empty,
-            Fragment = string.Empty
-        };
-        return builder.Uri;
-    }
-
-    public static (CredentialResolver Resolver, string CredentialScheme) BuildCredential(
-        string section,
-        string? apiKey,
-        string? username,
-        string? password)
-    {
-        if (!string.IsNullOrWhiteSpace(apiKey))
-        {
-            return (CredentialResolver.Optional.FromOptions($"{section}:ApiKey", apiKey), "ApiKey");
-        }
-
-        if (!string.IsNullOrWhiteSpace(username))
-        {
-            var encoded = Convert.ToBase64String(
-                Encoding.UTF8.GetBytes($"{username}:{password ?? string.Empty}"));
-            return (CredentialResolver.Optional.FromOptions($"{section}:Password", encoded), "Basic");
-        }
-
-        return (CredentialResolver.Optional.FromOptions($"{section}:ApiKey", null), "ApiKey");
-    }
-
     public static HttpRequestMessage JsonRequest(HttpMethod method, string relativePath, byte[]? body)
         => Request(method, relativePath, body, JsonMediaType);
 
@@ -187,74 +141,5 @@ public static class SearchEngineHttp
             return null;
 
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-    }
-}
-
-internal sealed class SearchEngineSourceProbe(
-    IConfiguration configuration,
-    TimeProvider time,
-    HttpProfile httpProfile,
-    CredentialResolver credentialResolver,
-    string displayName,
-    string section) : IAdapterProbe
-{
-    private readonly string _correction =
-        $"Verify {displayName} is running and reachable, and check {section}:Endpoint and credentials.";
-
-    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        if (SearchEngineHttp.IsAuto(route))
-        {
-            return ProbeResult.Failed(
-                AdapterReason.MissingDependency,
-                $"{displayName} endpoint is set to 'auto' and no backing instance was discovered.",
-                _correction);
-        }
-
-        Uri endpoint;
-        try
-        {
-            endpoint = SearchEngineHttp.NormalizeEndpoint(route, displayName);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return ProbeResult.Failed(AdapterReason.Misconfigured, ex.Message, _correction);
-        }
-
-        credentialResolver.TryResolve(configuration, out var secret, out _);
-
-        using var http = AdapterHttp.Create(
-            httpProfile with { Retry = RetrySchedule.None },
-            endpoint,
-            secret,
-            time);
-
-        try
-        {
-            using var request = SearchEngineHttp.JsonRequest(HttpMethod.Get, SearchEngineConstants.HealthPath, null);
-            using var response = await http.Send(request, RetryScope.Never, neverCapture: true, ct: ct)
-                .ConfigureAwait(false);
-            return ProbeResult.Reached($"{displayName} answered {SearchEngineConstants.HealthPath}.");
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            return ProbeResult.Failed(
-                AdapterReason.Unreachable,
-                $"{displayName} did not answer {SearchEngineConstants.HealthPath} before the probe timeout.",
-                _correction);
-        }
-        catch (AdapterFailureException ex)
-        {
-            var reason = ex.Kind switch
-            {
-                AdapterFailureKind.Unauthenticated or AdapterFailureKind.Forbidden => AdapterReason.Unauthenticated,
-                AdapterFailureKind.InvalidRequest => AdapterReason.Misconfigured,
-                _ => AdapterReason.Unreachable
-            };
-            return ProbeResult.Failed(
-                reason,
-                $"{displayName} health probe failed ({ex.NativeCode ?? ex.Kind.ToString()}).",
-                _correction);
-        }
     }
 }

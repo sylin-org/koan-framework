@@ -36,10 +36,17 @@ namespace Koan.Data.Vector.Connector.Milvus;
     LocalPort = Infrastructure.Constants.Defaults.Port, LocalPattern = "http://{host}:{port}")]
 public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourceNodeFactory
 {
+    private static readonly NameGrammar Grammar = new()
+    {
+        MaxBytes = 230,
+        Casing = NameCasing.AsIs,
+        AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+    };
+
     private readonly IConfiguration _configuration;
     private readonly DataSourceRegistry _sources;
     private readonly MilvusOptions _options;
-    private readonly HttpProfile _httpProfile;
+    private readonly HttpSource _source;
 
     public MilvusVectorAdapterFactory(
         IConfiguration configuration,
@@ -50,7 +57,7 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         ArgumentNullException.ThrowIfNull(options);
         _options = Validate(options.Value);
-        _httpProfile = MilvusHttp.CreateProfile(_options);
+        _source = new HttpSource(this, configuration, sources, Source(_options));
 
         StoreProfile = new StoreProfile(
             singleWriterProcess: false,
@@ -69,15 +76,9 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
 
     public string Provider => Infrastructure.Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => Infrastructure.Constants.Provider.Aliases;
+    public NameGrammar Names => Grammar;
     public StoreProfile StoreProfile { get; }
     public VectorProfile VectorProfile { get; }
-
-    public NameGrammar Names { get; } = new()
-    {
-        MaxBytes = 230,
-        Casing = NameCasing.AsIs,
-        AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
-    };
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
@@ -87,50 +88,44 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "_" }
     };
 
+    // A source whose database is blank declares a node that fails validation, before its route is read. A reachable
+    // node is probed by Milvus's own probe, which lists the database's collections and reads the answer's code.
     public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
 
-        var (endpoint, isAuto, database, token, error) = ResolveRoute(plan.Source);
-        if (error is not null)
+        var name = SourceName(plan.Source);
+        var database = Setting(name, "Database", _options.Database);
+        if (string.IsNullOrWhiteSpace(database))
         {
+            var error = new InvalidOperationException("Milvus database must not be blank.");
             return new DataSourceNodeDescriptor
             {
-                Route = null,
-                Owner = null,
-                Profile = new AdapterProfile
-                {
-                    Names = Names,
-                    Timeout = TimeSpan.FromSeconds(5)
-                },
+                Profile = new AdapterProfile { Names = Grammar, Timeout = _source.Declaration.ProbeTimeout },
                 Lifecycle = new DataLifecycleSteps(
                     Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
                         AdapterReason.Misconfigured,
                         error.Message,
-                        "Configure a valid Milvus http(s) endpoint and database, or set 'auto'.",
+                        "Configure a non-blank Milvus database.",
                         untilChanged: true,
                         error: () => error)))
             };
         }
 
-        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        return new DataSourceNodeDescriptor
+        var node = _source.Declare(services, plan);
+        if (node.Owner is null)
+            return node;
+
+        var token = Setting(name, _source.Declaration.CredentialSetting, _options.Token ?? string.Empty);
+        return node with
         {
-            Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
-            DiscoveryService = Provider,
-            Owner = new MilvusSourceProbe(_configuration, time, _httpProfile, database, token),
-            Profile = new AdapterProfile
-            {
-                Names = Names,
-                Timeout = TimeSpan.FromSeconds(5),
-                Credential = CredentialResolver.Optional.FromOptions(
-                    Infrastructure.Constants.Configuration.Keys.Token,
-                    token),
-                Http = _httpProfile
-            },
-            ProvisionConsent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
-                || ParseConsent(plan.Settings, "AllowProductionDdl")
+            Owner = new MilvusSourceProbe(
+                _configuration,
+                services.GetService<TimeProvider>() ?? TimeProvider.System,
+                _source.Declaration.Http,
+                database,
+                string.IsNullOrWhiteSpace(token) ? null : token)
         };
     }
 
@@ -145,94 +140,26 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         ArgumentNullException.ThrowIfNull(plan);
 
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        var name = string.IsNullOrWhiteSpace(plan.Source) ? "Default" : plan.Source;
-        var database = Setting(name, "Database", _options.Database);
+        var database = Setting(SourceName(plan.Source), "Database", _options.Database);
         if (string.IsNullOrWhiteSpace(database))
             throw new InvalidOperationException("Milvus database must not be blank.");
 
-        return new MilvusStore<TKey>(() => ResolveHttp(binding, name, time), database, _options, time);
+        return new MilvusStore<TKey>(() => _source.Http(binding, plan.Source, time), database, _options, time);
     }
 
-    internal static bool IsAuto(string? value) =>
-        string.IsNullOrWhiteSpace(value) ||
-        string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Automatic, StringComparison.OrdinalIgnoreCase);
-
-    internal static Uri NormalizeEndpoint(string? endpoint)
+    internal static HttpSourceDeclaration Source(MilvusOptions options) => new(
+        "Milvus",
+        Infrastructure.Constants.Configuration.Section,
+        options.Endpoint,
+        options.Token,
+        MilvusHttp.CreateProfile(options),
+        MilvusSourceProbe.ProbePath,
+        Grammar)
     {
-        if (!Uri.TryCreate(endpoint?.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-        {
-            throw new InvalidOperationException(
-                $"Milvus endpoint '{endpoint}' must be an absolute HTTP or HTTPS URI.");
-        }
+        CredentialSetting = "Token"
+    };
 
-        var builder = new UriBuilder(uri)
-        {
-            Path = uri.AbsolutePath.TrimEnd('/') + "/",
-            Query = string.Empty,
-            Fragment = string.Empty
-        };
-        return builder.Uri;
-    }
-
-    private (Uri? Endpoint, bool IsAuto, string Database, string? Token, InvalidOperationException? Error)
-        ResolveRoute(string source)
-    {
-        var name = string.IsNullOrWhiteSpace(source) ? "Default" : source;
-        var rawEndpoint = AdapterConnectionResolver.ResolveRoutedConnection(
-            _configuration, _sources, Provider, name, _options.Endpoint, this);
-        var token = AdapterConnectionResolver.GetSourceSetting(
-            _configuration, _sources, Provider, name, "Token", _options.Token ?? string.Empty, this);
-        var database = Setting(name, "Database", _options.Database);
-        var normalizedToken = string.IsNullOrWhiteSpace(token) ? null : token;
-
-        if (string.IsNullOrWhiteSpace(database))
-            return (null, false, database, normalizedToken, new InvalidOperationException("Milvus database must not be blank."));
-
-        if (IsAuto(rawEndpoint))
-            return (null, true, database, normalizedToken, null);
-
-        try
-        {
-            return (NormalizeEndpoint(rawEndpoint), false, database, normalizedToken, null);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return (null, false, database, normalizedToken, ex);
-        }
-    }
-
-    private AdapterHttp ResolveHttp(IDataStoreBinding? binding, string source, TimeProvider time)
-    {
-        if (binding?.SourceNode.Http is { } bound)
-            return bound;
-
-        var (endpoint, _, _, token, error) = ResolveRoute(source);
-        if (error is not null) throw error;
-
-        if (endpoint is null &&
-            binding?.SourceNode.Route is { Length: > 0 } nodeRoute &&
-            !IsAuto(nodeRoute))
-        {
-            endpoint = NormalizeEndpoint(nodeRoute);
-        }
-
-        if (endpoint is null)
-        {
-            throw new InvalidOperationException(
-                $"Milvus source '{source}' has not resolved an endpoint route yet.");
-        }
-
-        var secret = binding?.SourceNode.Credential;
-        if (secret is null)
-        {
-            CredentialResolver.Optional
-                .FromOptions(Infrastructure.Constants.Configuration.Keys.Token, token)
-                .TryResolve(_configuration, out secret, out _);
-        }
-
-        return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
-    }
+    private static string SourceName(string? source) => string.IsNullOrWhiteSpace(source) ? "Default" : source;
 
     private string Setting(string source, string key, string fallback) =>
         AdapterConnectionResolver.GetSourceSetting(_configuration, _sources, Provider, source, key, fallback, this);
@@ -240,8 +167,6 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
     private static MilvusOptions Validate(MilvusOptions value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (!IsAuto(value.Endpoint))
-            _ = NormalizeEndpoint(value.Endpoint);
         if (string.IsNullOrWhiteSpace(value.Database))
             throw new InvalidOperationException("Milvus database must not be blank.");
         if (value.TimeoutSeconds <= 0) throw Invalid(nameof(value.TimeoutSeconds));
@@ -254,13 +179,12 @@ public sealed class MilvusVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         return value;
     }
 
-    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key) =>
-        settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
-
     private static InvalidOperationException Invalid(string name) =>
         new($"MilvusOptions.{name} must be greater than zero.");
 }
 
+// Milvus's probe stays its own: it POSTs the database it lists and reads a failure from the answer's code, where
+// the HTTP source tool's probe is a GET read by status alone.
 internal sealed class MilvusSourceProbe(
     IConfiguration configuration,
     TimeProvider time,
@@ -270,11 +194,11 @@ internal sealed class MilvusSourceProbe(
 {
     private const string Correction =
         "Verify Milvus is running and reachable, and check Koan:Data:Milvus:Endpoint, Database, and Token.";
-    private const string ProbePath = "/v2/vectordb/collections/list";
+    internal const string ProbePath = "/v2/vectordb/collections/list";
 
     public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        if (MilvusVectorAdapterFactory.IsAuto(route))
+        if (HttpSource.IsAuto(route))
         {
             return ProbeResult.Failed(
                 AdapterReason.MissingDependency,
@@ -285,7 +209,7 @@ internal sealed class MilvusSourceProbe(
         Uri endpoint;
         try
         {
-            endpoint = MilvusVectorAdapterFactory.NormalizeEndpoint(route);
+            endpoint = HttpSource.NormalizeEndpoint(route, "Milvus");
         }
         catch (InvalidOperationException ex)
         {

@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using Koan.Core;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
+using Koan.Core.Orchestration;
 using Koan.Core.Routes;
 using Koan.Core.Security;
 using MongoDB.Bson;
@@ -212,4 +213,10 @@ public sealed class MongoAdapter : IAdapterProbe
     internal static bool IsAuto(string? value)
         => string.IsNullOrWhiteSpace(value) ||
            string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Auto, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a route the host's graph resolves at reach: <c>auto</c> or an explicit intent
+    /// such as <c>zen-garden://mongo</c>. A client is opened only on the node's resolved route.
+    /// </summary>
+    internal static bool IsUnresolved(string? value) => IsAuto(value) || ServiceIntent.Is(value);
 }

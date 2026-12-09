@@ -68,6 +68,14 @@ internal sealed class RedisVectorStore<TKey>(
         ArgumentNullException.ThrowIfNull(space);
         ThrowIfDisposed();
         var layout = Layout(space);
+        // Redis Search gives no code for an index that already exists, so the store asks before it creates.
+        if (!await IndexExists(layout, ct).ConfigureAwait(false))
+            await CreateIndex(layout, space.Plan, ct).ConfigureAwait(false);
+        await WriteMarker(layout, space.Plan, ct).ConfigureAwait(false);
+    }
+
+    private async Task CreateIndex(IndexLayout layout, VectorSpacePlan plan, CancellationToken ct)
+    {
         try
         {
             _ = await Data.ExecuteAsync(
@@ -83,15 +91,17 @@ internal sealed class RedisVectorStore<TKey>(
                     Infrastructure.Constants.Wire.Sizes, "TAG", "SEPARATOR", Infrastructure.Constants.Wire.TagSeparator,
                     Infrastructure.Constants.Wire.Embedding, "VECTOR", "FLAT", 6,
                     "TYPE", "FLOAT32",
-                    "DIM", space.Plan.Dimensions,
-                    "DISTANCE_METRIC", MetricName(space.Plan.Metric))
+                    "DIM", plan.Dimensions,
+                    "DISTANCE_METRIC", MetricName(plan.Metric))
                 .WaitAsync(ct)
                 .ConfigureAwait(false);
         }
-        catch (RedisServerException error) when (error.Message.Contains("Index already exists", StringComparison.OrdinalIgnoreCase))
+        catch (RedisServerException)
         {
+            // Another host may have created the index between the question and the create; ask again, and keep the
+            // failure only when the index is still absent. The caller compares the winner's shape.
+            if (!await IndexExists(layout, ct).ConfigureAwait(false)) throw;
         }
-        await WriteMarker(layout, space.Plan, ct).ConfigureAwait(false);
     }
 
     public IReadOnlyList<ShapeMismatch> Compare(VectorSpace space, NativeShape found)
@@ -342,21 +352,25 @@ internal sealed class RedisVectorStore<TKey>(
 
     private async Task<RedisResult?> TryInfo(IndexLayout layout, CancellationToken ct)
     {
-        try
-        {
-            return await Data.ExecuteAsync(Infrastructure.Constants.Commands.Info, layout.Index)
-                .WaitAsync(ct)
-                .ConfigureAwait(false);
-        }
-        catch (RedisServerException error) when (IsMissingIndex(error.Message))
-        {
-            return null;
-        }
+        // Redis Search gives no code for an unknown index, so the store asks for the index list before FT.INFO.
+        if (!await IndexExists(layout, ct).ConfigureAwait(false)) return null;
+        return await Data.ExecuteAsync(Infrastructure.Constants.Commands.Info, layout.Index)
+            .WaitAsync(ct)
+            .ConfigureAwait(false);
     }
 
-    private static bool IsMissingIndex(string message) =>
-        message.Contains("Unknown Index name", StringComparison.OrdinalIgnoreCase) ||
-        message.Contains("no such index", StringComparison.OrdinalIgnoreCase);
+    private async Task<bool> IndexExists(IndexLayout layout, CancellationToken ct)
+    {
+        var indexes = await Data.ExecuteAsync(Infrastructure.Constants.Commands.List)
+            .WaitAsync(ct)
+            .ConfigureAwait(false);
+        for (var index = 0; index < indexes.Length; index++)
+        {
+            if (string.Equals((string?)indexes[index], layout.Index, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
 
     private async Task<NativeShape> Shape(
         IndexLayout layout,

@@ -262,28 +262,26 @@ internal sealed class RedisVectorSourceProbe(
         try
         {
             var database = connections.GetConnection(effective).GetDatabase();
-            try
-            {
-                _ = await database.ExecuteAsync(
-                        Infrastructure.Constants.Commands.Info,
-                        Infrastructure.Constants.Wire.HealthProbeIndex)
-                    .WaitAsync(ct)
-                    .ConfigureAwait(false);
-                return ProbeResult.Reached("Redis Search answered FT.INFO.");
-            }
-            catch (RedisServerException error) when (
-                error.Message.Contains("Unknown Index name", StringComparison.OrdinalIgnoreCase) ||
-                error.Message.Contains("no such index", StringComparison.OrdinalIgnoreCase))
-            {
-                return ProbeResult.Reached("Redis Search answered FT.INFO.");
-            }
-            catch (RedisServerException error) when (error.Message.Contains("unknown command", StringComparison.OrdinalIgnoreCase))
+            // Redis gives no code for an unknown command, so the probe asks whether the server knows FT.CREATE
+            // before it calls Search.
+            var known = await database.ExecuteAsync(
+                    Infrastructure.Constants.Commands.Command,
+                    Infrastructure.Constants.Commands.CommandInfo,
+                    Infrastructure.Constants.Commands.Create)
+                .WaitAsync(ct)
+                .ConfigureAwait(false);
+            if (known.Length == 0 || known[0].IsNull)
             {
                 return ProbeResult.Failed(
                     AdapterReason.MissingDependency,
                     "Redis answered, but the Search module is not loaded.",
                     "Use Redis Stack (or a Redis server with the Search and vector modules) for RedisVector.");
             }
+
+            _ = await database.ExecuteAsync(Infrastructure.Constants.Commands.List)
+                .WaitAsync(ct)
+                .ConfigureAwait(false);
+            return ProbeResult.Reached("Redis Search answered FT._LIST.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

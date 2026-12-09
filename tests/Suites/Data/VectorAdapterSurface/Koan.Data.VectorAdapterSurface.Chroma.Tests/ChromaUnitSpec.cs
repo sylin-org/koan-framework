@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Koan.Core.Failures;
-using Koan.Core.Http;
 using Koan.Core.Routes;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Core;
 using Koan.Data.Core.Filtering;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
@@ -79,11 +79,11 @@ public sealed class ChromaUnitSpec
         Assert.Equal(AdapterFailureKind.NotFound, ChromaHttp.Failures.Classify("NotFoundError").Kind);
         Assert.Equal(AdapterFailureKind.InvalidRequest, ChromaHttp.Failures.Classify("InvalidArgumentError").Kind);
 
-        var probe = new ChromaSourceProbe(
+        var probe = new HttpSourceProbe(
+            ChromaVectorAdapterFactory.Source(new ChromaOptions { TimeoutSeconds = 1 }),
             new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
             TimeProvider.System,
-            new HttpProfile { Timeout = TimeSpan.FromSeconds(1) },
-            fallbackApiKey: null);
+            apiKey: null);
 
         var autoResult = await probe.Probe("auto", TestContext.Current.CancellationToken);
         Assert.False(autoResult.Reachable);

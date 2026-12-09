@@ -59,7 +59,8 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     /// <param name="time">The host's clock; every instant and delay the graph uses comes from it.</param>
     /// <param name="declarations">The nodes known at composition.</param>
     /// <param name="configuration">Where credentials are read.</param>
-    /// <param name="discovery">Resolves a route declared <c>auto</c> at reach.</param>
+    /// <param name="discovery">Resolves a route declared <c>auto</c>, or an explicit intent such as
+    /// <c>zen-garden://service</c> (<see cref="ServiceIntent"/>), at reach.</param>
     /// <param name="logger">Where the startup summary and later changes are written.</param>
     /// <param name="environment">The host's environment, which decides what the host may do (core layer 7); a graph
     /// composed without one is judged as Production.</param>
@@ -468,7 +469,11 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     {
         if (node.Parent is not null || node.Declaration.Profile.Http is not { } profile) return null;
         var route = node.Route;
-        if (string.IsNullOrWhiteSpace(route) || string.Equals(route, "auto", StringComparison.OrdinalIgnoreCase)) return null;
+        if (string.IsNullOrWhiteSpace(route) || string.Equals(route, "auto", StringComparison.OrdinalIgnoreCase) ||
+            ServiceIntent.Is(route))
+        {
+            return null;
+        }
 
         lock (node.Gate)
         {
@@ -727,15 +732,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
             }
 
             var found = await _discovery.DiscoverService(
-                declaration.DiscoveryService ?? node.Id,
-                new DiscoveryContext
-                {
-                    OrchestrationMode = KoanEnv.OrchestrationMode,
-                    Configuration = _configuration!,
-                    HealthCheckTimeout = declaration.Profile.Timeout,
-                    Time = Time
-                },
-                stopping).ConfigureAwait(false);
+                declaration.DiscoveryService ?? node.Id, DiscoveryFor(declaration), stopping).ConfigureAwait(false);
             if (!found.IsSuccessful || string.IsNullOrWhiteSpace(found.ServiceUrl))
             {
                 return StepVerdict.CouldNot(found.Probe?.Reason ?? AdapterReason.Unreachable,
@@ -747,6 +744,8 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
             return BindHttp(node);
         }
 
+        if (ServiceIntent.Is(route)) return await Place(node, route, stopping).ConfigureAwait(false);
+
         var answer = await ProbeResult.Within(probe, route, declaration.Profile.Timeout, Time, stopping).ConfigureAwait(false);
         if (answer.Reachable) return null;
         // A refusal proves the server is there; with a credential in hand, the steps that present it decide.
@@ -754,6 +753,48 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         return StepVerdict.CouldNot(answer.Reason!.Value, answer.Message, answer.Correction!,
             untilChanged: answer.Reason is not (AdapterReason.Unreachable or AdapterReason.MissingDependency));
     }
+
+    // An explicit intent (zen-garden://service) is a placement the host must satisfy: discovery resolves it, or the node
+    // is misconfigured and says so. It never falls back to automatic discovery, and the probe never sees the intent.
+    private async Task<StepVerdict?> Place(AdapterNode node, string intent, CancellationToken stopping)
+    {
+        var declaration = node.Declaration;
+        var shown = Redactor.DeIdentify(intent);
+        const string correction = "Reference and enable the discovery source the intent names (Koan.ZenGarden for " +
+                                  "zen-garden://), with a ready offering for the service, or configure the route " +
+                                  "explicitly. An explicit intent never falls back to automatic discovery.";
+        if (_discovery is null)
+        {
+            return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+                $"The route of '{node.Id}' is the explicit intent '{shown}', and this host has no discovery to satisfy it.",
+                correction,
+                untilChanged: true);
+        }
+
+        var found = await _discovery.ResolveServiceIntent(
+            declaration.DiscoveryService ?? node.Id, intent, DiscoveryFor(declaration), stopping).ConfigureAwait(false);
+        if (!found.IsSuccessful || string.IsNullOrWhiteSpace(found.ServiceUrl))
+        {
+            var why = string.IsNullOrWhiteSpace(found.ErrorMessage) ? "it resolved no route" : found.ErrorMessage;
+            // Only a cause waiting cannot fix (no source for the scheme, an invalid intent) stops the retry; a source or
+            // offering that is not ready yet is run again, as the automatic route is.
+            return StepVerdict.CouldNot(found.UntilChanged ? AdapterReason.Misconfigured : found.Probe?.Reason ?? AdapterReason.Misconfigured,
+                $"The explicit intent '{shown}' of '{node.Id}' could not be satisfied: {why}",
+                found.Correction is { Length: > 0 } given ? $"{given} {correction}" : correction,
+                untilChanged: found.UntilChanged);
+        }
+
+        node.Resolve(found.ServiceUrl);
+        return BindHttp(node);
+    }
+
+    private DiscoveryContext DiscoveryFor(NodeDeclaration declaration) => new()
+    {
+        OrchestrationMode = KoanEnv.OrchestrationMode,
+        Configuration = _configuration!,
+        HealthCheckTimeout = declaration.Profile.Timeout,
+        Time = Time
+    };
 
     private async Task<StepVerdict> RunStep(AdapterNode node, IInitializationStep step, CancellationToken stopping)
     {

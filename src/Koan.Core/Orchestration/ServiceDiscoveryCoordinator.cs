@@ -76,7 +76,8 @@ internal sealed class ServiceDiscoveryCoordinator : IServiceDiscoveryCoordinator
                 adapter.ServiceName,
                 "The explicit discovery intent is not a valid absolute URI.",
                 "Use a registered source URI such as 'provider://offering'.",
-                "invalid-intent");
+                "invalid-intent",
+                untilChanged: true);
         }
 
         context ??= new DiscoveryContext();
@@ -89,7 +90,8 @@ internal sealed class ServiceDiscoveryCoordinator : IServiceDiscoveryCoordinator
                 adapter.ServiceName,
                 $"No active discovery source handles the '{scheme}' intent scheme.",
                 "Reference and enable the requested source, or choose automatic discovery.",
-                scheme);
+                scheme,
+                untilChanged: true);
         }
 
         if (query.Failure is not null)
@@ -178,7 +180,8 @@ internal sealed class ServiceDiscoveryCoordinator : IServiceDiscoveryCoordinator
         string serviceName,
         string summary,
         string correction,
-        string correlation)
+        string correlation,
+        bool untilChanged = false)
     {
         KoanLog.ConfigWarning(_logger, LogActions.Result, "required-intent-rejected",
             ("service", serviceName),
@@ -190,7 +193,7 @@ internal sealed class ServiceDiscoveryCoordinator : IServiceDiscoveryCoordinator
             CoreConstants.Diagnostics.Reasons.DiscoveryFailed,
             correction,
             SafeIdentity(correlation, "unavailable"));
-        return AdapterDiscoveryResult.Failed(serviceName, $"{summary} {correction}");
+        return AdapterDiscoveryResult.Failed(serviceName, $"{summary} {correction}") with { UntilChanged = untilChanged };
     }
 
     private bool TryGetAdapter(

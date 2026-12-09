@@ -61,8 +61,18 @@ internal sealed class MongoClientProvider : IMongoClientProvider, IAsyncDisposab
 
     private string ResolveRoute(string? connectionString)
     {
-        if (!MongoAdapter.IsAuto(connectionString))
+        if (!MongoAdapter.IsUnresolved(connectionString))
             return connectionString!.Trim();
+
+        // An explicit intent other than the backend's own is resolved by its own source node, whose route the caller
+        // passes once reached.
+        if (!MongoAdapter.IsAuto(connectionString) &&
+            !string.Equals(connectionString!.Trim(), _configured, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"The MongoDB route '{Koan.Core.Redactor.DeIdentify(connectionString.Trim())}' is an explicit " +
+                "intent that its source node has not resolved yet. Wait for the source node, or pass its resolved route.");
+        }
 
         if (TryResolveDefault() is { } resolved)
             return resolved;
@@ -76,20 +86,22 @@ internal sealed class MongoClientProvider : IMongoClientProvider, IAsyncDisposab
                 return discovered;
         }
 
-        throw new InvalidOperationException(
-            "The MongoDB backend resolved no endpoint: 'auto' discovered no MongoDB server answering at its " +
-            "candidates, or Koan:Mongo:DisableAutoDetection turned discovery off. Configure ConnectionStrings:Mongo.");
+        throw new InvalidOperationException(MongoAdapter.IsAuto(_configured)
+            ? "The MongoDB backend resolved no endpoint: 'auto' discovered no MongoDB server answering at its " +
+              "candidates, or Koan:Mongo:DisableAutoDetection turned discovery off. Configure ConnectionStrings:Mongo."
+            : "The MongoDB backend resolved no endpoint: its explicit intent was not satisfied. Read the 'mongo' node's " +
+              "status, which names why; an explicit intent never falls back to automatic discovery.");
     }
 
     private string? TryResolveDefault()
     {
-        if (!MongoAdapter.IsAuto(_configured))
+        if (!MongoAdapter.IsUnresolved(_configured))
             return _configured;
 
         if (_graph is not null &&
             _graph.TryGetNode(MongoAdapter.NodeId, out var node) &&
             node.Route is { Length: > 0 } route &&
-            !MongoAdapter.IsAuto(route))
+            !MongoAdapter.IsUnresolved(route))
         {
             return route;
         }

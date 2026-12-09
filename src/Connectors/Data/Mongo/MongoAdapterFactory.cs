@@ -49,7 +49,11 @@ public sealed class MongoAdapterFactory : IDataStoreFactory, IDataSourceNodeFact
             static error => [error.Code.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             ("13", AdapterFailureKind.Unauthenticated),
             ("18", AdapterFailureKind.Unauthenticated),
+            ("48", AdapterFailureKind.Conflict),
             ("50", AdapterFailureKind.Timeout),
+            ("68", AdapterFailureKind.Conflict),
+            ("85", AdapterFailureKind.Conflict),
+            ("86", AdapterFailureKind.Conflict),
             ("11000", new FailureMeaning(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)))
         .For<NodeNotReadyException>(
             static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
@@ -129,14 +133,17 @@ public sealed class MongoAdapterFactory : IDataStoreFactory, IDataSourceNodeFact
 
         var route = ResolveRoute(services, plan.Source);
         var usesSharedAuto = MongoAdapter.IsAuto(route.ConnectionString);
-        string? nodeRoute = usesSharedAuto ? "auto" : route.ConnectionString;
+        // An explicit intent is this source's own placement: the graph resolves it at reach, never by automatic discovery.
+        var intent = !usesSharedAuto && MongoAdapter.IsUnresolved(route.ConnectionString);
+        string? nodeRoute = usesSharedAuto ? "auto" : route.ConnectionString.Trim();
         string? password = null;
-        if (!usesSharedAuto && MongoAdapter.TrySanitizeRoute(route.ConnectionString, out var sanitized, out var extracted))
+        if (!usesSharedAuto && !intent &&
+            MongoAdapter.TrySanitizeRoute(route.ConnectionString, out var sanitized, out var extracted))
         {
             nodeRoute = sanitized;
             password = extracted;
         }
-        else if (!usesSharedAuto)
+        else if (!usesSharedAuto && !intent)
         {
             return new DataSourceNodeDescriptor
             {
@@ -162,7 +169,7 @@ public sealed class MongoAdapterFactory : IDataStoreFactory, IDataSourceNodeFact
         return new DataSourceNodeDescriptor
         {
             Route = nodeRoute,
-            DiscoveryService = usesSharedAuto ? "mongo" : null,
+            DiscoveryService = usesSharedAuto || intent ? "mongo" : null,
             Owner = services.GetRequiredService<MongoAdapter>(),
             Dependencies = usesSharedAuto ? [NodeDependency.On(MongoAdapter.NodeId)] : [],
             Profile = new AdapterProfile
@@ -192,9 +199,9 @@ public sealed class MongoAdapterFactory : IDataStoreFactory, IDataSourceNodeFact
         ArgumentNullException.ThrowIfNull(binding);
 
         var route = ResolveRoute(services, binding.Source);
-        if (MongoAdapter.IsAuto(route.ConnectionString) &&
+        if (MongoAdapter.IsUnresolved(route.ConnectionString) &&
             binding.SourceNode?.Route is { Length: > 0 } discovered &&
-            !MongoAdapter.IsAuto(discovered))
+            !MongoAdapter.IsUnresolved(discovered))
         {
             route = route with { ConnectionString = discovered };
         }

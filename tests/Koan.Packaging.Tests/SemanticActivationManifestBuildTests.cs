@@ -495,8 +495,12 @@ public sealed class SemanticActivationManifestBuildTests
                 </Project>
                 """);
             await File.WriteAllTextAsync(Path.Combine(root, "Program.cs"), """
-                                using Koan.Core.Orchestration;
+                using Koan.Core.Failures;
+                using Koan.Core.Nodes;
+                using Koan.Core.Orchestration;
                 using Koan.Core.Orchestration.Abstractions;
+                using Koan.Data.Abstractions.Sources;
+                using Koan.Data.Core;
                 using Koan.Data.Vector.Connector.Weaviate;
                 using Microsoft.Extensions.Configuration;
                 using Microsoft.Extensions.DependencyInjection;
@@ -513,26 +517,45 @@ public sealed class SemanticActivationManifestBuildTests
                 services.AddLogging();
                 services.AddSingleton<IConfiguration>(configuration);
                 services.AddSingleton<IServiceDiscoveryCoordinator>(discovery);
+                services.AddSingleton(new DataSourceRegistry());
                 new Koan.Data.Vector.Connector.Weaviate.Initialization.WeaviateVectorModule().Register(services);
 
                 using var provider = services.BuildServiceProvider();
-                try
-                {
-                    _ = provider.GetRequiredService<IOptions<WeaviateOptions>>().Value;
-                    return 2;
-                }
-                catch (InvalidOperationException exception)
-                {
-                    if (!exception.Message.Contains("Weaviate explicit Zen Garden intent", StringComparison.Ordinal)
-                        || discovery.AutomaticCalls != 0
-                        || discovery.RequiredCalls != 1)
-                    {
-                        return 3;
-                    }
 
-                    Console.WriteLine("WEAVIATE-EXPLICIT-REJECTED");
-                    return 0;
+                // Options are pure: the intent is carried as configured and nothing resolves it here.
+                var options = provider.GetRequiredService<IOptions<WeaviateOptions>>().Value;
+                if (options.Endpoint != "zen-garden://weaviate" || discovery.AutomaticCalls != 0 || discovery.RequiredCalls != 0)
+                    return 2;
+
+                // The source node carries the intent as its route; the host's graph resolves it at reach.
+                var source = provider.GetRequiredService<WeaviateVectorAdapterFactory>().DeclareSource(
+                    provider,
+                    new DataSourcePlan("Default", "weaviate", StorageLifecycle.Managed, DataSourceAccess.ReadWrite, "default", "weaviate"));
+                if (source.Route != "zen-garden://weaviate")
+                    return 3;
+
+                using var graph = new AdapterGraph(TimeProvider.System, configuration: configuration, discovery: discovery);
+                var node = graph.Declare(new NodeDeclaration("vector:weaviate:Default", "vector")
+                {
+                    Route = source.Route,
+                    DiscoveryService = source.DiscoveryService,
+                    Owner = source.Owner,
+                    Profile = source.Profile ?? new AdapterProfile()
+                });
+                await node.Recheck();
+
+                if (node.Status.Reason != AdapterReason.Misconfigured
+                    || !node.Status.Message.Contains("explicit intent", StringComparison.Ordinal)
+                    || node.Status.Message.Contains("absolute HTTP", StringComparison.Ordinal)
+                    || discovery.AutomaticCalls != 0
+                    || discovery.RequiredCalls != 1)
+                {
+                    Console.WriteLine($"{node.Status.Reason}: {node.Status.Message} (automatic {discovery.AutomaticCalls}, required {discovery.RequiredCalls})");
+                    return 4;
                 }
+
+                Console.WriteLine("WEAVIATE-EXPLICIT-REJECTED");
+                return 0;
 
                 sealed class ProbeDiscoveryCoordinator : IServiceDiscoveryCoordinator
                 {

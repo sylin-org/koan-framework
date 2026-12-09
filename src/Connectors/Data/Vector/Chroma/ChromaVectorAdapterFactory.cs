@@ -1,10 +1,8 @@
 using Koan.Core;
 using Koan.Core.Failures;
-using Koan.Core.Http;
 using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Core.Routes;
-using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
@@ -33,10 +31,17 @@ namespace Koan.Data.Vector.Connector.Chroma;
     LocalPort = 8000, LocalPattern = "http://{host}:{port}")]
 public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourceNodeFactory
 {
+    private static readonly NameGrammar Grammar = new()
+    {
+        MaxBytes = 63,
+        Casing = NameCasing.AsIs,
+        AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+    };
+
     private readonly IConfiguration _configuration;
     private readonly DataSourceRegistry _sources;
     private readonly ChromaOptions _options;
-    private readonly HttpProfile _httpProfile;
+    private readonly HttpSource _source;
 
     public ChromaVectorAdapterFactory(
         IConfiguration configuration,
@@ -47,7 +52,7 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         ArgumentNullException.ThrowIfNull(options);
         _options = Validate(options.Value);
-        _httpProfile = ChromaHttp.CreateProfile(_options);
+        _source = new HttpSource(this, configuration, sources, Source(_options));
 
         StoreProfile = new StoreProfile(
             singleWriterProcess: false,
@@ -66,15 +71,9 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
 
     public string Provider => Infrastructure.Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => Infrastructure.Constants.Provider.Aliases;
+    public NameGrammar Names => Grammar;
     public StoreProfile StoreProfile { get; }
     public VectorProfile VectorProfile { get; }
-
-    public NameGrammar Names { get; } = new()
-    {
-        MaxBytes = 63,
-        Casing = NameCasing.AsIs,
-        AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-    };
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
@@ -84,51 +83,23 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "-_" }
     };
 
+    // A source whose tenant or database is blank declares a node that fails validation, before its route is read.
     public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
     {
-        ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
-
-        var (endpoint, isAuto, tenant, database, apiKey, error) = ResolveRoute(plan.Source);
-        if (error is not null)
-        {
-            return new DataSourceNodeDescriptor
+        return Placement(plan.Source).Error is { } error
+            ? new DataSourceNodeDescriptor
             {
-                Route = null,
-                Owner = null,
-                Profile = new AdapterProfile
-                {
-                    Names = Names,
-                    Timeout = TimeSpan.FromSeconds(5)
-                },
+                Profile = new AdapterProfile { Names = Grammar, Timeout = _source.Declaration.ProbeTimeout },
                 Lifecycle = new DataLifecycleSteps(
                     Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
                         AdapterReason.Misconfigured,
                         error.Message,
-                        "Configure a valid Chroma http(s) endpoint, tenant, and database, or set 'auto'.",
+                        "Configure a non-blank Chroma tenant and database.",
                         untilChanged: true,
                         error: () => error)))
-            };
-        }
-
-        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        return new DataSourceNodeDescriptor
-        {
-            Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
-            DiscoveryService = Provider,
-            Owner = new ChromaSourceProbe(_configuration, time, _httpProfile, apiKey),
-            Profile = new AdapterProfile
-            {
-                Names = Names,
-                Timeout = TimeSpan.FromSeconds(5),
-                Credential = CredentialResolver.Optional.FromOptions(
-                    Infrastructure.Constants.Configuration.Keys.ApiKey,
-                    apiKey),
-                Http = _httpProfile
-            },
-            ProvisionConsent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
-                || ParseConsent(plan.Settings, "AllowProductionDdl")
-        };
+            }
+            : _source.Declare(services, plan);
     }
 
     public IVectorStore<TKey> CreateStore<TEntity, TKey>(
@@ -141,98 +112,33 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
 
-        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        var name = string.IsNullOrWhiteSpace(plan.Source) ? "Default" : plan.Source;
-        var tenant = Setting(name, "Tenant", _options.Tenant);
-        var database = Setting(name, "Database", _options.Database);
-        if (string.IsNullOrWhiteSpace(tenant)) throw new InvalidOperationException("Chroma tenant must not be blank.");
-        if (string.IsNullOrWhiteSpace(database)) throw new InvalidOperationException("Chroma database must not be blank.");
-
-        return new ChromaStore<TKey>(() => ResolveHttp(binding, name, time), tenant, database);
-    }
-
-    internal static bool IsAuto(string? value) =>
-        string.IsNullOrWhiteSpace(value) ||
-        string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Automatic, StringComparison.OrdinalIgnoreCase);
-
-    internal static Uri NormalizeEndpoint(string? endpoint)
-    {
-        if (!Uri.TryCreate(endpoint?.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-        {
-            throw new InvalidOperationException(
-                $"Chroma endpoint '{endpoint}' must be an absolute HTTP or HTTPS URI.");
-        }
-
-        var builder = new UriBuilder(uri)
-        {
-            Path = uri.AbsolutePath.TrimEnd('/') + "/",
-            Query = string.Empty,
-            Fragment = string.Empty
-        };
-        return builder.Uri;
-    }
-
-    private (Uri? Endpoint, bool IsAuto, string Tenant, string Database, string? ApiKey, InvalidOperationException? Error)
-        ResolveRoute(string source)
-    {
-        var name = string.IsNullOrWhiteSpace(source) ? "Default" : source;
-        var rawEndpoint = AdapterConnectionResolver.ResolveRoutedConnection(
-            _configuration, _sources, Provider, name, _options.Endpoint, this);
-        var apiKey = AdapterConnectionResolver.GetSourceSetting(
-            _configuration, _sources, Provider, name, "ApiKey", _options.ApiKey ?? string.Empty, this);
-        var tenant = Setting(name, "Tenant", _options.Tenant);
-        var database = Setting(name, "Database", _options.Database);
-        var normalizedKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey;
-
-        if (string.IsNullOrWhiteSpace(tenant))
-            return (null, false, tenant, database, normalizedKey, new InvalidOperationException("Chroma tenant must not be blank."));
-        if (string.IsNullOrWhiteSpace(database))
-            return (null, false, tenant, database, normalizedKey, new InvalidOperationException("Chroma database must not be blank."));
-
-        if (IsAuto(rawEndpoint))
-            return (null, true, tenant, database, normalizedKey, null);
-
-        try
-        {
-            return (NormalizeEndpoint(rawEndpoint), false, tenant, database, normalizedKey, null);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return (null, false, tenant, database, normalizedKey, ex);
-        }
-    }
-
-    private AdapterHttp ResolveHttp(IDataStoreBinding? binding, string source, TimeProvider time)
-    {
-        if (binding?.SourceNode.Http is { } bound)
-            return bound;
-
-        var (endpoint, _, _, _, apiKey, error) = ResolveRoute(source);
+        var (tenant, database, error) = Placement(plan.Source);
         if (error is not null) throw error;
 
-        if (endpoint is null &&
-            binding?.SourceNode.Route is { Length: > 0 } nodeRoute &&
-            !IsAuto(nodeRoute))
-        {
-            endpoint = NormalizeEndpoint(nodeRoute);
-        }
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        return new ChromaStore<TKey>(() => _source.Http(binding, plan.Source, time), tenant, database);
+    }
 
-        if (endpoint is null)
-        {
-            throw new InvalidOperationException(
-                $"Chroma source '{source}' has not resolved an endpoint route yet.");
-        }
+    internal static HttpSourceDeclaration Source(ChromaOptions options) => new(
+        "Chroma",
+        Infrastructure.Constants.Configuration.Section,
+        options.Endpoint,
+        options.ApiKey,
+        ChromaHttp.CreateProfile(options),
+        Infrastructure.Constants.HeartbeatPath,
+        Grammar);
 
-        var secret = binding?.SourceNode.Credential;
-        if (secret is null)
-        {
-            CredentialResolver.Optional
-                .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, apiKey)
-                .TryResolve(_configuration, out secret, out _);
-        }
-
-        return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
+    // Chroma's own placement: the tenant and database a source's collections live in.
+    private (string Tenant, string Database, InvalidOperationException? Error) Placement(string? source)
+    {
+        var name = string.IsNullOrWhiteSpace(source) ? "Default" : source;
+        var tenant = Setting(name, "Tenant", _options.Tenant);
+        var database = Setting(name, "Database", _options.Database);
+        if (string.IsNullOrWhiteSpace(tenant))
+            return (tenant, database, new InvalidOperationException("Chroma tenant must not be blank."));
+        if (string.IsNullOrWhiteSpace(database))
+            return (tenant, database, new InvalidOperationException("Chroma database must not be blank."));
+        return (tenant, database, null);
     }
 
     private string Setting(string source, string key, string fallback) =>
@@ -241,8 +147,6 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
     private static ChromaOptions Validate(ChromaOptions value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (!IsAuto(value.Endpoint))
-            _ = NormalizeEndpoint(value.Endpoint);
         if (string.IsNullOrWhiteSpace(value.Tenant)) throw new InvalidOperationException("Chroma tenant must not be blank.");
         if (string.IsNullOrWhiteSpace(value.Database)) throw new InvalidOperationException("Chroma database must not be blank.");
         if (value.TimeoutSeconds <= 0) throw Invalid(nameof(value.TimeoutSeconds));
@@ -253,78 +157,6 @@ public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourc
         return value;
     }
 
-    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key) =>
-        settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
-
     private static InvalidOperationException Invalid(string name) =>
         new($"ChromaOptions.{name} must be greater than zero.");
-}
-
-internal sealed class ChromaSourceProbe(
-    IConfiguration configuration,
-    TimeProvider time,
-    HttpProfile httpProfile,
-    string? fallbackApiKey) : IAdapterProbe
-{
-    private const string Correction =
-        "Verify Chroma is running and reachable, and check Koan:Data:Chroma:Endpoint and ApiKey.";
-
-    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        if (ChromaVectorAdapterFactory.IsAuto(route))
-        {
-            return ProbeResult.Failed(
-                AdapterReason.MissingDependency,
-                "Chroma endpoint is set to 'auto' and no backing instance was discovered.",
-                Correction);
-        }
-
-        Uri endpoint;
-        try
-        {
-            endpoint = ChromaVectorAdapterFactory.NormalizeEndpoint(route);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return ProbeResult.Failed(AdapterReason.Misconfigured, ex.Message, Correction);
-        }
-
-        CredentialResolver.Optional
-            .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, fallbackApiKey)
-            .TryResolve(configuration, out var secret, out _);
-
-        using var http = AdapterHttp.Create(
-            httpProfile with { Retry = RetrySchedule.None },
-            endpoint,
-            secret,
-            time);
-
-        try
-        {
-            using var request = ChromaHttp.JsonRequest(HttpMethod.Get, Infrastructure.Constants.HeartbeatPath, null);
-            using var response = await http.Send(request, RetryScope.Never, neverCapture: true, ct: ct)
-                .ConfigureAwait(false);
-            return ProbeResult.Reached("Chroma answered /api/v2/heartbeat.");
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            return ProbeResult.Failed(
-                AdapterReason.Unreachable,
-                "Chroma did not answer /api/v2/heartbeat before the probe timeout.",
-                Correction);
-        }
-        catch (AdapterFailureException ex)
-        {
-            var reason = ex.Kind switch
-            {
-                AdapterFailureKind.Unauthenticated or AdapterFailureKind.Forbidden => AdapterReason.Unauthenticated,
-                AdapterFailureKind.InvalidRequest => AdapterReason.Misconfigured,
-                _ => AdapterReason.Unreachable
-            };
-            return ProbeResult.Failed(
-                reason,
-                $"Chroma health probe failed ({ex.NativeCode ?? ex.Kind.ToString()}).",
-                Correction);
-        }
-    }
 }

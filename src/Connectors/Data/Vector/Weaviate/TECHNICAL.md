@@ -10,9 +10,12 @@ The adapter has four runtime responsibilities:
 ## Placement and discovery
 
 An explicit HTTP endpoint is authoritative. `auto` uses the service-discovery coordinator and may fall back to the
-local default when no healthy candidate wins. A `zen-garden://...` connection intent is different: the options owner
-parses it directly, requests required resolution from the coordinator, and fails before
-connector I/O when no matching ready offering exists. Required intent never enters the autonomous fallback branch.
+local default when no healthy candidate wins. A `zen-garden://...` connection intent is different. Options stay pure
+and carry it as configured; the HTTP source tool hands it to the source node as its route, and the host's node graph
+resolves it at reach (`AdapterGraph`, through `IServiceDiscoveryCoordinator.ResolveServiceIntent`), beside `auto`. When
+no matching ready offering exists the node is `Misconfigured` with the explicit-intent diagnosis, before any probe or
+connector I/O. Required intent never enters the autonomous fallback branch. Stores send through the node's resolved
+route.
 
 ## Physical shape
 

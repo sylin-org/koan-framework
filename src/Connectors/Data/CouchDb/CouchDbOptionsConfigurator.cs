@@ -1,5 +1,6 @@
 using Koan.Core;
 using Koan.Data.Adapters.Configuration;
+using Koan.Data.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -41,7 +42,7 @@ internal sealed class CouchDbOptionsConfigurator(
     {
         foreach (var candidate in candidates)
         {
-            if (!CouchDbEndpoint.IsAuto(candidate))
+            if (!HttpSource.IsAuto(candidate))
                 return candidate!.Trim();
         }
         return null;

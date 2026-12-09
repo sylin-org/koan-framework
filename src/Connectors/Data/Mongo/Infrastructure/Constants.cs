@@ -22,7 +22,6 @@ internal static class Constants
     internal static class Configuration
     {
         internal const string Auto = "auto";
-        internal const string ZenGardenPrefix = "zen-garden://";
         internal const string Section = "Koan:Data:Mongo";
         internal const string ConnectionString = Section + ":ConnectionString";
         internal const string Database = Section + ":Database";

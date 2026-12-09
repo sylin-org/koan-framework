@@ -8,10 +8,6 @@ namespace Koan.Data.Connector.CouchDb;
 /// </summary>
 internal static class CouchDbEndpoint
 {
-    public static bool IsAuto(string? value)
-        => string.IsNullOrWhiteSpace(value) ||
-           string.Equals(value.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
-
     public static (Uri HttpEndpoint, string? UserId, string? Password) Parse(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);

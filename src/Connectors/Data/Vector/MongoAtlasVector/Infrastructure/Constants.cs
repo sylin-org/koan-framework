@@ -16,7 +16,6 @@ internal static class Constants
     {
         internal const string Section = "Koan:Data:MongoAtlasVector";
         internal const string Automatic = "auto";
-        internal const string ZenGardenPrefix = "zen-garden://";
         internal const string PairedConnectionString = "Koan:Data:Mongo:ConnectionString";
         internal const string PairedStandardConnectionString = "ConnectionStrings:Mongo";
         internal const string DisableMongoAutoDetection = "Koan:Data:Mongo:DisableAutoDetection";

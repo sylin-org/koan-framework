@@ -69,11 +69,17 @@ public sealed class MongoAtlasVectorAdapterFactory(
 
         var connection = ConnectionString(services, plan.Source);
         var usesSharedAuto = MongoAdapter.IsAuto(connection);
+        // An explicit intent is this source's own placement: the graph resolves it at reach, never by automatic discovery.
+        var intent = !usesSharedAuto && MongoAdapter.IsUnresolved(connection);
         string route;
         string? password = null;
         if (usesSharedAuto)
         {
             route = Infrastructure.Constants.Configuration.Automatic;
+        }
+        else if (intent)
+        {
+            route = connection.Trim();
         }
         else if (MongoAdapter.TrySanitizeRoute(connection, out var sanitized, out password))
         {
@@ -102,8 +108,8 @@ public sealed class MongoAtlasVectorAdapterFactory(
         return new DataSourceNodeDescriptor
         {
             Route = route,
-            DiscoveryService = usesSharedAuto ? MongoAdapter.NodeId : null,
-            Owner = new MongoAtlasVectorSourceProbe(_clients, usesSharedAuto ? null : connection, route, _options.Database),
+            DiscoveryService = usesSharedAuto || intent ? MongoAdapter.NodeId : null,
+            Owner = new MongoAtlasVectorSourceProbe(_clients, usesSharedAuto || intent ? null : connection, route, _options.Database),
             Dependencies = usesSharedAuto ? [NodeDependency.On(MongoAdapter.NodeId)] : [],
             Profile = new AdapterProfile
             {
@@ -125,9 +131,17 @@ public sealed class MongoAtlasVectorAdapterFactory(
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
+        var connection = ConnectionString(services, plan.Source);
+        if (MongoAdapter.IsUnresolved(connection) &&
+            binding?.SourceNode?.Route is { Length: > 0 } resolved &&
+            !MongoAdapter.IsUnresolved(resolved))
+        {
+            connection = resolved;
+        }
+
         return new MongoAtlasVectorStore<TKey>(
             _clients,
-            ConnectionString(services, plan.Source),
+            connection,
             _options.Database,
             _options);
     }

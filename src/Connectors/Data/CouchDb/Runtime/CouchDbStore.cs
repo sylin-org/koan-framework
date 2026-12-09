@@ -25,7 +25,7 @@ internal sealed record CouchDbRoute(
     string DatabasePrefix,
     string? UserId,
     string? Password,
-    bool IsAuto,
+    string? Unresolved,
     DataSourcePlan Policy);
 
 internal sealed class CouchDbStore<TEntity, TKey>(
@@ -57,7 +57,7 @@ internal sealed class CouchDbStore<TEntity, TKey>(
     public int? MaxItems => null;
     bool IBulkWrite<TEntity, TKey>.ReportsItemOutcomes => true;
     bool IBulkRemove<TKey>.ReportsItemOutcomes => true;
-    bool IDataTargetLifecycle.ProvisionConsent => ParseConsent(route.Policy.Settings);
+    bool IDataTargetLifecycle.ProvisionConsent => HttpSource.Consents(route.Policy.Settings);
 
     public FilterSupport FilterSupport => CouchDbMangoSpelling<TKey>.MangoSupport;
     public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
@@ -760,10 +760,6 @@ internal sealed class CouchDbStore<TEntity, TKey>(
         }
         return distinct;
     }
-
-    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings)
-        => (settings.TryGetValue("AllowProductionProvisioning", out var a) && bool.TryParse(a, out var aa) && aa)
-        || (settings.TryGetValue("AllowProductionDdl", out var b) && bool.TryParse(b, out var ab) && ab);
 
     private static TResult ConvertInstructionResult<TResult>(long count)
     {

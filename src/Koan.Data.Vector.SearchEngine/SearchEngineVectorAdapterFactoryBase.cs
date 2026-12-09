@@ -1,8 +1,6 @@
-using Koan.Core.Failures;
-using Koan.Core.Http;
+using System.Text;
 using Koan.Core.Naming;
-using Koan.Core.Nodes;
-using Koan.Core.Routes;
+using Koan.Core.Http;
 using Koan.Core.Security;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
@@ -23,11 +21,19 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
     IDataSourceNodeFactory
     where TOptions : SearchEngineVectorOptions
 {
+    private static readonly NameGrammar Grammar = new()
+    {
+        MaxBytes = 200,
+        Casing = NameCasing.Lower,
+        AllowedCharacters = "abcdefghijklmnopqrstuvwxyz0123456789-_."
+    };
+
     private readonly IConfiguration _configuration;
     private readonly DataSourceRegistry _sources;
     private readonly TOptions _options;
     private readonly ISearchEngineVectorDialect _dialect;
-    private readonly HttpProfile _defaultHttpProfile;
+    private readonly HttpSource _source;
+    private readonly HttpSourceDeclaration _basic;
 
     protected SearchEngineVectorAdapterFactoryBase(
         IConfiguration configuration,
@@ -39,8 +45,23 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         ArgumentNullException.ThrowIfNull(options);
         _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
-        _options = Validate(options.Value, dialect);
-        _defaultHttpProfile = SearchEngineHttp.CreateProfile(_options);
+        _options = Validate(options.Value);
+
+        // Section is a constant of the derived connector, so reading it here is safe.
+        var declaration = new HttpSourceDeclaration(
+            dialect.DisplayName,
+            Section,
+            _options.Endpoint,
+            _options.ApiKey,
+            SearchEngineHttp.CreateProfile(_options),
+            SearchEngineConstants.HealthPath,
+            Grammar);
+        _source = new HttpSource(this, configuration, sources, declaration);
+        _basic = declaration with
+        {
+            Http = SearchEngineHttp.CreateProfile(_options, BasicScheme),
+            CredentialSetting = "Password"
+        };
 
         StoreProfile = new StoreProfile(
             singleWriterProcess: false,
@@ -57,18 +78,14 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
             reportsWriteOutcomes: true);
     }
 
+    private const string BasicScheme = "Basic";
+
     public string Provider => _dialect.ProviderName;
     public abstract IReadOnlyCollection<string> Aliases { get; }
     protected abstract string Section { get; }
+    public NameGrammar Names => Grammar;
     public StoreProfile StoreProfile { get; }
     public VectorProfile VectorProfile { get; }
-
-    public NameGrammar Names { get; } = new()
-    {
-        MaxBytes = 200,
-        Casing = NameCasing.Lower,
-        AllowedCharacters = "abcdefghijklmnopqrstuvwxyz0123456789-_."
-    };
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
@@ -78,52 +95,22 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "-._" }
     };
 
+    // A source with an API key, or with no credential, is the HTTP source tool's own. A source that names a user and no
+    // key signs in with Basic: its node carries the Basic profile, credential and probe instead.
     public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
 
-        var (endpoint, isAuto, credentialResolver, credentialScheme, error) = ResolveRoute(plan.Source);
-        if (error is not null)
-        {
-            return new DataSourceNodeDescriptor
-            {
-                Route = null,
-                Owner = null,
-                Profile = new AdapterProfile
-                {
-                    Names = Names,
-                    Timeout = TimeSpan.FromSeconds(5)
-                },
-                Lifecycle = new DataLifecycleSteps(
-                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
-                        AdapterReason.Misconfigured,
-                        error.Message,
-                        $"Configure a valid {_dialect.DisplayName} http(s) endpoint or set 'auto'.",
-                        untilChanged: true,
-                        error: () => error)))
-            };
-        }
+        var node = _source.Declare(services, plan);
+        if (node.Owner is null || BasicToken(plan.Source) is not { } token)
+            return node;
 
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        var profile = string.Equals(credentialScheme, "ApiKey", StringComparison.Ordinal)
-            ? _defaultHttpProfile
-            : _defaultHttpProfile with { CredentialScheme = credentialScheme };
-
-        return new DataSourceNodeDescriptor
+        return node with
         {
-            Route = isAuto ? SearchEngineConstants.Automatic : endpoint!.ToString(),
-            DiscoveryService = Provider,
-            Owner = new SearchEngineSourceProbe(_configuration, time, profile, credentialResolver, _dialect.DisplayName, Section),
-            Profile = new AdapterProfile
-            {
-                Names = Names,
-                Timeout = TimeSpan.FromSeconds(5),
-                Credential = credentialResolver,
-                Http = profile
-            },
-            ProvisionConsent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
-                || ParseConsent(plan.Settings, "AllowProductionDdl")
+            Owner = new HttpSourceProbe(_basic, _configuration, time, token),
+            Profile = node.Profile! with { Credential = BasicCredential(token), Http = _basic.Http }
         };
     }
 
@@ -138,65 +125,48 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
         ArgumentNullException.ThrowIfNull(plan);
 
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
-        return new SearchEngineStore<TKey>(() => ResolveHttp(binding, plan.Source, time), _options, _dialect);
+        return new SearchEngineStore<TKey>(() => Http(binding, plan.Source, time), _options, _dialect);
     }
 
-    private (Uri? Endpoint, bool IsAuto, CredentialResolver Credential, string Scheme, InvalidOperationException? Error)
-        ResolveRoute(string source)
+    // The bound node's client serves either credential. Unbound, a Basic source's client is built here, on the
+    // configured endpoint or the node's discovered route, because the tool's client sends the API key credential.
+    private AdapterHttp Http(IDataStoreBinding? binding, string? source, TimeProvider time)
     {
-        var name = string.IsNullOrWhiteSpace(source) ? "Default" : source;
-        var rawEndpoint = AdapterConnectionResolver.ResolveRoutedConnection(
+        if (binding?.SourceNode.Http is not null || BasicToken(source) is not { } token)
+            return _source.Http(binding, source, time);
+
+        var name = SourceName(source);
+        var configured = AdapterConnectionResolver.ResolveRoutedConnection(
             _configuration, _sources, Provider, name, _options.Endpoint, this);
-        var (resolver, scheme) = SearchEngineHttp.BuildCredential(
-            Section,
-            Setting(name, "ApiKey", _options.ApiKey),
-            Setting(name, "Username", _options.Username),
-            Setting(name, "Password", _options.Password));
-
-        if (SearchEngineHttp.IsAuto(rawEndpoint))
-            return (null, true, resolver, scheme, null);
-
-        try
-        {
-            return (SearchEngineHttp.NormalizeEndpoint(rawEndpoint, _dialect.DisplayName), false, resolver, scheme, null);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return (null, false, resolver, scheme, ex);
-        }
-    }
-
-    private AdapterHttp ResolveHttp(IDataStoreBinding? binding, string source, TimeProvider time)
-    {
-        if (binding?.SourceNode.Http is { } bound)
-            return bound;
-
-        var (endpoint, _, resolver, scheme, error) = ResolveRoute(source);
-        if (error is not null) throw error;
-
-        if (endpoint is null &&
-            binding?.SourceNode.Route is { Length: > 0 } nodeRoute &&
-            !SearchEngineHttp.IsAuto(nodeRoute))
-        {
-            endpoint = SearchEngineHttp.NormalizeEndpoint(nodeRoute, _dialect.DisplayName);
-        }
-
-        if (endpoint is null)
-        {
-            throw new InvalidOperationException(
-                $"{_dialect.DisplayName} source '{source}' has not resolved an endpoint route yet.");
-        }
+        var route = !HttpSource.IsUnresolved(configured) ? configured
+            : binding?.SourceNode.Route is { Length: > 0 } discovered && !HttpSource.IsUnresolved(discovered) ? discovered
+            : throw new InvalidOperationException(
+                $"{_dialect.DisplayName} source '{name}' has not resolved an endpoint route yet.");
 
         var secret = binding?.SourceNode.Credential;
         if (secret is null)
-            resolver.TryResolve(_configuration, out secret, out _);
-
-        var profile = string.Equals(scheme, "ApiKey", StringComparison.Ordinal)
-            ? _defaultHttpProfile
-            : _defaultHttpProfile with { CredentialScheme = scheme };
-
-        return AdapterHttp.Create(profile, endpoint, secret, time);
+            BasicCredential(token).TryResolve(_configuration, out secret, out _);
+        return AdapterHttp.Create(_basic.Http, HttpSource.NormalizeEndpoint(route, _dialect.DisplayName), secret, time);
     }
+
+    // The Basic token of a source that names a user and no API key, or null when the tool's key credential serves.
+    private string? BasicToken(string? source)
+    {
+        var name = SourceName(source);
+        if (Setting(name, "ApiKey", _options.ApiKey) is not null ||
+            Setting(name, "Username", _options.Username) is not { } user)
+        {
+            return null;
+        }
+
+        var password = Setting(name, "Password", _options.Password) ?? string.Empty;
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}"));
+    }
+
+    private CredentialResolver BasicCredential(string token) =>
+        CredentialResolver.Optional.FromOptions($"{Section}:{_basic.CredentialSetting}", token);
+
+    private static string SourceName(string? source) => string.IsNullOrWhiteSpace(source) ? "Default" : source;
 
     private string? Setting(string source, string key, string? fallback)
     {
@@ -205,12 +175,10 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
         return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    private static TOptions Validate(TOptions value, ISearchEngineVectorDialect dialect)
+    private static TOptions Validate(TOptions value)
     {
         ArgumentNullException.ThrowIfNull(value);
         var optionsName = typeof(TOptions).Name;
-        if (!SearchEngineHttp.IsAuto(value.Endpoint))
-            _ = SearchEngineHttp.NormalizeEndpoint(value.Endpoint, dialect.DisplayName);
         if (value.TimeoutSeconds <= 0) throw Invalid(optionsName, nameof(value.TimeoutSeconds));
         if (value.MaxMetadataBytesPerPoint <= 0) throw Invalid(optionsName, nameof(value.MaxMetadataBytesPerPoint));
         if (value.MaxBatchPoints <= 0) throw Invalid(optionsName, nameof(value.MaxBatchPoints));
@@ -220,9 +188,6 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> :
         if (value.MaxResponseBytes <= 0) throw Invalid(optionsName, nameof(value.MaxResponseBytes));
         return value;
     }
-
-    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key) =>
-        settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 
     private static InvalidOperationException Invalid(string optionsName, string name) =>
         new($"{optionsName}.{name} must be greater than zero.");

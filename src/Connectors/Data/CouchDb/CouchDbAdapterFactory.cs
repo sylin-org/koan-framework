@@ -22,6 +22,9 @@ using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.CouchDb;
 
+// CouchDB takes only the auto route and the provisioning consent from the HTTP source tool. Its route is its own: a
+// couchdb:// or http(s) endpoint may carry the user and password, the source signs in with Basic, the probe asks _up
+// as that user, and each binding keeps one client with its database prefix (CouchDbEndpoint, CouchDbRoute).
 [ProviderPriority(Constants.Priority)]
 [KoanService(ServiceKind.Database, shortCode: Constants.Provider, name: Constants.DisplayName,
     DeploymentKind = DeploymentKind.External,
@@ -69,7 +72,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
     {
         ArgumentNullException.ThrowIfNull(candidate);
         var raw = candidate.Get("Endpoint") ?? candidate.Require("ConnectionString");
-        if (CouchDbEndpoint.IsAuto(raw))
+        if (HttpSource.IsAuto(raw))
             throw new ArgumentException("CouchDB candidate setup requires a concrete http(s) or couchdb:// endpoint.");
 
         var parsed = CouchDbEndpoint.Parse(raw);
@@ -114,12 +117,9 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
             };
         }
 
-        var consent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
-            || ParseConsent(plan.Settings, "AllowProductionDdl");
-
         return new DataSourceNodeDescriptor
         {
-            Route = route.IsAuto ? "auto" : route.HttpEndpoint!.ToString(),
+            Route = route.Unresolved ?? route.HttpEndpoint!.ToString(),
             DiscoveryService = Constants.Provider,
             Owner = new CouchDbSourceProbe(
                 services.GetRequiredService<IConfiguration>(),
@@ -135,7 +135,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
                     route.Password),
                 Http = CouchDbClient.HttpProfile
             },
-            ProvisionConsent = consent
+            ProvisionConsent = HttpSource.Consents(plan.Settings)
         };
     }
 
@@ -163,7 +163,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source);
-        var placement = route.IsAuto ? "auto" : route.HttpEndpoint?.ToString() ?? string.Empty;
+        var placement = route.Unresolved ?? route.HttpEndpoint?.ToString() ?? string.Empty;
         return DataSourceRegistry.IdentityOf($"{Provider}\n{placement}\n{route.DatabasePrefix}");
     }
 
@@ -192,8 +192,11 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
         Uri? baseUri = null;
         string? embeddedUser = null;
         string? embeddedPassword = null;
-        var isAuto = CouchDbEndpoint.IsAuto(configuredEndpoint);
-        if (!isAuto)
+        // auto or an explicit intent: the source node resolves it at reach, and a store reads the node's route.
+        var unresolved = HttpSource.IsAuto(configuredEndpoint) ? HttpSource.Automatic
+            : HttpSource.IsUnresolved(configuredEndpoint) ? configuredEndpoint!.Trim()
+            : null;
+        if (unresolved is null)
         {
             var parsed = CouchDbEndpoint.Parse(configuredEndpoint!);
             baseUri = parsed.HttpEndpoint;
@@ -219,14 +222,14 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
         if (string.IsNullOrEmpty(password))
             password = embeddedPassword;
 
-        var plan = registry.GetPlan(resolvedSource, Provider, isAuto ? "auto" : baseUri!.ToString());
+        var plan = registry.GetPlan(resolvedSource, Provider, unresolved ?? baseUri!.ToString());
         return new CouchDbRoute(
             resolvedSource,
             baseUri,
             database.Trim(),
             user,
             password,
-            isAuto,
+            unresolved,
             plan);
     }
 
@@ -240,7 +243,7 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
             return bound;
 
         var uri = route.HttpEndpoint
-            ?? (binding.SourceNode.Route is { Length: > 0 } resolved && !CouchDbEndpoint.IsAuto(resolved)
+            ?? (binding.SourceNode.Route is { Length: > 0 } resolved && !HttpSource.IsUnresolved(resolved)
                 ? CouchDbEndpoint.Parse(resolved).HttpEndpoint
                 : throw new InvalidOperationException(
                     $"CouchDB source '{route.Source}' has not resolved an endpoint route yet."));
@@ -258,9 +261,6 @@ public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFa
             .TryResolve(configuration, out var secret, out _);
         return secret;
     }
-
-    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
-        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 }
 
 internal sealed class CouchDbSourceProbe(IConfiguration configuration, TimeProvider time, string? fallbackUser, string? fallbackPassword) : IAdapterProbe
@@ -270,7 +270,7 @@ internal sealed class CouchDbSourceProbe(IConfiguration configuration, TimeProvi
 
     public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        if (CouchDbEndpoint.IsAuto(route))
+        if (HttpSource.IsAuto(route))
         {
             return ProbeResult.Failed(
                 AdapterReason.MissingDependency,

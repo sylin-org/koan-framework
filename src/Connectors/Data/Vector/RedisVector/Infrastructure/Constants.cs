@@ -30,7 +30,6 @@ internal static class Constants
         internal const string KeyPrefixEnd = "}:point:";
         internal const string MarkerPrefix = "koan:v:shape:";
         internal const string MarkerVersion = "koan-redis-vector-v2";
-        internal const string HealthProbeIndex = "__koan_vector_health_probe__";
         internal const string Id = "__koan_id";
         internal const string Storage = "__koan_storage";
         internal const string Scope = "__koan_scope";
@@ -49,6 +48,9 @@ internal static class Constants
     {
         internal const string Create = "FT.CREATE";
         internal const string Info = "FT.INFO";
+        internal const string List = "FT._LIST";
+        internal const string Command = "COMMAND";
+        internal const string CommandInfo = "INFO";
         internal const string Search = "FT.SEARCH";
     }
 

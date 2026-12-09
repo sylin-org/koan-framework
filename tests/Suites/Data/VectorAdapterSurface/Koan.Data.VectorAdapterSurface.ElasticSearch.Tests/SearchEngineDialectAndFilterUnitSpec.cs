@@ -13,6 +13,7 @@ using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.ElasticSearch;
 using Koan.Data.Vector.SearchEngine;
 using Koan.Data.Vector.Tools;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.ElasticSearch.Tests;
@@ -187,6 +188,33 @@ public sealed class SearchEngineDialectAndFilterUnitSpec
         Assert.Contains("resource_already_exists_exception", codes);
         Assert.Equal(AdapterFailureKind.Conflict, SearchEngineHttp.Failures.Classify("resource_already_exists_exception").Kind);
         Assert.Equal(AdapterFailureKind.NotFound, SearchEngineHttp.Failures.Classify("index_not_found_exception").Kind);
+    }
+
+    [Fact]
+    public void A_source_with_a_user_and_no_key_declares_a_Basic_node_and_a_key_declares_the_key_node()
+    {
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var plan = new Koan.Data.Abstractions.Sources.DataSourcePlan(
+            "Default", "elasticsearch", Koan.Data.Abstractions.Sources.StorageLifecycle.Managed, Koan.Data.Abstractions.Sources.DataSourceAccess.ReadWrite, "default", "default");
+
+        var basic = Factory(new ElasticSearchOptions { Endpoint = "http://127.0.0.1:9200", Username = "elastic", Password = "pw" })
+            .DeclareSource(services, plan);
+        Assert.Equal("Basic", basic.Profile!.Http!.CredentialScheme);
+        Assert.True(basic.Profile.Credential!.TryResolve(configuration, out var basicSecret, out _));
+        Assert.Equal(Convert.ToBase64String("elastic:pw"u8), basicSecret!.Reveal());
+        Assert.IsAssignableFrom<Koan.Core.Routes.IAdapterProbe>(basic.Owner);
+
+        var keyed = Factory(new ElasticSearchOptions { Endpoint = "http://127.0.0.1:9200", ApiKey = "key", Username = "elastic" })
+            .DeclareSource(services, plan);
+        Assert.Equal("ApiKey", keyed.Profile!.Http!.CredentialScheme);
+        Assert.True(keyed.Profile.Credential!.TryResolve(configuration, out var keySecret, out _));
+        Assert.Equal("key", keySecret!.Reveal());
+
+        static ElasticSearchVectorAdapterFactory Factory(ElasticSearchOptions options) => new(
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            new Koan.Data.Core.DataSourceRegistry(),
+            Microsoft.Extensions.Options.Options.Create(options));
     }
 
     private static JsonDocument Serialize(Action<Utf8JsonWriter> write)

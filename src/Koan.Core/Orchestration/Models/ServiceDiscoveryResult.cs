@@ -16,6 +16,10 @@ public sealed record AdapterDiscoveryResult
     /// <summary>What the selected route answered to its probe: reachable, or unauthenticated (the server is there and
     /// refused the credential). Null when the caller asked for no probe.</summary>
     public ProbeResult? Probe { get; init; }
+    /// <summary>True when a failed explicit intent cannot be satisfied by waiting (no discovery source for its scheme, or an
+    /// invalid intent): only a change of configuration or of the host's sources helps. False for a cause that may pass, such
+    /// as a source or offering not yet ready.</summary>
+    public bool UntilChanged { get; init; }
     public IDictionary<string, object>? Metadata { get; init; }
     public DateTime DiscoveredAt { get; init; } = DateTime.UtcNow;
 

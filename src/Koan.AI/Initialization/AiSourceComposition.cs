@@ -272,7 +272,7 @@ internal sealed class AiSourceComposition
         var placed = new string[routes.Count];
         for (var i = 0; i < routes.Count; i++)
         {
-            if (!(Uri.TryCreate(routes[i], UriKind.Absolute, out var intent) && Same(intent.Scheme, "zen-garden")))
+            if (!ServiceIntent.Is(routes[i]))
             {
                 placed[i] = routes[i];
                 continue;
