@@ -169,6 +169,8 @@ public sealed class StartKoanHostOwnershipSpec
             {
                 [KoanTestStores.ResidencyKey] = KoanTestStores.Memory,
                 [KoanTestDiscovery.Key] = KoanTestDiscovery.Off,
+                // Built directly, so it runs no background workers unless a spec asks for them.
+                ["Koan:BackgroundServices:Enabled"] = "false",
             })
             .Build());
         return services;

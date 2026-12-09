@@ -12,8 +12,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Relationships;
 
-[Collection(nameof(ParentCascadesAndTtlSpec))]
-[CollectionDefinition(nameof(ParentCascadesAndTtlSpec), DisableParallelization = true)]
 public sealed class ParentCascadesAndTtlSpec
 {
     private sealed class MutableTimeProvider(DateTimeOffset initial) : TimeProvider

@@ -10,8 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Relationships;
 
-[Collection(nameof(RelationshipQueryExecutorSpec))]
-[CollectionDefinition(nameof(RelationshipQueryExecutorSpec), DisableParallelization = true)]
 public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
 {
     private readonly IDisposable _hostFlow = AppHost.OpenFlow();

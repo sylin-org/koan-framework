@@ -6,8 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Querying;
 
-[Collection(nameof(ProjectionsAndAggregatesSpec))]
-[CollectionDefinition(nameof(ProjectionsAndAggregatesSpec), DisableParallelization = true)]
 public sealed class ProjectionsAndAggregatesSpec
 {
     [DataAdapter("inmemory")]

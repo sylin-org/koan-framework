@@ -7,8 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Relationships;
 
-[Collection(nameof(RelationshipPointwiseSpec))]
-[CollectionDefinition(nameof(RelationshipPointwiseSpec), DisableParallelization = true)]
 public sealed class RelationshipPointwiseSpec : IAsyncLifetime
 {
     private readonly IDisposable _hostFlow = AppHost.OpenFlow();

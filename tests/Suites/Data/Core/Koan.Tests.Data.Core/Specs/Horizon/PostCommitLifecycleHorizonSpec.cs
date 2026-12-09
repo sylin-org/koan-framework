@@ -11,8 +11,6 @@ namespace Koan.Tests.Data.Core.Specs.Horizon;
 /// <c>[Embed(Async = true)]</c> job submitted to <c>Default</c>) instead of failing as a mutation that expands to a second
 /// route after the Entity already saved.
 /// </summary>
-[Collection(nameof(PostCommitLifecycleHorizonSpec))]
-[CollectionDefinition(nameof(PostCommitLifecycleHorizonSpec), DisableParallelization = true)]
 public sealed class PostCommitLifecycleHorizonSpec
 {
     // Two adapters, so two physical routes: InMemory ("inmemory\nDefault") and the Json directory.

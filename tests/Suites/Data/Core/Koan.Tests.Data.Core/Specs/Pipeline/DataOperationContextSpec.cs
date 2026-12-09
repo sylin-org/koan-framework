@@ -18,8 +18,6 @@ namespace Koan.Tests.Data.Core.Specs.Pipeline;
 /// operation; the storage name the store asks for reads none, since it is issued from the bound container particles; and
 /// what the operation captured does not move when the ambient changes after its entry.
 /// </summary>
-[Collection(nameof(DataOperationContextSpec))]
-[CollectionDefinition(nameof(DataOperationContextSpec), DisableParallelization = true)]
 public sealed class DataOperationContextSpec
 {
     [DataAdapter("inmemory")]

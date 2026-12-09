@@ -7,8 +7,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Koan.Tests.Data.Core.Specs.Relationships;
 
-[Collection(nameof(RelationshipMetadataHostOwnershipSpec))]
-[CollectionDefinition(nameof(RelationshipMetadataHostOwnershipSpec), DisableParallelization = true)]
 public sealed class RelationshipMetadataHostOwnershipSpec
 {
     [Fact]

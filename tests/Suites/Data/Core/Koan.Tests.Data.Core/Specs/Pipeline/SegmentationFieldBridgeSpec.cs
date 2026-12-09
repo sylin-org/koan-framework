@@ -13,7 +13,6 @@ using Xunit;
 
 namespace Koan.Tests.Data.Core.Specs.Pipeline;
 
-[Collection("managed-field-registry")]
 public sealed class SegmentationFieldBridgeSpec
 {
     private sealed class Note

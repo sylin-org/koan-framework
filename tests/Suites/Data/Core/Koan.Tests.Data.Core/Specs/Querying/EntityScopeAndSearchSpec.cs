@@ -17,8 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Querying;
 
-[Collection(nameof(EntityScopeAndSearchSpec))]
-[CollectionDefinition(nameof(EntityScopeAndSearchSpec), DisableParallelization = true)]
 public sealed class EntityScopeAndSearchSpec
 {
     [DataAdapter("sqlite")]

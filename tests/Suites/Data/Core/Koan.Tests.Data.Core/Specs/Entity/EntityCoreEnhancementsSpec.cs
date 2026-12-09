@@ -17,8 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Entities;
 
-[Collection(nameof(EntityCoreEnhancementsSpec))]
-[CollectionDefinition(nameof(EntityCoreEnhancementsSpec), DisableParallelization = true)]
 public sealed class EntityCoreEnhancementsSpec
 {
     [Fact]

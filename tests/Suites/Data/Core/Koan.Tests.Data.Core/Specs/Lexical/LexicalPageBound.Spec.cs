@@ -11,8 +11,6 @@ namespace Koan.Tests.Data.Core.Specs.Lexical;
 /// <see cref="LexicalQuery"/> with the bound named; bounded <c>Entity.Search</c> enforces <see cref="LexicalQuery.MaximumSize"/>
 /// and runs cleanly on SQLite.
 /// </summary>
-[Collection(nameof(LexicalPageBoundSpec))]
-[CollectionDefinition(nameof(LexicalPageBoundSpec), DisableParallelization = true)]
 public sealed class LexicalPageBoundSpec
 {
     [DataAdapter("sqlite")]

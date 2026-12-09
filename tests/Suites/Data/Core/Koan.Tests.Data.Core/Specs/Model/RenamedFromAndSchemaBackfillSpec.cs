@@ -8,8 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Model;
 
-[Collection(nameof(RenamedFromAndSchemaBackfillSpec))]
-[CollectionDefinition(nameof(RenamedFromAndSchemaBackfillSpec), DisableParallelization = true)]
 public sealed class RenamedFromAndSchemaBackfillSpec
 {
     [DataAdapter("json")]

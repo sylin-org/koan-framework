@@ -18,8 +18,6 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// clear <see cref="NotSupportedException"/> naming the missing capability — not silently return empty
 /// or fall back to a degraded path.
 /// </summary>
-[Collection(nameof(QueryDispatchFailureSpec))]
-[CollectionDefinition(nameof(QueryDispatchFailureSpec), DisableParallelization = true)]
 public class QueryDispatchFailureSpec
 {
     public class Widget : Koan.Data.Core.Model.Entity

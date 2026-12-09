@@ -12,7 +12,6 @@ namespace Koan.Tests.Data.Core.Specs.Hosting;
 /// One process serves one host unless a flow says otherwise: hosts that overlap each enter their own, and an Entity static
 /// then runs that host's Lifecycle hooks and no other's, in parallel flows.
 /// </summary>
-[Collection(nameof(RepositoryHostOwnershipSpec))]
 public sealed class OverlappingHostEntrySpec
 {
     [Fact]

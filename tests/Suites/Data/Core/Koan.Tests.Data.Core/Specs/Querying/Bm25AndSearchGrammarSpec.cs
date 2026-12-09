@@ -7,8 +7,6 @@ using Xunit;
 
 namespace Koan.Tests.Data.Core.Specs.Querying;
 
-[Collection(nameof(Bm25AndSearchGrammarSpec))]
-[CollectionDefinition(nameof(Bm25AndSearchGrammarSpec), DisableParallelization = true)]
 public sealed class Bm25AndSearchGrammarSpec
 {
     [DataAdapter("inmemory")]

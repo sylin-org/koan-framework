@@ -17,8 +17,6 @@ namespace Koan.Tests.Data.Core.Specs.Lexical;
 /// filter fallback when the store does not advertise <c>query.lexical</c>, while the composition facts report the
 /// <c>Searchable</c> trait and native FTS capability when kept by SQLite/PostgreSQL.
 /// </summary>
-[Collection(nameof(LexicalDeclarationSpec))]
-[CollectionDefinition(nameof(LexicalDeclarationSpec), DisableParallelization = true)]
 public sealed class LexicalDeclarationSpec
 {
     public sealed class Article : Koan.Data.Core.Model.Entity

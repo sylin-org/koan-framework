@@ -9,8 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Hosting;
 
-[Collection(nameof(RepositoryHostOwnershipSpec))]
-[CollectionDefinition(nameof(RepositoryHostOwnershipSpec), DisableParallelization = true)]
 public sealed class RepositoryHostOwnershipSpec
 {
     [Fact]

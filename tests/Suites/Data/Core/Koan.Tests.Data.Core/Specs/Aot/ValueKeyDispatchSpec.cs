@@ -26,8 +26,6 @@ namespace Koan.Tests.Data.Core.Specs.Aot;
 /// they prove each rerouted path still behaves for value-type keys (<see cref="Guid"/>, <see cref="long"/>), and the
 /// preflight spec proves a missing-code failure is refused rather than passed.
 /// </summary>
-[Collection(nameof(ValueKeyDispatchSpec))]
-[CollectionDefinition(nameof(ValueKeyDispatchSpec), DisableParallelization = true)]
 public sealed class ValueKeyDispatchSpec
 {
     private sealed class MutableTimeProvider(DateTimeOffset initial) : TimeProvider

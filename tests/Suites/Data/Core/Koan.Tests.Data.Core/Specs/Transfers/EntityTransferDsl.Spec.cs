@@ -17,33 +17,26 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Transfers;
 
-public sealed class EntityTransferDslSpec
+/// <summary>
+/// The transfer DSL over a fake store. One host per shape (<see cref="TransferHosts"/>): every test resets the rows and
+/// the store's knobs, not the host. A test whose store declares a different capability boots a host of its own,
+/// because what a store declares compiles once per host.
+/// </summary>
+public sealed class EntityTransferDslSpec : IClassFixture<EntityTransferDslSpec.TransferHosts>
 {
-    private static readonly string[] Partitions =
-    [
-        "active",
-        "inactive",
-        "hot",
-        "archive",
-        "batch",
-        "dest",
-        "mirror",
-        "filtered",
-        "reporting",
-        "secondary"
-    ];
-
     private readonly ITestOutputHelper _output;
+    private readonly TransferHosts _hosts;
 
-    public EntityTransferDslSpec(ITestOutputHelper output)
+    public EntityTransferDslSpec(TransferHosts hosts, ITestOutputHelper output)
     {
+        _hosts = hosts ?? throw new ArgumentNullException(nameof(hosts));
         _output = output ?? throw new ArgumentNullException(nameof(output));
     }
 
     [Fact]
     public async Task Copy_ToPartition_CopiesFilteredEntities()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -85,7 +78,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Copy_Predicate_AppliesFilter()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -109,7 +102,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Move_DefaultStrategy_RemovesFromSource()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -149,7 +142,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Move_DeletesOnlyAfterCopyCompletes_WithBatchOfOne()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -189,7 +182,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Push_SynchronizesToTarget()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -213,7 +206,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Pull_SynchronizesBackToDefault()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -245,7 +238,7 @@ public sealed class EntityTransferDslSpec
         MirrorMode mode,
         TransferDirection written)
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -273,7 +266,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Bidirectional_UsesTimestampForResolution()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -306,7 +299,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Bidirectional_WithoutTimestamp_ReportsConflicts()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         runtime.BindHost();
@@ -335,7 +328,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Bidirectional_DoesNotPropagateDeletes()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -357,7 +350,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Bidirectional_PastTheConflictBound_FinishesAndReportsTheFirstConflicts()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -392,7 +385,7 @@ public sealed class EntityTransferDslSpec
     [InlineData(MirrorConflict.Latest)]
     public async Task Mirror_Bidirectional_TargetWinsWritesTheTargetRowIntact(MirrorConflict policy)
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -436,7 +429,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Latest_ComparesTheOnSaveTimestampNotTheCreationStamp()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -456,7 +449,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Latest_WithTwoOnSaveTimestamps_ReportsTheOverlapInsteadOfGuessing()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -480,7 +473,7 @@ public sealed class EntityTransferDslSpec
     [InlineData(MirrorMode.Pull)]
     public async Task Mirror_WithPredicate_RemovesReplicaRowsWhoseAuthoritativeRowLeftThePredicate(MirrorMode mode)
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -511,7 +504,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task To_WithSourceAndAdapter_ShouldThrow()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
 
         Action act = () => TransferTodo.Copy().To(source: "primary", adapter: "sqlite");
@@ -525,7 +518,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Transfer_EmptyPartition_NamesTheBaseSet_AndAnOmittedOneInherits()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -553,7 +546,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Transfer_NamingAnAdapterInsideAnAmbientSource_ReachesThatAdapter()
     {
-        await using var runtime = await CreateRuntime(settings: Archive);
+        var runtime = _hosts.Archive;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -572,7 +565,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Batch_BoundsProviderPagesAndDestinationWrites()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -607,7 +600,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Move_ARowDeletedBehindTheRead_DoesNotMakeTheMoveSkipTheNextRow()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -646,7 +639,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Move_ADeleteThatRemovesFewerRows_IsReportedAndTheRemainingBatchesRun()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -672,7 +665,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_ADeleteThatRemovesFewerRows_IsReported()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -701,7 +694,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Move_ARowEnteringThePredicateBehindTheRead_IsNotCopiedAndNothingIsReadTwice()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -752,7 +745,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Copy_AmbiguousDestinationFault_IsNotReplayed()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -785,9 +778,8 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Copy_MissingBoundedPaging_MaterializesTheSourceAndReportsIt()
     {
-        await using var runtime = await CreateRuntime();
+        await using var runtime = await CreateRuntime(unboundedTodos: true);
         var repository = runtime.Services.GetRequiredService<TransferAdapterFactory>().Repository<TransferTodo>();
-        repository.AdvertiseBoundedPaging = false;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -819,9 +811,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Run_TwiceOnOneBuilder_ReportsEachRunsOwnWarnings()
     {
-        await using var runtime = await CreateRuntime(settings: Archive);
-        var factory = runtime.Services.GetRequiredService<TransferAdapterFactory>();
-        factory.Repository<TransferTodo>().AdvertiseBoundedPaging = false;
+        await using var runtime = await CreateRuntime(settings: Archive, unboundedTodos: true);
         await Reset(runtime);
         runtime.BindHost();
 
@@ -842,7 +832,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Copy_CancellationBeforeCandidatePage_PreventsDestinationDispatch()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -869,7 +859,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Copy_StoreThatDoesNotPage_IsPagedByTheFramework()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -895,7 +885,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Copy_SameContext_IsNoOpBeforeProviderWork()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -921,7 +911,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Move_DestinationInheritingTheAmbientPartition_IsRefusedBeforeProviderWork()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -947,7 +937,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task MoveAndMirror_SameDeclaredContext_AreRefused()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -967,7 +957,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Push_RemovesReplicaOnlyIdentitiesAfterBoundedRead()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -1002,7 +992,7 @@ public sealed class EntityTransferDslSpec
     [InlineData(TransferKind.Mirror)]
     public async Task Transfer_KeepsStoredTimestampsByDefault(TransferKind kind)
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -1039,7 +1029,7 @@ public sealed class EntityTransferDslSpec
     [InlineData(TransferKind.Mirror)]
     public async Task Transfer_RunsNoLifecycleOrWriteStampsByDefault(TransferKind kind)
     {
-        await using var runtime = await CreateRuntime(HookedNote.Register);
+        var runtime = _hosts.Hooked;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -1066,7 +1056,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Transfer_WithSemanticFidelity_WritesEachRowAsASave()
     {
-        await using var runtime = await CreateRuntime(HookedNote.Register);
+        var runtime = _hosts.Hooked;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -1096,7 +1086,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Transfer_AuditCallbackRunsAsOrdinaryEntityWork()
     {
-        await using var runtime = await CreateRuntime(HookedNote.Register);
+        var runtime = _hosts.Hooked;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -1124,7 +1114,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Mirror_Bidirectional_ConvergesAndKeepsTheWinnersTimestamp()
     {
-        await using var runtime = await CreateRuntime();
+        var runtime = _hosts.Default;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -1193,7 +1183,7 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Copy_FromARouteWhoseWritesAreClosed_RunsAndMoveIsRefused()
     {
-        await using var runtime = await CreateRuntime(settings: Archive);
+        var runtime = _hosts.Archive;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -1229,39 +1219,47 @@ public sealed class EntityTransferDslSpec
         ["Koan:Data:Sources:Archive:ConnectionString"] = "archive"
     };
 
-    private static Task<DataCoreRuntimeFixture> CreateRuntime() => CreateRuntime(null);
-
     private static Task<DataCoreRuntimeFixture> CreateRuntime(
         Action? compose = null,
-        IReadOnlyDictionary<string, string?>? settings = null)
+        IReadOnlyDictionary<string, string?>? settings = null,
+        bool unboundedTodos = false)
         => DataCoreRuntimeFixture.Create(extraSettings: settings, configureServices: services =>
         {
             compose?.Invoke();
-            services.AddSingleton<TransferAdapterFactory>();
+            services.AddSingleton(new TransferAdapterFactory(unboundedTodos));
             services.AddSingleton<IDataStoreFactory>(provider =>
                 provider.GetRequiredService<TransferAdapterFactory>());
         });
 
-    private static async ValueTask Reset(DataCoreRuntimeFixture runtime)
+    /// <summary>Empties every store of the host's fake adapter and clears its knobs: the rows go, the host stays.</summary>
+    private static ValueTask Reset(DataCoreRuntimeFixture runtime)
     {
+        runtime.Services.GetRequiredService<TransferAdapterFactory>().Reset();
+        HookedNote.Counts.Clear();
         runtime.BindHost();
+        return ValueTask.CompletedTask;
+    }
 
-        await TransferTodo.RemoveAll();
-        await BasicNote.RemoveAll();
-        await MirrorFlag.RemoveAll();
-        await AuditedNote.RemoveAll();
-        await TwiceStampedNote.RemoveAll();
-        await HookedNote.RemoveAll();
+    /// <summary>The hosts this spec shares, one per shape its tests use more than once.</summary>
+    public sealed class TransferHosts : IAsyncLifetime
+    {
+        internal DataCoreRuntimeFixture Default { get; private set; } = null!;
+        internal DataCoreRuntimeFixture Hooked { get; private set; } = null!;
+        internal DataCoreRuntimeFixture Archive { get; private set; } = null!;
 
-        foreach (var partition in Partitions)
+        public async ValueTask InitializeAsync()
         {
-            using var lease = runtime.UsePartition(partition);
-            await TransferTodo.RemoveAll();
-            await BasicNote.RemoveAll();
-            await MirrorFlag.RemoveAll();
-            await AuditedNote.RemoveAll();
-            await TwiceStampedNote.RemoveAll();
-        await HookedNote.RemoveAll();
+            var hosts = await Task.WhenAll(
+                CreateRuntime(),
+                CreateRuntime(HookedNote.Register),
+                CreateRuntime(settings: EntityTransferDslSpec.Archive));
+            (Default, Hooked, Archive) = (hosts[0], hosts[1], hosts[2]);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var host in new[] { Default, Hooked, Archive })
+                if (host is not null) await host.DisposeAsync();
         }
     }
 
@@ -1355,7 +1353,7 @@ public sealed class EntityTransferDslSpec
         }
     }
 
-    private sealed class TransferAdapterFactory : IDataStoreFactory
+    private sealed class TransferAdapterFactory(bool unboundedTodos = false) : IDataStoreFactory
     {
         public const string ProviderId = "transfer-spec";
         private readonly ConcurrentDictionary<(Type Entity, string Source), object> _stores = new();
@@ -1367,9 +1365,24 @@ public sealed class EntityTransferDslSpec
         /// <summary>The store one source binding opens for an Entity type; the test steers it through its knobs.</summary>
         public TransferStore<TEntity> Repository<TEntity>(string source = "Default")
             where TEntity : class, IEntity<string>
-            => (TransferStore<TEntity>)_stores.GetOrAdd(
-                (typeof(TEntity), source),
-                static key => Activator.CreateInstance(typeof(TransferStore<>).MakeGenericType(key.Entity))!);
+            => (TransferStore<TEntity>)Store(typeof(TEntity), source);
+
+        /// <summary>Every store this factory opened loses its rows and its knobs.</summary>
+        public void Reset()
+        {
+            foreach (var store in _stores.Values.Cast<IResettableStore>())
+                store.Reset();
+        }
+
+        private object Store(Type entity, string source)
+            => _stores.GetOrAdd((entity, source), key =>
+            {
+                var store = (IResettableStore)Activator.CreateInstance(typeof(TransferStore<>).MakeGenericType(key.Entity))!;
+                // What a store declares is fixed for the host's life: a host whose default todo store has no bounded
+                // paging is its own shape.
+                store.AdvertiseBoundedPaging = !(unboundedTodos && key.Entity == typeof(TransferTodo) && key.Source == "Default");
+                return store;
+            });
 
         public IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
@@ -1381,9 +1394,7 @@ public sealed class EntityTransferDslSpec
                  typeof(TEntity) != typeof(TwiceStampedNote) && typeof(TEntity) != typeof(HookedNote)))
                 throw new InvalidOperationException($"The transfer spec store cannot hold {typeof(TEntity).Name}<{typeof(TKey).Name}>.");
 
-            return (IDataStore<TEntity, TKey>)_stores.GetOrAdd(
-                (typeof(TEntity), binding.Source),
-                static key => Activator.CreateInstance(typeof(TransferStore<>).MakeGenericType(key.Entity))!);
+            return (IDataStore<TEntity, TKey>)Store(typeof(TEntity), binding.Source);
         }
 
         // Each source is its own set of containers, so two source names are two stores.
@@ -1408,7 +1419,14 @@ public sealed class EntityTransferDslSpec
     /// what it declares, <see cref="HandlePagination"/> whether it takes the page it is asked for (without it, it returns
     /// its candidates whole and says so). The hooks run inside the next store call, against that call's container.
     /// </summary>
+    private interface IResettableStore
+    {
+        bool AdvertiseBoundedPaging { get; set; }
+        void Reset();
+    }
+
     private sealed class TransferStore<TEntity> :
+        IResettableStore,
         IDataStore<TEntity, string>,
         IStoreQuery<TEntity, string>,
         IBulkWrite<TEntity, string>,
@@ -1429,6 +1447,13 @@ public sealed class EntityTransferDslSpec
         public int MaxRequestedPageSize { get; private set; }
         public int MaxUpsertManyCount { get; private set; }
         public List<string> Calls { get; } = [];
+
+        public void Reset()
+        {
+            _containers.Clear();
+            _current = "";
+            ResetObservations();
+        }
 
         public void ResetObservations()
         {
