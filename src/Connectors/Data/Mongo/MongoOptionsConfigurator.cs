@@ -1,15 +1,20 @@
+using Koan.Core.Adapters;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.Mongo.Infrastructure;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Connector.Mongo;
 
-internal sealed class MongoOptionsConfigurator(IConfiguration configuration) : IConfigureOptions<MongoOptions>
+internal sealed class MongoOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<MongoOptionsConfigurator> logger) : AdapterOptionsConfigurator<MongoOptions>(configuration, logger)
 {
-    public void Configure(MongoOptions options)
+    protected override string ProviderName => "Mongo";
+
+    protected override void ConfigureProviderSpecific(MongoOptions options)
     {
-        var owner = configuration["Koan:Data:Sources:Default:Adapter"];
+        var owner = Configuration["Koan:Data:Sources:Default:Adapter"];
         var generic = string.IsNullOrWhiteSpace(owner) || MongoAdapterFactory.HandlesProvider(owner);
         var connection = generic
             ? First(
@@ -44,7 +49,7 @@ internal sealed class MongoOptionsConfigurator(IConfiguration configuration) : I
     private string? First(params string[] keys)
     {
         foreach (var key in keys)
-            if (configuration[key] is { } value && !string.IsNullOrWhiteSpace(value)) return value;
+            if (Configuration[key] is { } value && !string.IsNullOrWhiteSpace(value)) return value;
         return null;
     }
 }

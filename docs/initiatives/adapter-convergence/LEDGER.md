@@ -248,7 +248,7 @@ shape (ground rule 11), never a new check.
 | R102 | C1 (2026-12-09) | Six test fixtures still probe a container and then bind it: `Auth.Integration`, `Auth.Server`, Chroma, ElasticSearch, `AiSeveralServersSpec`, `RootTrustSpec` | `Koan.Testing` fixtures | Bind first and let the host's node probe it, or take the endpoint from the fixture's own readiness; at `C2` **Deferred (C2, 2026-12-09):** Each fixture change is proved only in a Docker run. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R103 | C1 (2026-12-09) | The 29 Docker suites keep `DisableTestParallelization` for a reason `T4` and `T6` made false (the shared host and the shared state are gone) | the Docker suites' assembly attributes | Remove the attribute per suite and rerun; a suite stays serial only for a named external, singular resource **Deferred (C2, 2026-12-09):** Removal is proved only by a Docker rerun. See [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. |
 | R104 | C1 (2026-12-09) | Four convergence regressions found by the whole run: the `DataProviderSelection` probe on the old factory contract, the Weaviate explicit intent (no owner after `V12`), the Couchbase partition hashed case-sensitively (`X2`), and the production provisioning gate reading the process environment (`966764baf`) | various | **Done** (`9b834405b`; `ZG`; `8a67eed84` and `6b8f44b55`; `e4009c6f8`). The cutover `Unspecified` `DateTime` failure predates the convergence and is fixed in `dab4e2fa4` |
-| R105 | Z3 (2026-12-09) | Four [FINDINGS](FINDINGS.md) rows still show their symptom in the current source, and one residual of `R7`. `R4`: Firebird, SQLite and DuckDB `IsMissingStoreError` treats any driver exception as "table absent". `V1`: `VectorMetadataMaterializer` writes an enum as its number while `VectorFilterReader.NormalizeClrScalar` formats the enum name, so an enum metadata filter cannot match a stored value. `D7`: the Mongo, Redis, Sqlite and DuckDB configurators implement `IConfigureOptions<T>` directly, not `AdapterOptionsConfigurator<TOptions>`. `C1`: the payload-limit check is repeated in `EventCoordinator`, `TransportCoordinator` and `FrameworkSignalRuntime` (about five sites). `R7` residual: DuckDB maps every `Constraint` error type to `UniqueConflict` | `Koan.Data.Connector.Firebird`, `Sqlite`, `DuckDb`; `Koan.Data.Vector` (`Runtime`); `Koan.Data.Core` (`Filtering`); the Mongo, Redis, Sqlite and DuckDB option configurators; `Koan.Communication` | **Open** (a `src` change; FINDINGS keeps the rows `Open`) |
+| R105 | Z3 (2026-12-09) | Four [FINDINGS](FINDINGS.md) rows still show their symptom in the current source, and one residual of `R7`. `R4`: Firebird, SQLite and DuckDB `IsMissingStoreError` treats any driver exception as "table absent". `V1`: `VectorMetadataMaterializer` writes an enum as its number while `VectorFilterReader.NormalizeClrScalar` formats the enum name, so an enum metadata filter cannot match a stored value. `D7`: the Mongo, Redis, Sqlite and DuckDB configurators implement `IConfigureOptions<T>` directly, not `AdapterOptionsConfigurator<TOptions>`. `C1`: the payload-limit check is repeated in `EventCoordinator`, `TransportCoordinator` and `FrameworkSignalRuntime` (about five sites). `R7` residual: DuckDB maps every `Constraint` error type to `UniqueConflict` | `Koan.Data.Connector.Firebird`, `Sqlite`, `DuckDb`; `Koan.Data.Vector` (`Runtime`); `Koan.Data.Core` (`Filtering`); the Mongo, Redis, Sqlite and DuckDB option configurators; `Koan.Communication` | **Done** (`04ef1418b`, `56477fd92`, `1112e0eb3`, `28e893f69`, `c436cf9c0`; FINDINGS rows marked) |
 
 ## Owner decisions
 
@@ -5935,7 +5935,7 @@ commit that carries this entry).
 - Still not done: `R4`, `V1`, `D7`, `C1` and the `R7` residual are `src` changes (`R105`); `.codex/skills` has no
   adapter skill; no test or build ran (docs only).
 
-### 2026-12-09 � Phase 5 (C2): register closure
+### 2026-12-09 — Phase 5 (C2): register closure
 
 Every register row that was still open was closed with code or evidence, or deferred to
 [deferred capabilities](../../engineering/deferred-capabilities.md) section 10. Decision `O18` (card `F4`, the `F3`
@@ -5977,3 +5977,80 @@ synchronous `LocalRoute` replace in Core).
 
 **Not done at `C2`.** The certification run, branch and worktree cleanup, the product surface update and the archive
 remain with the rest of card `C2`.
+
+### 2026-12-09 — Phase 5 (C2): triage of the merged-tree clustered pass
+
+Branch `c2/exec` from `phase5/close`. Commits `b56e37a8e`, `b8e2f50f6`, `c012ae779`, `0711ddfa1`, `c3a27b9a8`.
+
+**Code regressions, fixed at their owner.**
+- A stream Koan judges read its candidates once and handed out the snapshot, so on every store with no query engine
+  (InMemory, Json, Redis, DynamoDb) and on CouchDB a row deleted ahead of the read came back and one inserted ahead was
+  missed (`IdentitySeekConvergence`). Following READ-WINDOW §3 ("a whole read per call"), the plan now gives a
+  Koan-judged stream over a seekable order the seek continuation with no store take. Each call reads the candidates
+  whole; Koan seeks past the last row it emitted, orders and takes one batch, and ends when what remains fits one batch.
+  `ReadPlanSpec`'s invariant becomes "a seek Koan judges belongs to a stream alone". `EntityStreamingSpec`'s call counts
+  follow (2 or 3 calls instead of 1). The streaming guide says the cost grows with the number of batches.
+- A counterpart read folded the isolation contributors twice for the outer partition (once in `Prepare`, once in
+  `ExecuteCounterpartRead`) and ANDed the scope in twice. The outer operand is now the plan's `PinnedScope`, and the
+  target and evidence checks fold through `FoldIsolationScope`.
+- Mongo's window judge threw `MappingValueException` for a composite legacy identity when `PrimitivePath` probed the
+  identity order at construction. It now answers no, and Koan judges.
+
+**Specs that encoded the replaced structure, updated.**
+- `PushdownGuard` read only `koan.data.query.fallback`, whose `query:{entity}` subject RW6 deleted, so every
+  `NothingFallsBack` check had become vacuous. It now also counts a read-plan fact that is `koan-judged` or says Koan
+  applies the filter the store cannot (Json unbounded read, CouchDB `$like`, Firebird collection residual).
+- `QueryDispatchFailureSpec`: the message is now "not an Entity pipeline" (RW4 removed the `IQueryRepository` dispatch).
+- `SourcePolicySpec` external delete-all: 1 query call. The delete feed ends on the store's short batch.
+- `MongoCounterpartQuerySpec` load hook: 4 loads. RW6 removed a rejected path and left the final count at 5.
+
+**Not mine:** Postgres/Cockroach B-09 `UInt16` parameter.
+
+**Proof here:** Data.Core focused classes 244/244, InMemoryConformance 30/30, Json 31/31, Sqlite `PushdownGuard`
+users 56/56.
+
+**Clustered rerun must prove:** Redis, DynamoDb and CouchDB `IdentitySeekConvergence`; CouchDB and Firebird filter
+convergence; the Mongo counterpart scope, legacy mapping and load-hook specs; every Docker suite that uses
+`PushdownGuard`, which can now fail where it was silently green since RW6.
+
+C2 relational: Postgres/Cockroach B-09 provider-bounded-page InvalidCastException(UInt16) fixed at the dialect parameter-binding owner. Npgsql and SqlClient have no parameter type for unsigned integers, and the Npgsql dialects had no IRelationalDialect.Bind. Any filter or seek value of a ushort/uint/ulong member therefore reached the driver raw. Added RelationalUnsignedBinding.Widen (ushort->int, uint->long, ulong->long or decimal), wired through Postgres, Cockroach and SqlServer Bind. Sqlite, DuckDb and MySql bind unsigned natively. Pure spec added; Docker rerun pending. Build clean for Relational tests and the SqlServer connector.
+
+**Consultant ruling (cost of a Koan-judged stream).** Koan-judged streams over stores with no query engine re-read their candidates for each batch (READ-WINDOW §3, "a whole read per call"), so the cross-adapter `IdentitySeekConvergence` guarantee holds; a stream there costs one full scan per batch. The remedy is the store declaring a window, not a snapshot. The cost is recorded in [deferred capabilities](../../engineering/deferred-capabilities.md) section 10 (`R106`).
+
+**Note for the clustered pass.** The realigned `PushdownGuard` may turn Docker suites red where Koan judges or filters: those are previously hidden findings, not regressions of this slice.
+
+### 2026-12-09 — Phase 5 (C2): register row R105 closed
+
+Branch `c2/r105` from `dev`. Commits `04ef1418b`, `56477fd92`, `1112e0eb3`, `28e893f69`, `c436cf9c0`.
+
+- `C1` (`04ef1418b`): `CommunicationRouteDecision.ExceedsLimit(envelopeBytes, out published, out limit)` owns the payload-limit
+  test; the five sites in `EventCoordinator`, `TransportCoordinator` and `FrameworkSignalRuntime` call it and keep their own
+  exception and wording.
+- `V1` (`56477fd92`): vector metadata writes an enum as its name through `EnumStorageEncoding.Format`. The name is what entity
+  storage, the neutral record (`NeutralDataValue`), the comparable encoding and `VectorFilterReader` already use, and the
+  filter side was already the name; the number was the one outlier. `VectorEnumEncodingSpec` (pure) compares the stored value
+  with the filter comparand.
+- `D7` (`1112e0eb3` Core, `28e893f69`): `AdapterOptionsConfigurator<TOptions>` moved from `Koan.Data.Core`
+  (`Koan.Data.Adapters.Configuration`) to `Koan.Core.Adapters`, because `Koan.Mongo` and `Koan.Redis` are backends that reference
+  Core and not Data. The Mongo connector, `Koan.Mongo`, `Koan.Redis`, SQLite and DuckDB configurators derive it; the other
+  twelve configurators changed only their `using`. No call site constructs a configurator by hand.
+- `R4` (`c436cf9c0`): `IsMissingStoreError` is the absent file or database only. SQLite: `FileNotFoundException` or error code 14
+  (`SQLITE_CANTOPEN`). DuckDB: `IOException` (the connector throws `FileNotFoundException` for an absent file; the driver reports an
+  open failure as type `Invalid`, so no driver exception counts). Firebird: the I/O error `335544344` or `335544580` (table unknown).
+- `R7` residual (`c436cf9c0`): DuckDB exposes one `Constraint` error type, so the provider reads the constraint kind the driver
+  names, and the map holds `Constraint:unique` as `UniqueConflict` and the other kinds as `Conflict`. This reads driver wording,
+  against the "never reads message text" rule of `FailureMap`; the driver has no structured code, and
+  `DuckDbFailureClassificationSpec` runs real primary-key, unique, not-null, check and foreign-key violations so a wording change
+  in the driver turns it red. The relational conformance sample codes for DuckDB are now `Constraint:unique`.
+
+**Proof here.** DuckDB suite 115/115 (embedded), SQLite suite 368/368, `VectorEnumEncodingSpec` 1/1.
+
+**Built.** `Koan.Core`, `Koan.Communication`, `Koan.Data.Core`, `Koan.Data.Vector`, `Koan.Data.Vector.SearchEngine`, `Koan.Mongo`,
+`Koan.Redis`, the Mongo, DuckDB, SQLite, Postgres, Firebird and Qdrant connectors, `Koan.Tests.Data.Core`, the DuckDB, SQLite and
+Firebird test projects.
+
+**Clustered pass must prove.** The Mongo connector and `Koan.Redis` options binding through a real host (connection string and
+`auto` resolution; the configurators now take an `ILogger`); Firebird `IsMissingStoreError` against a container (an absent
+database and an unknown table read as absent; a wrong password and a stopped server reach the caller); the Communication
+`PayloadTooLarge` specs for events, transport and the framework signal route; the relational unique-conflict and insert-only
+kits on DuckDB.

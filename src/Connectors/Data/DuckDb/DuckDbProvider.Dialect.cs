@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -26,17 +26,21 @@ public sealed partial class DuckDbProvider :
 {
     private static readonly (string NativeCode, FailureMeaning Meaning)[] FailureEntries =
     [
-        (nameof(DuckDBErrorType.Constraint), new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)),
+        // The driver reports one `Constraint` type for every constraint kind, so the kind is read from the
+        // driver's own wording (ConstraintKind); only a key or unique violation is a UniqueConflict.
+        (ConstraintCode(ConstraintKinds.Unique), new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)),
+        (ConstraintCode(ConstraintKinds.NotNull), AdapterFailureKind.Conflict),
+        (ConstraintCode(ConstraintKinds.Check), AdapterFailureKind.Conflict),
+        (ConstraintCode(ConstraintKinds.ForeignKey), AdapterFailureKind.Conflict),
+        (nameof(DuckDBErrorType.Constraint), AdapterFailureKind.Conflict),
         (nameof(DuckDBErrorType.Transaction), AdapterFailureKind.Transient),
         (nameof(DuckDBErrorType.Io), AdapterFailureKind.Unreachable),
         (nameof(DuckDBErrorType.Connection), AdapterFailureKind.Unreachable),
         (nameof(DuckDBErrorType.Permission), AdapterFailureKind.Forbidden),
     ];
 
-    private static readonly FailureMap FailureMapping = new FailureMap(FailureEntries)
-        .For<DuckDBException>(
-            static ex => [ex.ErrorType.ToString()],
-            FailureEntries)
+    internal static readonly FailureMap FailureMapping = new FailureMap(FailureEntries)
+        .For<DuckDBException>(ReadDuckDbCodes, FailureEntries)
         .For<FileNotFoundException>(AdapterFailureKind.Unreachable)
         .For<DirectoryNotFoundException>(AdapterFailureKind.Unreachable)
         .For<IOException>(AdapterFailureKind.Unreachable)
@@ -44,6 +48,36 @@ public sealed partial class DuckDbProvider :
             static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
             (nameof(AdapterReason.Unreachable), new FailureMeaning(AdapterFailureKind.Unreachable)),
             (nameof(AdapterReason.MissingDependency), new FailureMeaning(AdapterFailureKind.NotFound)));
+
+    private static class ConstraintKinds
+    {
+        public const string Unique = "unique";
+        public const string NotNull = "not-null";
+        public const string Check = "check";
+        public const string ForeignKey = "foreign-key";
+    }
+
+    private static string ConstraintCode(string kind) => $"{nameof(DuckDBErrorType.Constraint)}:{kind}";
+
+    private static IEnumerable<string> ReadDuckDbCodes(DuckDBException error)
+    {
+        if (error.ErrorType == DuckDBErrorType.Constraint && ConstraintKind(error.Message) is { } kind)
+            yield return ConstraintCode(kind);
+        yield return error.ErrorType.ToString();
+    }
+
+    /// <summary>The kind of constraint a DuckDB constraint error names, or null when the wording names none.</summary>
+    internal static string? ConstraintKind(string? message)
+    {
+        if (string.IsNullOrEmpty(message)) return null;
+        if (message.Contains("NOT NULL", StringComparison.OrdinalIgnoreCase)) return ConstraintKinds.NotNull;
+        if (message.Contains("CHECK constraint", StringComparison.OrdinalIgnoreCase)) return ConstraintKinds.Check;
+        if (message.Contains("foreign key", StringComparison.OrdinalIgnoreCase)) return ConstraintKinds.ForeignKey;
+        if (message.Contains("primary key", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("unique", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase)) return ConstraintKinds.Unique;
+        return null;
+    }
 
     // DuckDB accepts 30,000 parameters per statement and allows one writer per database process.
     private static readonly StoreProfile ProfileData = new(

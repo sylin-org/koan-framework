@@ -67,14 +67,14 @@ internal sealed class TransportCoordinator(
                             i,
                             copies[i],
                             capturedContext));
-                        if (route.MaxPayloadBytes is { } limit && route.Published(publication.Length) > limit)
+                        if (route.ExceedsLimit(publication.Length, out var published, out var limit))
                         {
                             operation.MarkRejected();
                             operation.Seal(false);
                             throw new TransportException(
                                 TransportException.FailureKind.PayloadTooLarge,
                                 $"Entity Transport rejected '{typeof(TEntity).Name}' at ordinal {i} because its " +
-                                $"{route.Published(publication.Length)}-byte publication exceeds the {limit}-byte transport limit that provider " +
+                                $"{published}-byte publication exceeds the {limit}-byte transport limit that provider " +
                                 $"'{route.AdapterId}' declares. Send a smaller snapshot, or elect a provider whose transport " +
                                 "carries it.",
                                 new TransportAcceptance(operation.Snapshot()));
@@ -128,14 +128,14 @@ internal sealed class TransportCoordinator(
                     ordinal,
                     entityPayload,
                     capturedContext));
-                if (route.MaxPayloadBytes is { } limit && route.Published(publication.Length) > limit)
+                if (route.ExceedsLimit(publication.Length, out var published, out var limit))
                 {
                     operation.MarkRejected();
                     operation.Seal(false);
                     throw new TransportException(
                         TransportException.FailureKind.PayloadTooLarge,
                         $"Entity Transport rejected '{typeof(TEntity).Name}' at ordinal {ordinal} because its " +
-                        $"{route.Published(publication.Length)}-byte publication exceeds the {limit}-byte transport limit that provider " +
+                        $"{published}-byte publication exceeds the {limit}-byte transport limit that provider " +
                         $"'{route.AdapterId}' declares. Send a smaller snapshot, or elect a provider whose transport " +
                         "carries it.",
                         new TransportAcceptance(operation.Snapshot()));

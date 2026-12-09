@@ -1,16 +1,21 @@
+using Koan.Core.Adapters;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.Sqlite.Infrastructure;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Connector.Sqlite;
 
-internal sealed class SqliteOptionsSetup(IConfiguration configuration) : IConfigureOptions<SqliteOptions>
+internal sealed class SqliteOptionsSetup(
+    IConfiguration configuration,
+    ILogger<SqliteOptionsSetup> logger) : AdapterOptionsConfigurator<SqliteOptions>(configuration, logger)
 {
-    public void Configure(SqliteOptions options)
+    protected override string ProviderName => "Sqlite";
+
+    protected override void ConfigureProviderSpecific(SqliteOptions options)
     {
-        var owner = configuration["Koan:Data:Sources:Default:Adapter"];
+        var owner = Configuration["Koan:Data:Sources:Default:Adapter"];
         var ownsDefault = string.IsNullOrWhiteSpace(owner) || SqliteProvider.HandlesProvider(owner);
         var requested = ownsDefault
             ? First(
@@ -82,7 +87,7 @@ internal sealed class SqliteOptionsSetup(IConfiguration configuration) : IConfig
     private (string? Key, string? Value) FirstWithKey(string[] keys)
     {
         foreach (var key in keys)
-            if (configuration[key] is { } value && !string.IsNullOrWhiteSpace(value)) return (key, value.Trim());
+            if (Configuration[key] is { } value && !string.IsNullOrWhiteSpace(value)) return (key, value.Trim());
         return (null, null);
     }
 

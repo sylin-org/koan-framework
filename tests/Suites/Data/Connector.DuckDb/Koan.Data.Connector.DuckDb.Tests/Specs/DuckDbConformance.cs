@@ -16,7 +16,7 @@ namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 public sealed class DuckDbConformance(DuckDbFixture fixture, ITestOutputHelper output)
     : RelationalConformance<DuckDbFixture>(fixture, output)
 {
-    private static readonly RelationalFailureSamples DuckDbFailures = new(["Constraint"], ["Constraint"], ["Transaction"]);
+    private static readonly RelationalFailureSamples DuckDbFailures = new(["Constraint:unique"], ["Constraint:unique"], ["Transaction"]);
 
     protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/DuckDb"];
 

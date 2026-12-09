@@ -1,20 +1,26 @@
+using Koan.Core.Adapters;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Koan.Redis.Options;
 
-internal sealed class RedisOptionsConfigurator(IConfiguration configuration) : IConfigureOptions<RedisOptions>
+internal sealed class RedisOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<RedisOptionsConfigurator> logger)
+    : AdapterOptionsConfigurator<RedisOptions>(configuration, logger)
 {
     private const string Automatic = "auto";
 
-    public void Configure(RedisOptions options)
+    protected override string ProviderName => "Redis";
+
+    protected override void ConfigureProviderSpecific(RedisOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        options.DisableAutoDetection = configuration.GetValue(
+        options.DisableAutoDetection = Configuration.GetValue(
             Infrastructure.Constants.Configuration.DisableAutoDetection,
             options.DisableAutoDetection);
 
-        var configured = ReadExplicitConnection(configuration);
+        var configured = ReadExplicitConnection(Configuration);
         if (!IsAuto(configured))
         {
             options.ConnectionString = configured!.Trim();

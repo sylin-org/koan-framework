@@ -28,6 +28,14 @@ internal sealed record CommunicationRouteDecision(
 
     /// <summary>The bytes the adapter carries for an encoded envelope of <paramref name="envelopeBytes"/>: with the signature frame when the route signs.</summary>
     public int Published(int envelopeBytes) => Signed ? envelopeBytes + MeshSignature.Overhead : envelopeBytes;
+
+    /// <summary>Whether an encoded envelope of <paramref name="envelopeBytes"/> exceeds the adapter's transport limit once published; the one owner of the payload-limit test.</summary>
+    public bool ExceedsLimit(int envelopeBytes, out int published, out int limit)
+    {
+        published = Published(envelopeBytes);
+        limit = MaxPayloadBytes ?? int.MaxValue;
+        return MaxPayloadBytes is not null && published > limit;
+    }
     public string Assurance => Adapter.Profile.Assurance switch
     {
         CommunicationDeliveryAssurance.ProcessMemory => "process-memory",

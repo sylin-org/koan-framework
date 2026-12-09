@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using System.Globalization;
 using DuckDB.NET.Data;
 using Koan.Data.Abstractions;
@@ -17,7 +17,7 @@ public sealed partial class DuckDbProvider : IRelationalDdl
     public ConnectionUse WriteDdlConnectionUse => ConnectionUse.Dedicated;
 
     public bool IsMissingStoreError(Exception error) =>
-        error is FileNotFoundException or IOException or DuckDBException;
+        error is IOException; // the connector throws FileNotFoundException for an absent file; a driver failure is never "absent"
 
     public async Task<RelationalTableShape?> Describe(
         DbConnection connection,

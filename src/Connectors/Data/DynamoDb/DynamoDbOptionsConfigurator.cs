@@ -1,5 +1,5 @@
 using Koan.Aws.Shared;
-using Koan.Data.Adapters.Configuration;
+using Koan.Core.Adapters;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;

@@ -251,7 +251,7 @@ a value-type key without dynamic code is refused with the wiring it needs.
   and an evicted one is proven again on its next use (DATA-0162); a hit costs one short lock in the child memo. A
   target that could not be proven runs again on its next use and throws what its step threw; a rolled-back change
   forgets the target. While a target cannot serve, its source's node shows as degraded.
-- `AdapterOptionsConfigurator<TOptions>` lives in `Koan.Data.Adapters.Configuration`; AI and other
+- `AdapterOptionsConfigurator<TOptions>` lives in `Koan.Core.Adapters`; AI and other
   concerns do not implement a Data paging contract.
 - `AdapterBootReporting` lives in `Koan.Data.Adapters.Reporting` and reports Data settings through
   Core provenance. Endpoint resolution delegates to Core's `ServiceDiscoveryReporting` chokepoint.

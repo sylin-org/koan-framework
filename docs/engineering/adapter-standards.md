@@ -75,7 +75,7 @@ status checked against the code, is in the
 | Container, index and field names are issued by the framework under the node's `NameGrammar`; an adapter receives them as values and never builds one. | `StorageNameGenerator`, `NameGrammar` |
 | A stored document (a body, its revision and its managed fields) is written through one writer. | `StoredDocumentWriter` (`src/Koan.Data.Core/Stores`) |
 | A store whose factory is HTTP-routed declares an `HttpSourceDeclaration` and takes its route, credential, source node, probe and client from `HttpSource` (`src/Koan.Data.Core/HttpSource.cs`). The factory keeps its identity, aliases, naming, profiles and numeric limits. A native probe or sign-in (Milvus's coded probe, CouchDB's `_up`) stays the factory's own. | `HttpSource`, `HttpSourceProbe` |
-| Provider options derive from `AdapterOptionsConfigurator<TOptions>` (`src/Koan.Data.Core/Adapters/Configuration`); `auto` handling is the node graph's. | `AdapterOptionsConfigurator<TOptions>` |
+| Provider options derive from `AdapterOptionsConfigurator<TOptions>` (`src/Koan.Core/Adapters`); `auto` handling is the node graph's. | `AdapterOptionsConfigurator<TOptions>` |
 
 ### Relational
 

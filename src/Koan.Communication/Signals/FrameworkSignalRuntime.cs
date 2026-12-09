@@ -78,7 +78,7 @@ internal sealed class FrameworkSignalRuntime : IFrameworkSignalPublisher, IAsync
                 payload,
                 Context: null);
             var encoded = CommunicationWireCodec.Encode(wire);
-            if (route.MaxPayloadBytes is { } limit && route.Published(encoded.Length) > limit)
+            if (route.ExceedsLimit(encoded.Length, out var published, out var limit))
             {
                 operation.MarkRejected();
                 operation.Seal(false);

@@ -1,19 +1,24 @@
+using Koan.Core.Adapters;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace Koan.Mongo.Options;
 
-internal sealed class MongoBackendOptionsConfigurator(IConfiguration configuration)
-    : IConfigureOptions<MongoBackendOptions>
+internal sealed class MongoBackendOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<MongoBackendOptionsConfigurator> logger)
+    : AdapterOptionsConfigurator<MongoBackendOptions>(configuration, logger)
 {
-    public void Configure(MongoBackendOptions options)
+    protected override string ProviderName => "Mongo";
+
+    protected override void ConfigureProviderSpecific(MongoBackendOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        options.DisableAutoDetection = configuration.GetValue(
+        options.DisableAutoDetection = Configuration.GetValue(
             Infrastructure.Constants.Configuration.DisableAutoDetection,
             options.DisableAutoDetection);
 
-        var configured = ReadExplicitConnection(configuration);
+        var configured = ReadExplicitConnection(Configuration);
         if (!IsAuto(configured))
         {
             options.ConnectionString = configured!.Trim();

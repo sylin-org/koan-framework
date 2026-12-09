@@ -1,4 +1,4 @@
-namespace Koan.Data.Connector.Sqlite.Infrastructure;
+﻿namespace Koan.Data.Connector.Sqlite.Infrastructure;
 
 public static class Constants
 {
@@ -12,6 +12,7 @@ public static class Constants
     internal const int BusyCode = 5;
     internal const int LockedCode = 6;
     internal const int ReadOnlyCode = 8;
+    internal const int CantOpenCode = 14;
     internal const string UniqueConstraintFailure = "UNIQUE constraint failed: ";
 
     public static class Configuration

@@ -1,16 +1,22 @@
+using Koan.Core.Adapters;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.DuckDb.Infrastructure;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.DuckDb;
 
-internal sealed class DuckDbOptionsSetup(IConfiguration configuration) : IConfigureOptions<DuckDbOptions>
+internal sealed class DuckDbOptionsSetup(
+    IConfiguration configuration,
+    ILogger<DuckDbOptionsSetup> logger) : AdapterOptionsConfigurator<DuckDbOptions>(configuration, logger)
 {
-    public void Configure(DuckDbOptions options)
+    protected override string ProviderName => "DuckDb";
+
+    protected override void ConfigureProviderSpecific(DuckDbOptions options)
     {
-        var owner = configuration["Koan:Data:Sources:Default:Adapter"];
+        var owner = Configuration["Koan:Data:Sources:Default:Adapter"];
         var ownsDefault = string.IsNullOrWhiteSpace(owner) || DuckDbProvider.HandlesProvider(owner);
         var requested = ownsDefault
             ? First(
@@ -73,10 +79,10 @@ internal sealed class DuckDbOptionsSetup(IConfiguration configuration) : IConfig
     {
         foreach (var key in keys)
         {
-            if (configuration[key] is { } scalar && !string.IsNullOrWhiteSpace(scalar))
+            if (Configuration[key] is { } scalar && !string.IsNullOrWhiteSpace(scalar))
                 return scalar.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                              .ToList();
-            var section = configuration.GetSection(key);
+            var section = Configuration.GetSection(key);
             if (!section.Exists()) continue;
             var values = section.GetChildren()
                 .Select(static child => child.Value)
@@ -94,7 +100,7 @@ internal sealed class DuckDbOptionsSetup(IConfiguration configuration) : IConfig
     private string? First(params string[] keys)
     {
         foreach (var key in keys)
-            if (configuration[key] is { } value && !string.IsNullOrWhiteSpace(value)) return value.Trim();
+            if (Configuration[key] is { } value && !string.IsNullOrWhiteSpace(value)) return value.Trim();
         return null;
     }
 

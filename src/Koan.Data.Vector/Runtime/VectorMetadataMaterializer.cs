@@ -48,7 +48,7 @@ internal sealed class VectorMetadataMaterializer
                 float or double or decimal or Guid or DateOnly or TimeOnly or DateTime or DateTimeOffset or
                 TimeSpan => value,
             byte[] bytes => bytes.ToArray(),
-            Enum enumeration => Convert.ChangeType(enumeration, Enum.GetUnderlyingType(enumeration.GetType()), System.Globalization.CultureInfo.InvariantCulture),
+            Enum enumeration => EnumStorageEncoding.Format(enumeration),
             IDictionary dictionary => NormalizeDictionary(dictionary, depth + 1),
             IEnumerable sequence => new DataArray(sequence.Cast<object?>().Select(item => Normalize(item, depth + 1))),
             _ => NormalizeObject(value, depth + 1)

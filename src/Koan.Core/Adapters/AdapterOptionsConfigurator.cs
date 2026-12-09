@@ -3,9 +3,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Koan.Core.Logging;
-using DataConfiguration = Koan.Data.Core.Infrastructure.ConfigurationConstants;
 
-namespace Koan.Data.Adapters.Configuration;
+namespace Koan.Core.Adapters;
 
 /// <summary>
 /// Base configurator for data adapter options that centralizes configuration key resolution and its logging.

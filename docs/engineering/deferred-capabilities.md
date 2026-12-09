@@ -198,6 +198,7 @@ gives. Owner decision `O18` (2026-12-09) put card `F4` here.
 | `R49` | `FieldPolicy.Resolve(MemberInfo)` is read for Entity members in 24 places outside the data layer beside `EntityMember.Policy` | A sweep across Web, MCP and AI readers | Each reader reads `EntityMember.Policy` through `EntityDescriptor.MemberOf` |
 | `R53` | Storage restates the case rule as `StorageNameCasing` beside Core `NameCasing` | A Storage contract change | `StorageNameCasing` becomes Core `NameCasing` under the profile's `NameGrammar` |
 | `R56` | `EntityDescriptor.Family` holds admitted variants as process-wide state | No action unless two hosts in one process need different variant sets | A spec that needs two hosts with different variant sets, then the move to `EntityCatalog` |
+| `R106` | A Koan-judged stream over a store with no query engine (InMemory, Json, Redis, DynamoDb) or a filter the store cannot spell (CouchDB `$like`) re-reads its candidates for each batch, so a stream costs one full scan per batch | The cross-adapter `IdentitySeekConvergence` guarantee needs a whole read per call (READ-WINDOW section 3); a snapshot would hand out rows deleted, or miss rows inserted, after the first batch (consultant ruling, `C2`) | A store that declares a window (an ordered, seekable read of its own) serves the stream; no snapshot |
 
 ### Greenfield Re-Entry Design
 - `F4` is built after a ruling on whether a `MissingDependency` node retries, because that ruling decides the

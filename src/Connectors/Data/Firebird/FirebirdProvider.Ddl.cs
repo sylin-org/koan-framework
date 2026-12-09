@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using System.Globalization;
 using FirebirdSql.Data.FirebirdClient;
 using Koan.Data.Abstractions.Naming;
@@ -11,11 +11,16 @@ namespace Koan.Data.Connector.Firebird;
 public sealed partial class FirebirdProvider : IRelationalDdl
 {
     private const int OctetsCharacterSetId = 1;
+    private const int IscRelationUnknown = 335544580; // table unknown
     private static readonly SemaphoreSlim DdlGate = new(1, 1);
 
     public SemaphoreSlim? SerializationGate => DdlGate;
     public bool CatchMissingStoreOnRead => true;
-    public bool IsMissingStoreError(Exception error) => error is FbException;
+    public bool IsMissingStoreError(Exception error) =>
+        error is FbException fb && (FirebirdConnector.IsDatabaseAbsent(fb) || HasNumber(fb, IscRelationUnknown));
+
+    private static bool HasNumber(FbException error, int number) =>
+        error.ErrorCode == number || error.Errors.Cast<FbError>().Any(item => item.Number == number);
 
     public Task<RelationalTableShape?> Describe(
         DbConnection connection,

@@ -1,4 +1,4 @@
-using Koan.Data.Adapters.Configuration;
+using Koan.Core.Adapters;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;

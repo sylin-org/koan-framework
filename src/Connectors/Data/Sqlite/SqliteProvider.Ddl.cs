@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.Sqlite.Runtime;
@@ -13,7 +13,8 @@ public sealed partial class SqliteProvider : IRelationalDdl
     public ConnectionUse ReadDdlConnectionUse => ConnectionUse.ReadOnly;
     public ConnectionUse WriteDdlConnectionUse => ConnectionUse.Shared;
     public bool WrapWritesInImmediateTransaction => true;
-    public bool IsMissingStoreError(Exception error) => error is SqliteException or FileNotFoundException;
+    public bool IsMissingStoreError(Exception error) =>
+        error is FileNotFoundException or SqliteException { SqliteErrorCode: Infrastructure.Constants.CantOpenCode };
     private const string WithoutRowid = "WITHOUT ROWID";
     private const string RowidAliasType = "INTEGER";
     private const long HiddenVirtualTableColumn = 1;
