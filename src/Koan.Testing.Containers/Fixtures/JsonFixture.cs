@@ -17,14 +17,9 @@ namespace Koan.Testing.Containers;
 public sealed class JsonFixture : KoanContainerFixture
 {
     private string? _baseRoot;
-    private string? _currentBootRoot;
 
     public override string Engine => "json";
     protected override string Adapter => "json";
-
-    /// <summary>The JSON store directory for the CURRENT boot (a fresh per-boot subdirectory under the base).</summary>
-    public string RootPath => _currentBootRoot
-        ?? throw new InvalidOperationException("No active boot — call Boot() before reading RootPath.");
 
     protected override Task<string> StartContainer()
     {
@@ -36,17 +31,17 @@ public sealed class JsonFixture : KoanContainerFixture
 
     /// <summary>
     /// A fresh JSON store directory per boot. File-global assertions must see only the current test's
-    /// data. Sequential execution (<c>DisableTestParallelization</c>) makes the single
-    /// <see cref="_currentBootRoot"/> field safe; all per-boot dirs live under <see cref="_baseRoot"/>
-    /// and are removed wholesale on dispose.
+    /// data. Each call owns its directory, so classes may boot in parallel; a spec reads its store
+    /// directory from its own host. All per-boot dirs live under <see cref="_baseRoot"/> and are
+    /// removed wholesale on dispose.
     /// </summary>
     public override IReadOnlyDictionary<string, string?> SettingsForBoot()
     {
-        _currentBootRoot = Path.Combine(_baseRoot!, Guid.CreateVersion7().ToString("n"));
-        Directory.CreateDirectory(_currentBootRoot);
+        var bootRoot = Path.Combine(_baseRoot!, Guid.CreateVersion7().ToString("n"));
+        Directory.CreateDirectory(bootRoot);
         return new Dictionary<string, string?>(Settings, StringComparer.Ordinal)
         {
-            ["Koan:Data:Json:DirectoryPath"] = _currentBootRoot,
+            ["Koan:Data:Json:DirectoryPath"] = bootRoot,
         };
     }
 
