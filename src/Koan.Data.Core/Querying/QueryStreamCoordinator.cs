@@ -313,12 +313,7 @@ internal static class QueryStreamCoordinator
         if (!query.HasSort)
             return query.WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id));
 
-        var interfaceId = ExpressionMemberPath.From<TEntity, TKey>(entity => entity.Id).Members[0];
-        var concreteId = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property;
-        var hasId = query.Sort.Any(spec =>
-            !spec.Path.TraversesCollection &&
-            spec.Path.Members.Count == 1 &&
-            (spec.Path.Members[0].Equals(interfaceId) || spec.Path.Members[0].Equals(concreteId)));
+        var hasId = query.Sort.Any(spec => IsEntityIdentifier<TEntity, TKey>(spec.Path));
         return hasId ? query : query.ThenBy<TEntity, TKey>(entity => entity.Id);
     }
 
@@ -335,10 +330,12 @@ internal static class QueryStreamCoordinator
     {
         if (path.TraversesCollection || path.Members.Count != 1) return false;
 
-        var member = path.Members[0];
-        var interfaceId = ExpressionMemberPath.From<TEntity, TKey>(entity => entity.Id).Members[0];
-        var concreteId = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property;
-        return member.Equals(interfaceId) || member.Equals(concreteId);
+        // By name, as the filter planner and Keyset match it: the caller's `record => record.Id` reflects through the
+        // Entity's own type, so its PropertyInfo equals neither the interface member nor the descriptor's, yet it is the
+        // identity. Repeating it as a tie-break would send `ORDER BY Id, Id`, which SQL Server refuses (R76).
+        var name = path.Members[0].Name;
+        return string.Equals(name, nameof(IEntity<TKey>.Id), StringComparison.Ordinal) ||
+               string.Equals(name, Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property.Name, StringComparison.Ordinal);
     }
 
     /// <summary>

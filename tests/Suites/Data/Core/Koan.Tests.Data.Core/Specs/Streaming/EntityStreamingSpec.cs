@@ -278,7 +278,27 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         _store.QueryCalls.Should().HaveCount(2);
         Filter.Equivalent(_store.QueryCalls[1].Filter, Seek("0002")).Should().BeTrue("Koan took a batch of two");
         _store.CountCalls.Should().Be(0);
-        StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
+        var fact = StreamFact(_host);
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
+        fact.Summary.Should().Contain("did not take the batch");
+        fact.Correction.Should().Contain("applies the requested page");
+    }
+
+    /// <summary>A memory-resident store answers each batch from every candidate it holds; the stream still seeks in batches,
+    /// and the fact says the read was materialised in the store's memory, with that condition's own correction.</summary>
+    [Fact(Timeout = Bound)]
+    public async Task A_memory_resident_store_is_streamed_in_batches_and_its_materialised_read_is_recorded()
+    {
+        _store.Reset(Rows(1, 2, 3), materializesAllCandidates: true);
+
+        var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
+
+        result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
+        _store.QueryCalls.Select(query => query.Filter).Should().Equal([null, Seek("0002")], Filter.Equivalent);
+        var fact = StreamFact(_host);
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
+        fact.Summary.Should().Contain("holds in memory");
+        fact.Correction.Should().Contain("A memory-resident store reads this way");
     }
 
     [Fact(Timeout = Bound)]
@@ -304,7 +324,10 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
 
         result.Select(record => record.Sequence).Should().Equal(1, 2, 3);
         _store.CountCalls.Should().Be(0);
-        StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
+        var fact = StreamFact(_host);
+        fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
+        fact.Summary.Should().Contain($"the order leads with '{nameof(StreamingRecord.Sequence)}'");
+        fact.Correction.Should().Contain("Order by the identity").And.Contain("RW7");
     }
 
     /// <summary>
@@ -403,12 +426,11 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
     }
 
     /// <summary>
-    /// Ordering by the Entity identifier reaches the provider. Koan's own key shape is a string, which every
-    /// qualified adapter orders deterministically, so the stream is stable and complete; what it is not is a
-    /// promise that two different stores agree on it, and that is recorded rather than refused.
+    /// A caller's own order by the Entity identifier is the identity order (R76): the stream seeks on it in bounded
+    /// batches and sends it once, never repeated as its own tie-break (`ORDER BY Id, Id` is refused by SQL Server).
     /// </summary>
     [Fact(Timeout = Bound)]
-    public async Task Caller_requested_entity_id_order_reaches_the_provider()
+    public async Task Caller_requested_entity_id_order_is_the_identity_order_and_streams_in_batches()
     {
         _store.Reset(Rows(1, 2, 3));
 
@@ -417,8 +439,9 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             batchSize: 2));
 
         streamed.Select(record => record.Sequence).Should().Equal(1, 2, 3);
-        // The caller's own Id is not yet recognised as the identity, so it is read once and the tie-break repeats it (R76, RW3).
-        SortOf(_store.QueryCalls[0]).Should().StartWith(nameof(StreamingRecord.Id));
+        _store.QueryCalls.Select(query => SortOf(query)).Should().OnlyContain(sort => sort == nameof(StreamingRecord.Id));
+        _store.QueryCalls.Select(query => query.Filter).Should().Equal([null, Seek("0002")], Filter.Equivalent);
+        StreamFact(_host).ReasonCode.Should().Be(Constants.Diagnostics.Reasons.ProviderBoundedPaging);
     }
 
     /// <summary>
@@ -438,7 +461,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         var fact = StreamFact(_host, nameof(CustomKeyRecord));
         fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
         fact.Summary.Should().Contain("Decimal");
-        fact.Correction.Should().Contain("string, Guid, int or long");
+        fact.Correction.Should().Contain("Key the Entity by a string, Guid, int or long");
     }
 
     [Fact]
@@ -737,7 +760,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             var fact = StreamFact(_host);
             fact.State.Should().Be(KoanFactState.Selected);
             fact.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.MaterializedBulkRead);
-            fact.Correction.Should().NotBeNullOrWhiteSpace();
+            fact.Correction.Should().Contain("applies the requested page");
         }
 
         [Fact(Timeout = Bound)]
@@ -1002,6 +1025,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
         public bool CaseInsensitiveIds { get; private set; }
         public bool OrdersOnlyFirstRead { get; private set; }
         public bool PageUnordered { get; private set; }
+        public bool MaterializesAllCandidates { get; private set; }
 
         public List<QueryDefinition> QueryCalls { get; } = [];
         public List<string> ObservedContainers { get; } = [];
@@ -1017,7 +1041,8 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             bool ignoreFilter = false,
             bool caseInsensitiveIds = false,
             bool ordersOnlyFirstRead = false,
-            bool pageUnordered = false)
+            bool pageUnordered = false,
+            bool materializesAllCandidates = false)
         {
             Items = items.ToList();
             IgnoreFilter = ignoreFilter;
@@ -1027,6 +1052,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
             CaseInsensitiveIds = caseInsensitiveIds;
             OrdersOnlyFirstRead = ordersOnlyFirstRead;
             PageUnordered = pageUnordered;
+            MaterializesAllCandidates = materializesAllCandidates;
             QueryCalls.Clear();
             ObservedContainers.Clear();
             ObservedSources.Clear();
@@ -1088,6 +1114,7 @@ public sealed class EntityStreamingSpec(EntityStreamingSpec.FullStore fixture) :
                 CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
                 IsEstimate = false,
                 PaginationHandled = pages,
+                MaterializedAllCandidates = rows.MaterializesAllCandidates,
                 SortHandled = sorts
                     ? new HashSet<SortSpec>(query.Sort)
                     : RepositoryQueryResult<TEntity>.NoSortHandled
