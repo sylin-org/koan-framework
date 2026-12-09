@@ -6138,7 +6138,9 @@ One complete certification run on the final tree (`artifacts/c2/certify3`) is th
   - Firebird DDL takes database-wide metadata locks, so its suite runs its classes one at a time with that reason
     stated (`e064e5105`).
 - Known after the close:
-  - forge-verify builds adapters concurrently and two in-process adapters can collide writing their deps file. A run
-    should build once and test with `--no-build`.
-  - Only one project is in the Unit tier: most pure specs sit in mixed projects that resolve to Composition. Splitting
-    them is follow-up work under [TEST-0004](../../decisions/TEST-0004-test-tiers.md).
+  - Both items found at the close were then done. forge-verify now builds each selected project once, serially, before
+    its parallel runs (`71dbe2c13`). A rerun of `forge-verify -All -Tier verify` on the final tree is **GREEN, 25 of 25
+    adapters in one run**, 1,034 tests passed (`artifacts/c2/certify3/forge-final.json`).
+  - The Unit tier now holds the pure specs: `Koan.Tests.Data.Core.Unit` (37 spec files, 295 tests) and
+    `Koan.Classification.Tests.Unit` (5 spec files, 52 tests) were split from their Composition projects
+    (merge `a80b76d02`). Their claim evidence paths followed (`9b7af4c54`).
