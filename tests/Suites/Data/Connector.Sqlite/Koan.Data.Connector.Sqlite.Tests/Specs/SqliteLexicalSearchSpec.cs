@@ -19,7 +19,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// answer bounded, ranked results over it.
 /// </summary>
 public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     public sealed class Post : Entity
     {
@@ -56,7 +56,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task The_index_is_built_on_save_and_a_term_from_each_field_finds_the_row()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-save"));
         var post = await new Post { Title = "Quantum gardening", Body = "Compost thrives under moonlight", Author = "zelda" }.Save();
 
@@ -70,7 +71,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task A_two_term_query_ranks_the_row_holding_both_terms_above_the_row_holding_one()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-rank"));
         var both = await new Post { Title = "alpha beta", Body = "a note about both words" }.Save();
         var one = await new Post { Title = "alpha", Body = "a note about one word" }.Save();
@@ -89,7 +91,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task A_removed_row_leaves_the_results_and_an_edited_row_is_found_by_its_new_text_only()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-edit"));
         var removed = await new Post { Title = "velvet curtain", Body = "" }.Save();
         var edited = await new Post { Title = "ancient map", Body = "" }.Save();
@@ -107,7 +110,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task Paging_is_bounded_and_two_pages_over_one_result_set_neither_overlap_nor_skip()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-page"));
         var ids = new List<string>();
         for (var index = 0; index < 7; index++)
@@ -142,7 +146,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task A_snippet_highlights_the_matched_terms_within_a_bounded_window()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-snippet"));
         await new Post
         {
@@ -162,7 +167,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task A_text_read_as_typed_finds_the_word_it_ends_in_by_its_start_and_every_other_word_whole()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-typed"));
         var lanterns = await new Post { Title = "Copper lanterns", Body = "The glass is cut" }.Save();
         var streams = await new Post { Title = "Streams", Body = "Water keeps running" }.Save();
@@ -184,7 +190,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task A_search_within_a_predicate_ranks_and_pages_only_the_rows_it_holds_for()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-within"));
         for (var index = 0; index < 4; index++)
             await new Post { Title = "lantern lantern lantern", Author = "closed" }.Save();
@@ -216,7 +223,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task A_predicate_the_store_cannot_run_is_refused_rather_than_applied_after_the_page()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-residual"));
         await new Post { Title = "lantern", Author = "open" }.Save();
 
@@ -231,7 +239,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task A_rebuild_indexes_rows_that_existed_before_the_declaration()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-rebuild"));
         for (var index = 0; index < 3; index++)
             await new LegacyNote { Title = $"legacy note {index}", Body = "written before the index" }.Save();
@@ -255,7 +264,8 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     public async Task Entity_SearchIndex_facade_reports_status_and_rebuilds()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var entered = host.Enter();
         using var _ = Lease(NewPartition("lexical-search-index-facade"));
         await new Post { Title = "Copper lantern", Body = "Harbor watch" }.Save();
 

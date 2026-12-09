@@ -272,7 +272,7 @@ public sealed class SeedAtStartup<TCommand>(Func<Task<Outcome<CommandSlip>>> sen
 /// numbers, and every other sender's command takes its turn, in this process and in another.
 /// </summary>
 public sealed class SqliteCommandSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     internal static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
 

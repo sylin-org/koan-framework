@@ -5,7 +5,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// transaction, so 5,000 operations commit atomically where a fixed cap of 4,096 used to refuse them.
 /// </summary>
 public sealed class SqliteLargeBatchSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private const int Operations = 5_000;
 

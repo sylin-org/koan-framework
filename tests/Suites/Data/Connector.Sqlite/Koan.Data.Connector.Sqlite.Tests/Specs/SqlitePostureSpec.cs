@@ -22,7 +22,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// the startup facts and readiness so an operator sees the mode in effect.
 /// </summary>
 public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     public sealed class PostureRecord : Entity
     {

@@ -41,6 +41,15 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
     }
 
     /// <summary>
+    /// The fixture's one default host (<c>services.AddKoan()</c> over the fixture's settings), started by the first spec
+    /// that asks and disposed with the fixture: for a spec whose host shape is the default and that keeps apart by
+    /// partition or id. Enter it synchronously in the spec's own frame (<c>using var _ = host.Enter();</c>) and never
+    /// dispose it. A spec that observes what a host keeps outside its rows boots its own with <see cref="Boot()"/>.
+    /// </summary>
+    protected Task<IntegrationHost> SharedHost()
+        => Fixture.GetOrStartDefaultHost(TestContext.Current.CancellationToken);
+
+    /// <summary>
     /// Boot a real Koan host over the fixture's settings via the ARCH-0079 reflective host. The host binds to the test's
     /// flow, so the static <c>Entity&lt;T&gt;</c> API resolves. Disposing (via <c>await using</c>) stops the host and
     /// releases that binding.

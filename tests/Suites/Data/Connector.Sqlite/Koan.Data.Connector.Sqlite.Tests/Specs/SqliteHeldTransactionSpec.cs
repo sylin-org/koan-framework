@@ -25,7 +25,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// rollback, at its limit, and when the host stops.
 /// </summary>
 public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Storage(Name = "KOAN_HOLD_TICKET")]
     public sealed class Ticket : Entity

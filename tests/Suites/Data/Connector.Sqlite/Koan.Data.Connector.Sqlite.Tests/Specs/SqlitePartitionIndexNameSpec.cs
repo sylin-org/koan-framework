@@ -15,7 +15,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// refused on their own tables.
 /// </summary>
 public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private const string Audit = "audit";
 

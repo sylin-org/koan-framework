@@ -7,7 +7,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// leaves the scope between the facade's check and the store's act is not removed (<see cref="ScopedDeleteRace"/>).
 /// </summary>
 public sealed class SqliteScopedDeleteRaceSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: a scoped single, many and batch delete removes nothing once the row left the scope (NK-168, NK-181, NK-303)")]
     public async Task Scoped_deletes_are_atomic_at_the_store()

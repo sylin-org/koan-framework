@@ -28,7 +28,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// predicate is not pushable (§4b). No Moderation module exists; the fake axis is the whole proof.
 /// </summary>
 public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output), IDisposable
+    : KoanDataSpec<SqliteFixture>(fixture, output), IDisposable, IClassFixture<SqliteFixture>
 {
     private static readonly AsyncLocal<bool> _moderator = new();        // a moderator sees every row (no read predicate)
 

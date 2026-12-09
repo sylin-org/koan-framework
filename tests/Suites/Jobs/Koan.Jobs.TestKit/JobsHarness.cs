@@ -22,11 +22,13 @@ public sealed class JobsHarness : IAsyncDisposable
 {
     private readonly IntegrationHost _host;
     private readonly string? _dbPath;
+    private readonly IDisposable? _lease;
 
-    private JobsHarness(IntegrationHost host, FakeTimeProvider clock, string? dbPath)
+    private JobsHarness(IntegrationHost host, FakeTimeProvider clock, string? dbPath, IDisposable? lease = null)
     {
         _host = host;
         _dbPath = dbPath;
+        _lease = lease;
         Clock = clock;
         Driver = JobsTestDriver.From(host.Services);
         Coordinator = host.Services.GetRequiredService<IJobCoordinator>();
@@ -108,6 +110,28 @@ public sealed class JobsHarness : IAsyncDisposable
         return new JobsHarness(host, clock, dbPath);
     }
 
+    /// <summary>
+    /// Lends this host to the calling test, with the ledger's rows cleared: one host serves every spec of its shape, and
+    /// the specs stay apart by data. The lease binds the host to the test's flow and releases it on dispose; the host
+    /// lives on with its owner. Specs that lease one host run one at a time (a class's specs do), since a drain runs
+    /// whatever the ledger holds.
+    /// </summary>
+    public async Task<JobsHarness> Lease()
+    {
+        if (_lease is not null) throw new InvalidOperationException("A lease cannot be lent again; lease the owning harness.");
+        var binding = Koan.Core.Hosting.App.AppHost.Bind(_host.Services);
+        try
+        {
+            await ClearLedgerRows();
+            return new JobsHarness(_host, Clock, dbPath: null, binding);
+        }
+        catch
+        {
+            binding.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>Removes every ledger, gate and metric row, keeping the host: a spec class that shares one harness
     /// across its tests resets the rows, not the host.</summary>
     public Task ClearLedger() => ClearLedgerRows();
@@ -155,6 +179,11 @@ public sealed class JobsHarness : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_lease is not null)
+        {
+            _lease.Dispose();
+            return;
+        }
         await _host.DisposeAsync();
         if (_dbPath is not null && File.Exists(_dbPath)) File.Delete(_dbPath);
     }

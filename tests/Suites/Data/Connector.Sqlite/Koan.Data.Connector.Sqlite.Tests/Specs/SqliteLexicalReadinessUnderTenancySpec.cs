@@ -13,7 +13,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// the report is Unknown, never a permanent Degraded; inside the tenant, <c>Entity.Lexical.Status()</c> measures it.
 /// </summary>
 public sealed class SqliteLexicalReadinessUnderTenancySpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: a tenant-scoped lexical index is unmeasured by the probe, not degraded")]
     public async Task A_tenant_scoped_lexical_index_reads_as_unknown()
@@ -71,7 +71,11 @@ public static class LexicalTenancy
 {
     private static readonly AsyncLocal<string?> Tenant = new();
 
-    public static bool Segmented { get; set; }
+    private static readonly AsyncLocal<bool> _segmented = new();
+
+    /// <summary>Whether a host composed now, in this flow, has the tenant dimension. A spec sets it before it boots a
+    /// host; another spec's host, composed in its own flow, never has it.</summary>
+    public static bool Segmented { get => _segmented.Value; set => _segmented.Value = value; }
 
     public static string? Current => Tenant.Value;
 

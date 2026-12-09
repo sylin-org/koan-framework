@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// correlated-json_each collection-pushdown bug.
 /// </summary>
 public sealed class SqliteFilterConvergenceSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: every filter converges with the in-memory oracle")]
     public async Task Adapter_converges_with_oracle_across_the_corpus()

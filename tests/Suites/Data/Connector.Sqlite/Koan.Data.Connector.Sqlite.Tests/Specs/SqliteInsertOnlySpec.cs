@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact]
     public async Task Duplicate_preserves_physical_bytes_and_ordinary_save_still_updates()

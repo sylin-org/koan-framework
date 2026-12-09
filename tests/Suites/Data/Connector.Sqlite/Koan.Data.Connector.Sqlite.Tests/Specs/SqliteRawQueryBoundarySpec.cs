@@ -11,7 +11,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// database. (A predicate can still read: this does not make raw text safe for an untrusted caller.)
 /// </summary>
 public sealed class SqliteRawQueryBoundarySpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: a raw query is one statement - a second statement is refused and nothing runs")]
     public async Task A_second_statement_is_refused_before_the_engine_sees_it()

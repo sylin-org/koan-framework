@@ -7,7 +7,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// Contains therefore bind the raw literal, so case is significant and LIKE metacharacters in the value are literal.
 /// </summary>
 public sealed class SqliteStringMatchSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private static readonly StringMatchProbe[] Corpus =
     [

@@ -6,7 +6,7 @@ using Koan.Data.AdapterSurface.TestKit;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 public sealed class SqlitePrefixRangePushdownSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Storage(Name = "KOAN_PREFIX_PROBE")]
     public sealed class PrefixProbe : Entity<string>

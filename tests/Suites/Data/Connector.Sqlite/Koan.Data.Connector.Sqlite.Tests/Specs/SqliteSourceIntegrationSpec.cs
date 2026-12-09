@@ -8,7 +8,7 @@ using KoanData = Koan.Data.Core.Data;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
-public sealed class SqliteSourceIntegrationSpec(SqliteFixture fixture)
+public sealed class SqliteSourceIntegrationSpec(SqliteFixture fixture) : IClassFixture<SqliteFixture>
 {
     [Fact]
     public async Task Named_reads_and_inspection_form_one_source_first_journey()

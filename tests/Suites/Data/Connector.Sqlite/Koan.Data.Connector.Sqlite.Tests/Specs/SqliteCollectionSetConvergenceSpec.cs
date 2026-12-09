@@ -7,7 +7,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// form answers, at every size, executed by the store (<see cref="CollectionSetConvergence"/>).
 /// </summary>
 public sealed class SqliteCollectionSetConvergenceSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: list filters over JSON arrays answer what their per-member form answers")]
     public async Task List_filters_converge()

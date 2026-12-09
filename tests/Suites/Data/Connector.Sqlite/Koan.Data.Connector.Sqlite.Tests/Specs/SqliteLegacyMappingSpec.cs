@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
-public sealed class SqliteLegacyMappingSpec(SqliteFixture fixture)
+public sealed class SqliteLegacyMappingSpec(SqliteFixture fixture) : IClassFixture<SqliteFixture>
 {
     [Fact]
     public async Task Missing_external_database_rejects_without_creating_a_file()

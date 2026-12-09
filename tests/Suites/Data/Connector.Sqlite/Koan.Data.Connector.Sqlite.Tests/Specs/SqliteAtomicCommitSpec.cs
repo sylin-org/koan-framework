@@ -19,7 +19,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// a failure of the native commit itself is <see cref="DataCommitOutcome.Unknown"/>.
 /// </summary>
 public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     public sealed class Order : Entity
     {

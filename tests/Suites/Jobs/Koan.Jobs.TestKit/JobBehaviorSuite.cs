@@ -21,12 +21,20 @@ public abstract class JobBehaviorSuite
     /// host's lifecycle, schedule and observer declarations belong; <paramref name="configureServices"/> runs after it.</summary>
     protected abstract Task<JobsHarness> CreateHost(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, Action? declare = null);
 
+    /// <summary>
+    /// A default host with an empty ledger, for a spec that observes only rows. A tier may lend one host to every such
+    /// spec (one host per shape) instead of starting one each. What a host keeps outside its rows — the scheduler's
+    /// cadence, the gates mirrored in memory, pool members — carries over between leases, so a spec that drives the
+    /// scheduler, gates, pools, the reaper, archival, metrics or health starts its own with <see cref="CreateHost"/>.
+    /// </summary>
+    protected virtual Task<JobsHarness> LeaseHost() => CreateHost();
+
     // --- discovery + edge ---
 
     [Fact]
     public async Task invalid_work_address_is_dead_lettered_without_blocking_the_next_job()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var now = host.Clock.GetUtcNow();
         var invalid = new JobRecord
         {
@@ -45,7 +53,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task data_address_scopes_coalescing_status_and_cancellation()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var work = new DedupeJob { Key = Guid.NewGuid().ToString("N") };
         await work.Job.Submit();
         using (EntityContext.Partition("fr"))
@@ -68,7 +76,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task async_source_cannot_change_the_captured_data_partition()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var first = new GreetJob { Name = "first" };
         var second = new GreetJob { Name = "second" };
         async IAsyncEnumerable<GreetJob> Source()
@@ -90,7 +98,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task partitioned_success_and_failure_chains_retain_the_work_address()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var pipeline = new Pipeline();
         var continuation = new ContinueChain();
         using (EntityContext.Partition("fr"))
@@ -111,7 +119,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task exclusivity_distinguishes_same_id_in_different_data_partitions()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var work = new GreetJob();
         await work.Job.Submit();
         using (EntityContext.Partition("fr")) await work.Job.Submit();
@@ -126,7 +134,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task partitioned_submission_uses_central_ledger_and_executes_at_original_address()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var root = new GreetJob { Name = "root" };
         var localized = new GreetJob { Id = root.Id, Name = "localized" };
         await root.Job.Submit();
@@ -153,7 +161,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task discovery_binds_job_types()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         host.Registry.Count.Should().BeGreaterThan(0);
         host.Registry.Get(typeof(GreetJob).FullName!).Should().NotBeNull();
     }
@@ -162,7 +170,7 @@ public abstract class JobBehaviorSuite
     public async Task retired_work_types_are_dead_lettered_without_blocking_valid_work()
     {
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var now = host.Clock.GetUtcNow();
         const string retiredJobId = "retired-work-type";
         // Older than the work behind it, so the claim order is the one this spec is about rather than an
@@ -204,7 +212,7 @@ public abstract class JobBehaviorSuite
     public async Task single_action_runs_and_mutates_work_item()
     {
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var j = new GreetJob { Name = "Koan" };
         var id = j.Id;
         await j.Job.Submit();
@@ -217,7 +225,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task terminal_settlement_preserves_reported_progress()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var work = new ProgressJob();
 
         await work.Job.Submit();
@@ -234,7 +242,7 @@ public abstract class JobBehaviorSuite
     public async Task finite_source_submit_runs_every_work_item()
     {
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var jobs = Enumerable.Range(0, 25).Select(i => new GreetJob { Name = $"n{i}" }).ToList();
         var submission = await jobs.Submit();
         submission.Enumerated.Should().Be(25);
@@ -253,7 +261,7 @@ public abstract class JobBehaviorSuite
     {
         // JOBS-0010: a duplicate submission of one work item coalesces; another item with the same key gets its own job.
         DedupeJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new DedupeJob { Key = "k1" };
         await item.Job.Submit();
         await item.Job.Submit();
@@ -269,7 +277,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0010: the coalescing check and the append are one conditional insert, so duplicates submitted at the same
         // moment coalesce onto one job instead of each missing the other.
         DedupeJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var id = new DedupeJob { Key = "burst" }.Id;   // minted once: an Entity id is minted on first read
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var submits = Enumerable.Range(0, 24).Select(_ => Task.Run(async () =>
@@ -292,7 +300,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0006 / JOBS-0010: a duplicate submitted while a job of its key waits in the queue coalesces onto it instead
         // of queuing beside it and running at once.
         DeferringJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new DeferringJob { Key = "deferred" };
         await item.Job.Submit();
         await host.Drain();                                   // runs once and defers by five minutes
@@ -314,7 +322,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0010: a duplicate whose append meets a slot its holder gives back a moment later appends again; a submit
         // never fails on a coalescing race.
         DedupeJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var id = new DedupeJob { Key = "claimed-while-submitted" }.Id;   // minted once: an Entity id is minted on first read
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var submits = Enumerable.Range(0, 24).Select(_ => Task.Run(async () =>
@@ -343,7 +351,7 @@ public abstract class JobBehaviorSuite
         // A submission coalesced onto its item's queued job writes nothing — not the caller's copy of the item, not a
         // ledger row. Another item with the same key is never coalesced away: it is saved and gets its own job (JOBS-0010).
         DedupeJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
 
         var first = new DedupeJob { Key = "k1" };
         var job = await first.Job.Submit();
@@ -366,7 +374,7 @@ public abstract class JobBehaviorSuite
         // With queued-only coalescing, a submit arriving while a job is Running queues a trailing execution
         // rather than being silently absorbed. This gives the debounce / trailing-edge pattern.
         DedupeJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
 
         var first = new DedupeJob { Key = "trail" };
         await first.Job.Submit();
@@ -389,7 +397,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task linear_chain_advances_and_carries_saga_state()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var p = new Pipeline();
         var id = p.Id;
         await p.Job.Submit(Stage.Fetch);
@@ -407,7 +415,7 @@ public abstract class JobBehaviorSuite
     {
         BranchJob.Reset();
         BranchJob.Mode = "stop";
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var j = new BranchJob();
         var id = j.Id;
         await j.Job.Submit("a");
@@ -420,7 +428,7 @@ public abstract class JobBehaviorSuite
     {
         BranchJob.Reset();
         BranchJob.Mode = "branch";
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var j = new BranchJob();
         var id = j.Id;
         await j.Job.Submit("a");
@@ -431,7 +439,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task on_failure_continue_advances_the_chain()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var j = new ContinueChain();
         var id = j.Id;
         await j.Job.Submit(Step.One);
@@ -442,7 +450,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task on_failure_abort_stops_the_chain()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var j = new AbortChain();
         var id = j.Id;
         await j.Job.Submit(Step.One);
@@ -457,7 +465,7 @@ public abstract class JobBehaviorSuite
     {
         RescheduleJob.Reset();
         RescheduleJob.RescheduleUntil = 2;
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var j = new RescheduleJob();
         var id = j.Id;
         await j.Job.Submit();
@@ -482,7 +490,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0011: a handler that returned having asked to run again later has its changes written back first.
         KeepingJob.Reset();
         KeepingJob.BacksOff = backsOff;
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new KeepingJob();
         await item.Job.Submit();
         await host.Drain();
@@ -502,7 +510,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0011: the write-back before a deferral writes only what the handler changed, so another writer's change stands.
         KeepingJob.Reset();
         KeepingJob.Unchanged = true;
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new KeepingJob();
         await item.Job.Submit();
         await host.Drain();
@@ -632,7 +640,7 @@ public abstract class JobBehaviorSuite
     {
         FlakyJob.Reset();
         FlakyJob.SucceedAtAttempt = 3;
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var job = new FlakyJob();
         var id = job.Id;
         await job.Job.Submit(FlakyJob.Action);
@@ -648,7 +656,7 @@ public abstract class JobBehaviorSuite
     {
         FlakyJob.Reset();
         FlakyJob.SucceedAtAttempt = 99;
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var job = new FlakyJob();
         var id = job.Id;
         await job.Job.Submit(FlakyJob.Action);
@@ -663,7 +671,7 @@ public abstract class JobBehaviorSuite
     public async Task cancel_queued_job_never_runs()
     {
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var job = new GreetJob { Name = "x" };
         var id = job.Id;
         await job.Job.Submit();
@@ -677,7 +685,7 @@ public abstract class JobBehaviorSuite
     public async Task cancel_running_job_cooperatively()
     {
         WaitJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var job = new WaitJob();
         var id = job.Id;
         await job.Job.Submit(WaitJob.Action);
@@ -693,7 +701,7 @@ public abstract class JobBehaviorSuite
     public async Task timeout_fails_the_job()
     {
         WaitJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var job = new WaitJob();
         var id = job.Id;
         await job.Job.Submit(WaitJob.Action);
@@ -714,7 +722,7 @@ public abstract class JobBehaviorSuite
         ChainCancelRaceJob.Reset();
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ChainCancelRaceJob.Unblock = tcs;
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
 
         var j = new ChainCancelRaceJob();
         var id = j.Id;
@@ -736,7 +744,7 @@ public abstract class JobBehaviorSuite
     public async Task lane_caps_concurrency()
     {
         SlowJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var jobs = Enumerable.Range(0, 6).Select(_ => new SlowJob()).ToList();
         await jobs.Submit(SlowJob.Action);
         await host.Drain();
@@ -904,7 +912,7 @@ public abstract class JobBehaviorSuite
         // sort/paging axis exists to diverge. These asserts pin the semantics: same filters, same record set,
         // regardless of dictionary insertion order (in-memory) or store-side layout (durable).
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var ids = new List<string>();
         foreach (var (name, status) in new[] { ("a", JobStatus.Queued), ("b", JobStatus.Queued), ("c", JobStatus.Completed) })
         {
@@ -944,7 +952,7 @@ public abstract class JobBehaviorSuite
         // PMC-056: the reservation eligibility clause converges across tiers (ARCH-0079) — a fresh foreign
         // cookie hides the row, restamping is refused, and the named hand claims through the normal path.
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var g = new GreetJob { Name = "reserved" };
         var id = g.Id;
         await GreetJob.Upsert(g);
@@ -1128,7 +1136,7 @@ public abstract class JobBehaviorSuite
     public async Task autosave_persists_a_mutation_to_the_passed_reference()
     {
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var g = new GreetJob { Name = "Ada" };
         var id = g.Id;
         await g.Job.Submit();
@@ -1139,7 +1147,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task conditional_autosave_does_not_clobber_a_handlers_own_write()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var j = new SelfSaveJob();
         var id = j.Id;
         await j.Job.Submit();
@@ -1153,7 +1161,7 @@ public abstract class JobBehaviorSuite
     {
         // JOBS-0010: the caller's copy was read before another writer committed; submitting it must not revert that write.
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var stored = new GreetJob { Name = "renamed by another writer" };
         await GreetJob.Upsert(stored);
         var callersCopy = new GreetJob { Id = stored.Id, Name = "the caller's stale copy" };
@@ -1169,7 +1177,7 @@ public abstract class JobBehaviorSuite
     public async Task a_change_made_while_the_job_runs_survives_settle()
     {
         // JOBS-0010: settle writes only what the handler changed, onto the row as stored at settle.
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new MergeJob();
         await item.Job.Submit();
         await host.Drain();
@@ -1184,7 +1192,7 @@ public abstract class JobBehaviorSuite
     public async Task a_nested_record_the_handler_fills_is_written_back()
     {
         // JOBS-0010: a nested object the handler fills is one changed member, written back on every store.
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new ReceiptJob { Kind = ReceiptKind.Remote, Quantity = 3 };
         await item.Job.Submit();
         await host.Drain();
@@ -1202,7 +1210,7 @@ public abstract class JobBehaviorSuite
     {
         // JOBS-0010: Koan Data persists state behind a non-public setter, so a settle compares and writes it too.
         StateJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new StateJob();
         await item.Job.Submit();
         await host.Drain();
@@ -1218,7 +1226,7 @@ public abstract class JobBehaviorSuite
         // runs again on the stored item.
         StateJob.Reset();
         StateJob.ConflictOnFirstRun = true;
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new StateJob();
         await item.Job.Submit();
         await host.Drain();
@@ -1261,7 +1269,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0010: another node asks a running job to cancel. The owner's renewal merges its lease onto the row and keeps
         // the request; its deferral then settles the job Cancelled instead of requeueing it.
         HeldThenDeferredJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         host.Advance(TimeSpan.FromTicks(1_234_567));
         var item = new HeldThenDeferredJob { Key = "laundered-" + Guid.NewGuid().ToString("N") };
         var handle = await item.Job.Submit();
@@ -1445,7 +1453,7 @@ public abstract class JobBehaviorSuite
     {
         // The claim a ledger returns is the row it stored: its revision exactly — what every owner write compares on — and
         // its times to the millisecond, the finest every store keeps (MongoDB keeps no finer).
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         host.Advance(TimeSpan.FromTicks(1_234_567));
         var handle = await new GreetJob { Name = "fidelity" }.Job.Submit();
         var now = host.Clock.GetUtcNow();
@@ -1472,7 +1480,7 @@ public abstract class JobBehaviorSuite
     {
         // JOBS-0010: a cancellation leaves no tombstone; the item submitted again afterwards runs.
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new GreetJob { Name = "again" };
         await item.Job.Submit();
         await item.Job.Cancel();
@@ -1488,7 +1496,7 @@ public abstract class JobBehaviorSuite
     {
         // JOBS-0006 / JOBS-0010: a running job is asked to cancel, and the item is submitted again; the trailing run runs.
         DedupeJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new DedupeJob { Key = "trail-" + Guid.NewGuid().ToString("N") };
         var first = await item.Job.Submit();
         var now = host.Clock.GetUtcNow();
@@ -1515,7 +1523,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0010: coalescing never crosses work items, so another item's submission with the same key has its own job,
         // and cancelling the first item leaves it to run.
         DedupeJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var key = "shared-" + Guid.NewGuid().ToString("N");
         var w1 = new DedupeJob { Key = key };
         var w2 = new DedupeJob { Key = key };
@@ -1537,7 +1545,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0010: another node asks a running job to cancel through the ledger alone. The owner's next renewal reads the
         // request and cancels the handler, which stops before it would have finished on its own.
         HeldJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var handle = await new HeldJob().Job.Submit();
         var draining = host.Drain();
         await Until(() => Task.FromResult(HeldJob.Executions == 1), "execution");
@@ -1634,7 +1642,7 @@ public abstract class JobBehaviorSuite
         // JOBS-0010: the reaper reads a lapsed lease, the owner renews, and the reaper's reclaim — a compare on the revision
         // it read — misses; the job stays claimed by its owner.
         GreetJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var item = new GreetJob { Name = "r" };
         await item.Job.Submit();
         var now = host.Clock.GetUtcNow();
@@ -1769,7 +1777,7 @@ public abstract class JobBehaviorSuite
     public async Task exclusive_is_the_default_one_action_per_entity_at_a_time()
     {
         ExclusiveJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var e = new ExclusiveJob();
         await e.Job.Submit(ExclusiveJob.ActionA);
         await e.Job.Submit(ExclusiveJob.ActionB);   // same entity, different action, different lane
@@ -1781,7 +1789,7 @@ public abstract class JobBehaviorSuite
     public async Task parallel_safe_allows_concurrent_actions_on_one_entity()
     {
         ParallelJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var e = new ParallelJob();
         await e.Job.Submit(ParallelJob.ActionA);
         await e.Job.Submit(ParallelJob.ActionB);
@@ -1793,7 +1801,7 @@ public abstract class JobBehaviorSuite
     public async Task different_entities_run_concurrently()
     {
         ExclusiveJob.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var e1 = new ExclusiveJob();
         var e2 = new ExclusiveJob();
         await e1.Job.Submit(ExclusiveJob.ActionA);
@@ -1848,7 +1856,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task query_returns_only_the_matching_status_among_a_backlog()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var wt = typeof(GreetJob).FullName!;
         var now = host.Clock.GetUtcNow();
         await host.Ledger.AppendMany(Seed(wt, ScaleVolume, JobStatus.Completed, now, "c"), default);   // noise
@@ -1863,7 +1871,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task claim_takes_the_fifo_head_of_a_large_backlog()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var now = host.Clock.GetUtcNow();
         var wt = typeof(GreetJob).FullName!;
         await host.Ledger.AppendMany(Seed(wt, ScaleVolume, JobStatus.Queued, now.AddDays(-1), "q", visible: true), default);
@@ -1957,7 +1965,7 @@ public abstract class JobBehaviorSuite
     public async Task facade_query_reads_newest_first_one_page_at_a_time()
     {
         // JOBS-0010: Query and WithStatus read one bounded page, newest first by submission.
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var wt = typeof(GreetJob).FullName!;
         var now = host.Clock.GetUtcNow();
         await host.Ledger.AppendMany(Seed(wt, 5, JobStatus.Completed, now, "p"), default);   // p0 newest … p4 oldest
@@ -1974,7 +1982,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task count_active_excludes_terminal_rows()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var wt = typeof(GreetJob).FullName!;
         var now = host.Clock.GetUtcNow();
         await host.Ledger.AppendMany(Seed(wt, 30, JobStatus.Queued, now, "a"), default);
@@ -1987,7 +1995,7 @@ public abstract class JobBehaviorSuite
     public async Task cursor_conveyor_drains_a_source_with_a_bounded_ledger()
     {
         Conveyor.Reset();
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         await new Conveyor { Total = 2000, Window = 100 }.Job.Submit(Conveyor.Pull);
         await host.Drain();
 
@@ -2032,7 +2040,7 @@ public abstract class JobBehaviorSuite
         // §20.3: under competing consumers the atomic claim hands each ready job to exactly ONE claimer — no double
         // claim. On durable tiers this exercises the conditional compare-and-set; the in-memory ledger is already
         // single-claim under its lock. (Without an atomic claim, last-write-wins lets two claimers grab the same row.)
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var wt = typeof(GreetJob).FullName!;
         const int jobCount = 24;
         await host.Ledger.AppendMany(Seed(wt, jobCount, JobStatus.Queued, host.Clock.GetUtcNow(), "c", visible: true), default);
@@ -2330,7 +2338,7 @@ public abstract class JobBehaviorSuite
     [Fact]
     public async Task fed_lane_does_not_starve_a_backlog_lane()
     {
-        await using var host = await CreateHost();
+        await using var host = await LeaseHost();
         var now = host.Clock.GetUtcNow();
         var crawlWt = typeof(CrawlJob).FullName!;
         var trWt = typeof(TranslationJob).FullName!;

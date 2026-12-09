@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
-public sealed class SqliteReplacementArchitectureSpec(SqliteFixture fixture)
+public sealed class SqliteReplacementArchitectureSpec(SqliteFixture fixture) : IClassFixture<SqliteFixture>
 {
     [Fact]
     public async Task Managed_and_explicit_maps_use_one_repository_execution_type()

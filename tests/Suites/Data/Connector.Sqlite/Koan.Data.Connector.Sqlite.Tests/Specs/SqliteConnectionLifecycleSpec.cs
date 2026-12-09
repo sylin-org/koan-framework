@@ -11,7 +11,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// repository's per-operation connections for the host's lifetime.
 /// </summary>
 public sealed class SqliteConnectionLifecycleSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     public sealed class LifecycleRecord : Entity
     {

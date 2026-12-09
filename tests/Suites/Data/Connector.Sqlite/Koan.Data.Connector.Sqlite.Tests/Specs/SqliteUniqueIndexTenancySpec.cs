@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 /// <summary>DATA-0150 on SQLite: partition-table legacy global index reporting.</summary>
 public sealed class SqliteUniqueIndexTenancySpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private const string NamedRoot = "KOAN_CONFORMANCE_NAMED_MEMBER";
     private const string NamedIndex = "ux_conformance_named_code";

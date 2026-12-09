@@ -7,7 +7,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// statement work with and without a read scope (<see cref="LargeIdentitySets"/>).
 /// </summary>
 public sealed class SqliteLargeIdentitySetSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: 70,000 ids are read and removed without a read scope")]
     public async Task Unscoped()

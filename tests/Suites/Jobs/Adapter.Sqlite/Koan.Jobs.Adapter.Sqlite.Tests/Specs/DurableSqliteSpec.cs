@@ -10,17 +10,17 @@ using Xunit;
 namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
 /// <summary>Tier-specific durable proofs (the shared behaviors run via <c>SqliteBehaviors</c>): the election picks
-/// the data-backed ledger, and the transactional outbox enlists in an ambient transaction.</summary>
-public sealed class DurableSqliteSpec
+/// the data-backed ledger, and the transactional outbox enlists in an ambient transaction. The default shape is one
+/// leased host; a spec that names its own sources starts its own.</summary>
+public sealed class DurableSqliteSpec(SqliteJobsShape shapes) : IClassFixture<SqliteJobsShape>
 {
     [Fact]
     public async Task transactional_duplicates_coalesce_like_any_other()
     {
         // JOBS-0010: a submission inside a transaction coalesces onto one the same transaction made, onto a committed
         // job, and is coalesced onto by a later submission outside any transaction.
-        DedupeJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
-        var item = new DedupeJob { Key = "tx" };
+        await using var host = await shapes.Lease();
+        var item = new CountedOnceJob { Key = "tx" };
         using (EntityContext.Transaction("submit-twice"))
         {
             await item.Job.Submit();
@@ -34,9 +34,9 @@ public sealed class DurableSqliteSpec
         }
         await item.Job.Submit();
 
-        (await JobRecord.Query(r => r.WorkType == typeof(DedupeJob).FullName!)).Should().ContainSingle();
+        (await JobRecord.Query(r => r.WorkType == typeof(CountedOnceJob).FullName!)).Should().ContainSingle();
         await host.Drain();
-        DedupeJob.Executions.Should().Be(1);
+        (await CountedOnceJob.Get(item.Id))!.Runs.Should().Be(1);
     }
 
     [Fact]
@@ -44,9 +44,8 @@ public sealed class DurableSqliteSpec
     {
         // JOBS-0010: cancellation reads a work item's queued jobs a page at a time. Inside a transaction the writes wait
         // for the commit, so the first page never empties; the cancel still reaches every job and returns.
-        GreetJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
-        var item = new GreetJob { Name = "busy" };
+        await using var host = await shapes.Lease();
+        var item = new CountedJob { Name = "busy" };
         for (var i = 0; i < 230; i++) await item.Job.Submit();
 
         using (EntityContext.Transaction("cancel-many"))
@@ -72,17 +71,17 @@ public sealed class DurableSqliteSpec
             ["Koan:Data:Sources:localized:Adapter"] = "sqlite",
             ["Koan:Data:Sources:localized:ConnectionString"] = $"Data Source={workPath};Pooling=False"
         };
-        var work = new GreetJob { Name = "named-source" };
+        var work = new CountedJob { Name = "named-source" };
         try
         {
             await using (var host = await JobsHarness.StartWithSettings(settings))
             {
                 using (EntityContext.Source("localized"))
                 using (EntityContext.Partition("fr")) await work.Job.Submit();
-                var record = await host.JobFor<GreetJob>(work.Id);
+                var record = await host.JobFor<CountedJob>(work.Id);
                 record.Should().NotBeNull();
                 record!.WorkSource.Should().Be("localized");
-                (await GreetJob.Get(work.Id)).Should().BeNull();
+                (await CountedJob.Get(work.Id)).Should().BeNull();
             }
             // Preserve the ledger while booting the same configuration into a new host.
             await using var restarted = await JobsHarness.StartWithSettings(settings, clearOnStart: false);
@@ -90,7 +89,7 @@ public sealed class DurableSqliteSpec
             using (EntityContext.Source("localized"))
             using (EntityContext.Partition("fr"))
             {
-                (await GreetJob.Get(work.Id))!.Greeting.Should().Be("Hello, named-source");
+                (await CountedJob.Get(work.Id))!.Greeting.Should().Be("Hello, named-source");
                 (await work.Job.Status()).Should().Be(JobStatus.Completed);
             }
         }
@@ -106,8 +105,8 @@ public sealed class DurableSqliteSpec
     [InlineData(true)]
     public async Task partitioned_submission_retains_transaction_commit_or_rollback(bool commit)
     {
-        await using var host = await JobsHarness.StartSqlite();
-        var work = new GreetJob { Name = "transaction" };
+        await using var host = await shapes.Lease();
+        var work = new CountedJob { Name = "transaction" };
         using (EntityContext.Partition("fr"))
         using (EntityContext.Transaction("partitioned-submit"))
         {
@@ -121,7 +120,7 @@ public sealed class DurableSqliteSpec
         records.Should().HaveCount(commit ? 1 : 0);
         using (EntityContext.Partition("fr"))
         {
-            var stored = await GreetJob.Get(work.Id);
+            var stored = await CountedJob.Get(work.Id);
             if (commit) stored!.Greeting.Should().Be("Hello, transaction");
             else stored.Should().BeNull();
         }
@@ -162,7 +161,7 @@ public sealed class DurableSqliteSpec
     [Fact]
     public async Task election_picks_the_routing_ledger_over_a_durable_adapter()
     {
-        await using var host = await JobsHarness.StartSqlite();
+        await using var host = await shapes.Lease();
         // A durable adapter elects the RoutingJobLedger: durable for Auto/DataStore types, volatile for InMemory.
         host.Ledger.Should().BeOfType<RoutingJobLedger>();
     }
@@ -170,9 +169,8 @@ public sealed class DurableSqliteSpec
     [Fact]
     public async Task submit_in_a_rolled_back_transaction_never_enqueues()
     {
-        GreetJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
-        var j = new GreetJob { Name = "x" };
+        await using var host = await shapes.Lease();
+        var j = new CountedJob { Name = "x" };
         var id = j.Id;
 
         using (EntityContext.Transaction("rollback"))
@@ -182,38 +180,37 @@ public sealed class DurableSqliteSpec
         }
 
         await host.Drain();
-        GreetJob.Executions.Should().Be(0, "a rolled-back transaction must not enqueue the job");
-        (await host.StatusOf<GreetJob>(id)).Should().BeNull();
+        ((await CountedJob.Get(id))?.Runs ?? 0).Should().Be(0, "a rolled-back transaction must not enqueue the job");
+        (await host.StatusOf<CountedJob>(id)).Should().BeNull();
     }
 
     [Fact]
     public async Task submit_in_a_committed_transaction_enqueues_once_on_commit()
     {
-        GreetJob.Reset();
-        await using var host = await JobsHarness.StartSqlite();
-        var j = new GreetJob { Name = "y" };
+        await using var host = await shapes.Lease();
+        var j = new CountedJob { Name = "y" };
         var id = j.Id;
 
         using (EntityContext.Transaction("commit"))
         {
             await j.Job.Submit();
-            (await host.StatusOf<GreetJob>(id)).Should().BeNull("deferred until commit (outbox)");
+            (await host.StatusOf<CountedJob>(id)).Should().BeNull("deferred until commit (outbox)");
             await EntityContext.Commit();
         }
 
         await host.Drain();
-        GreetJob.Executions.Should().Be(1);
-        (await host.StatusOf<GreetJob>(id)).Should().Be(JobStatus.Completed);
+        (await CountedJob.Get(id))!.Runs.Should().Be(1);
+        (await host.StatusOf<CountedJob>(id)).Should().Be(JobStatus.Completed);
     }
 
     [Fact]
     public async Task collection_submission_reports_transaction_enlistment_until_commit()
     {
-        await using var host = await JobsHarness.StartSqlite();
+        await using var host = await shapes.Lease();
         var jobs = new[]
         {
-            new GreetJob { Name = "one" },
-            new GreetJob { Name = "two" }
+            new CountedJob { Name = "one" },
+            new CountedJob { Name = "two" }
         };
 
         using (EntityContext.Transaction("collection-commit"))
@@ -223,11 +220,11 @@ public sealed class DurableSqliteSpec
             submission.Accepted.Should().Be(2);
             submission.Submitted.Should().Be(2);
             submission.PendingCommit.Should().BeTrue();
-            (await host.StatusOf<GreetJob>(jobs[0].Id)).Should().BeNull("the ledger rows are not visible before commit");
+            (await host.StatusOf<CountedJob>(jobs[0].Id)).Should().BeNull("the ledger rows are not visible before commit");
             await EntityContext.Commit();
         }
 
-        (await host.StatusOf<GreetJob>(jobs[0].Id)).Should().Be(JobStatus.Queued);
-        (await host.StatusOf<GreetJob>(jobs[1].Id)).Should().Be(JobStatus.Queued);
+        (await host.StatusOf<CountedJob>(jobs[0].Id)).Should().Be(JobStatus.Queued);
+        (await host.StatusOf<CountedJob>(jobs[1].Id)).Should().Be(JobStatus.Queued);
     }
 }

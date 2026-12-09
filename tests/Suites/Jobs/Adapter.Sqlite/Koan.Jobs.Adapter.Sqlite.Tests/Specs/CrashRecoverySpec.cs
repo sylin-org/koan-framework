@@ -17,24 +17,23 @@ public sealed class CrashRecoverySpec
     [Fact]
     public async Task queued_jobs_survive_a_restart()
     {
-        GreetJob.Reset();
         var db = NewDbPath();
         try
         {
             string id;
             await using (var h1 = await JobsHarness.StartSqliteAt(db, clearOnStart: true, ownsDb: false))
             {
-                var j = new GreetJob { Name = "survivor" };
+                var j = new CountedJob { Name = "survivor" };
                 id = j.Id;
                 await j.Job.Submit();        // queued, not drained — then the process "crashes"
             }
-            GreetJob.Executions.Should().Be(0);
 
             await using (var h2 = await JobsHarness.StartSqliteAt(db, clearOnStart: false, ownsDb: false))
             {
+                (await CountedJob.Get(id))!.Runs.Should().Be(0);
                 await h2.Drain();            // the queued job survived the restart
-                GreetJob.Executions.Should().Be(1);
-                (await h2.StatusOf<GreetJob>(id)).Should().Be(JobStatus.Completed);
+                (await CountedJob.Get(id))!.Runs.Should().Be(1);
+                (await h2.StatusOf<CountedJob>(id)).Should().Be(JobStatus.Completed);
             }
         }
         finally { if (File.Exists(db)) File.Delete(db); }
@@ -43,19 +42,18 @@ public sealed class CrashRecoverySpec
     [Fact]
     public async Task running_job_with_a_lapsed_lease_is_reclaimed_after_restart()
     {
-        GreetJob.Reset();
         var db = NewDbPath();
         try
         {
-            var g = new GreetJob { Name = "reclaimed" };
+            var g = new CountedJob { Name = "reclaimed" };
             var id = g.Id;
             await using (var h1 = await JobsHarness.StartSqliteAt(db, clearOnStart: true, ownsDb: false))
             {
-                await GreetJob.Upsert(g);
+                await CountedJob.Upsert(g);
                 var now = h1.Clock.GetUtcNow();
                 await h1.Ledger.Append(new JobRecord
                 {
-                    WorkType = typeof(GreetJob).FullName!, WorkId = id, Action = "",
+                    WorkType = typeof(CountedJob).FullName!, WorkId = id, Action = "",
                     Status = JobStatus.Running, Attempt = 1, Lane = "default",
                     FirstSubmittedAt = now, VisibleAt = now, LeaseUntil = now - TimeSpan.FromMinutes(1),
                     Owner = "crashed-worker",
@@ -66,8 +64,8 @@ public sealed class CrashRecoverySpec
             {
                 await h2.Reap();             // boot recovery reclaims the lapsed-lease job
                 await h2.Drain();
-                GreetJob.Executions.Should().Be(1);
-                (await h2.StatusOf<GreetJob>(id)).Should().Be(JobStatus.Completed);
+                (await CountedJob.Get(id))!.Runs.Should().Be(1);
+                (await h2.StatusOf<CountedJob>(id)).Should().Be(JobStatus.Completed);
             }
         }
         finally { if (File.Exists(db)) File.Delete(db); }

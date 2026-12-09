@@ -8,7 +8,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// framework's own sorter would have produced.
 /// </summary>
 public sealed class SqliteSortPushdownSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: a collection order key is computed by the store, not in memory")]
     public async Task Collection_order_is_pushed_down()

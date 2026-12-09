@@ -8,7 +8,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// the adapter reads at most one row past it, and the answer says when it was cut.
 /// </summary>
 public sealed class SqliteDirectEntityQuerySpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private const string FiveRows = "SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5";
 

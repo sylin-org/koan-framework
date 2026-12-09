@@ -18,7 +18,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// Container grade rides the generic seam: no tenancy module, no managed field — just a declared dimension.
 /// </summary>
 public sealed class StorageNameParticleNoLeakSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output), IDisposable
+    : KoanDataSpec<SqliteFixture>(fixture, output), IDisposable, IClassFixture<SqliteFixture>
 {
     private static readonly AsyncLocal<string?> _tenant = new();
 

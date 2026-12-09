@@ -23,7 +23,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// into the <c>(Id, Json)</c> envelope and filters on, never a POCO property.
 /// </summary>
 public sealed class ManagedFieldNoLeakSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output), IDisposable
+    : KoanDataSpec<SqliteFixture>(fixture, output), IDisposable, IClassFixture<SqliteFixture>
 {
     private static readonly AsyncLocal<string?> _scope = new();
 

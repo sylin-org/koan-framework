@@ -20,7 +20,7 @@ internal static class SlipContainer
 /// waits on it for a bound it gives. The head lags what has committed and never leads it: every number it answers is a row a plain read finds.
 /// </summary>
 public sealed class SqliteSequenceHeadSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan WellInside = TimeSpan.FromSeconds(5);

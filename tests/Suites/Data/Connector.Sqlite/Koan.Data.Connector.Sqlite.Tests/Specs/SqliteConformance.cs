@@ -15,7 +15,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// routed database files and index-drop hook.
 /// </summary>
 public sealed class SqliteConformance(SqliteFixture fixture, ITestOutputHelper output)
-    : RelationalConformance<SqliteFixture>(fixture, output)
+    : RelationalConformance<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private static readonly RelationalFailureSamples SqliteFailures = new(["1555"], ["2067"], ["5", "6"]);
 

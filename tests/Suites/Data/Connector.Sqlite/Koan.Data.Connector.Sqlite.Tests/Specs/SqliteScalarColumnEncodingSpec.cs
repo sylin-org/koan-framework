@@ -10,7 +10,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// ticks). A filter comparand and an identity key bound to that column must take the same form, or equality misses
 /// the row and a range compares two representations (NK-058).
 /// </summary>
-public sealed class SqliteScalarColumnEncodingSpec(SqliteFixture fixture)
+public sealed class SqliteScalarColumnEncodingSpec(SqliteFixture fixture) : IClassFixture<SqliteFixture>
 {
     private static readonly DateTimeOffset Noon = new(2026, 1, 1, 10, 0, 0, TimeSpan.FromHours(2));
 

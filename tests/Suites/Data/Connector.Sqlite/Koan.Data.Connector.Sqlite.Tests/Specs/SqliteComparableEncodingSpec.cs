@@ -8,7 +8,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// comparisons converge with the compiled-predicate CLR oracle through the real SQLite adapter.
 /// </summary>
 public sealed class SqliteComparableEncodingSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: composite-scalar comparisons converge with the CLR oracle (DATA-0100)")]
     public async Task Composite_scalars_converge_with_oracle()

@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 public sealed class SqliteProviderBoundedPagingSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: raw predicates stay unbounded unless shaping requests a page")]
     public async Task Raw_predicates_do_not_invent_a_default_page()

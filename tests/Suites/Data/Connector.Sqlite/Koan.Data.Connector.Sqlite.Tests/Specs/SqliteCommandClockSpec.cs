@@ -23,7 +23,7 @@ public sealed record StampASlip(string Id) : ICommand<TimeProvider>
 
 /// <summary>DATA-0169: every hold runs by one clock, its sender's for that send, otherwise the host's, otherwise the system's.</summary>
 public sealed class SqliteCommandClockSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     private static readonly StoppedClock Named = new(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
 

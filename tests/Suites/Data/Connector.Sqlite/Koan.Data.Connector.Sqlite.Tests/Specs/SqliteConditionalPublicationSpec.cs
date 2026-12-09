@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 public sealed class SqliteConditionalPublicationSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact]
     public async Task Match_identical_conflict_and_missing_preserve_native_row_contract()

@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// the source.
 /// </summary>
 public sealed class SqliteIdentitySeekSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite: string, Guid, int and long keys stream in the store's identity order")]
     public async Task Keyed_streams_follow_the_store_order()

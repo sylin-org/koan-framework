@@ -13,7 +13,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 /// (<c>typeof("tier") = 'integer'</c>), zero residual fallback, and byte-identical <c>sqlite_master</c>.
 /// </summary>
 public sealed class SqliteColumnsFilterConvergenceSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact(DisplayName = "Sqlite Columns: every filter converges with the in-memory oracle over raw tables")]
     public async Task Columns_adapter_converges_with_oracle_across_raw_tables()

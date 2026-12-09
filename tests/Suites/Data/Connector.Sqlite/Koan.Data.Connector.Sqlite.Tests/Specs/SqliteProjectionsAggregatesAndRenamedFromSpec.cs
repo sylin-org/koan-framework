@@ -13,7 +13,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// and <c>[RenamedFrom]</c> SQL <c>COALESCE</c> + read aliasing + <c>Schema.Backfill()</c>.
 /// </summary>
 public sealed class SqliteProjectionsAggregatesAndRenamedFromSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     public enum DocStatus
     {

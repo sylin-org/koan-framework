@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 public sealed class SqliteMappedIndexSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : KoanDataSpec<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
 {
     [Fact]
     public async Task Managed_indexes_use_filter_expressions_and_repair_stale_definitions()
