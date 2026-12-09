@@ -3,7 +3,6 @@ using System.Linq.Expressions;
 using Koan.Core.Composition;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
-using Koan.Data.Core.Querying;
 
 namespace Koan.Jobs
 {
@@ -37,30 +36,12 @@ namespace Koan.Jobs
                 Schedule: cronOrInterval.Trim(),
                 Execute: async (_, ct) =>
                 {
-                    var yielded = 0;
-                    try
-                    {
-                        await foreach (var entity in EntityOperations<TEntity>.Current
-                            .QueryStream(where, batchSize, ct)
-                            .ConfigureAwait(false))
-                        {
-                            yielded++;
-                            await action(entity, ct).ConfigureAwait(false);
-                        }
-
-                        return;
-                    }
-                    catch (QueryStreamRejectedException) when (yielded == 0)
-                    {
-                        // Providers without ProviderBoundedPaging (InMemory, Json) reject QueryStream before yielding.
-                    }
-
-                    var items = await EntityOperations<TEntity>.Current.Query(where, ct).ConfigureAwait(false);
-                    foreach (var entity in items)
-                    {
-                        ct.ThrowIfCancellationRequested();
+                    // Every store streams (the framework supplies what a store lacks), so a refusal is a real error: it
+                    // reaches the schedule's caller with its stream fact rather than turning into an unbounded read.
+                    await foreach (var entity in EntityOperations<TEntity>.Current
+                        .QueryStream(where, batchSize, ct)
+                        .ConfigureAwait(false))
                         await action(entity, ct).ConfigureAwait(false);
-                    }
                 }));
 
             return this;

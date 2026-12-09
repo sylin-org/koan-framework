@@ -3,7 +3,9 @@ using System;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Core;
+using Koan.Data.Core.Infrastructure;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Querying;
 using Koan.Jobs.TestKit;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -17,6 +19,13 @@ public sealed class EntityScheduleSpec
         public string Label { get; set; } = "";
         public bool NeedsSync { get; set; }
         public int SyncCount { get; set; }
+    }
+
+    public class Asset : Entity
+    {
+        public bool Due { get; set; }
+
+        public sealed class Video : Asset;
     }
 
     private sealed class SweepDependency
@@ -90,6 +99,32 @@ public sealed class EntityScheduleSpec
         host.Advance(TimeSpan.FromMinutes(31));
         await host.TriggerDue();
         tracker.Invocations.Should().Be(1);
+    }
+
+    /// <summary>
+    /// A schedule reads through the Entity stream, and a stream refusal is the schedule's failure: it is never turned into an
+    /// unbounded read. A variant stream is refused until card RW4 serves it through its root.
+    /// </summary>
+    [Fact]
+    public async Task Entity_Schedule_Every_surfaces_a_stream_refusal_instead_of_reading_everything()
+    {
+        var ran = 0;
+        await using var host = await JobsHarness.StartInMemory(declare: () => Asset.Video.Schedule.Every(
+            TimeSpan.FromMinutes(5),
+            where: video => video.Due,
+            action: (_, _) =>
+            {
+                ran++;
+                return Task.CompletedTask;
+            }));
+
+        await new Asset.Video { Id = "v1", Due = true }.Save();
+
+        var sweep = () => host.TriggerDue();
+
+        (await sweep.Should().ThrowAsync<QueryStreamRejectedException>())
+            .Which.ReasonCode.Should().Be(Constants.Diagnostics.Reasons.UnsupportedVariantStream);
+        ran.Should().Be(0);
     }
 
     [Fact]
