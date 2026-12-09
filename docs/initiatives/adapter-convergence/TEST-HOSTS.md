@@ -91,7 +91,7 @@ Step 7, one host per shape (tests). Use a class or assembly fixture per host sha
 Which projects can turn parallelism on:
 - After steps 2 and 3: none yet. Boots are only cheaper.
 - After step 4: `Koan.Tests.Data.Core` and the roughly 23 suites whose `AssemblyInfo` gives only `AppHost` as the reason, such as Tenancy.
-- After step 5: AI unit (MediaAnalysisRegistry is gone; `Ai.Sources.Reset`, `Client.With` and `AiCategoryScope` remain), Integration Bootstrap (the static seam), and the S3 and DynamoDb hermetic suites. The AI connector, Auth, CouchDb and Identity suites follow once they pass environment values through configuration.
+- After step 5: AI unit (MediaAnalysisRegistry is gone; T6 kept `Ai.With` and `Ai.Scope` as flow-local scopes and `Ai.Sources.Reset` as the host's own election reset), Integration Bootstrap (the static seam), and the S3 and DynamoDb hermetic suites. The AI connector, Auth, CouchDb and Identity suites follow once they pass environment values through configuration.
 - Stay serial for now: suites with fixed ports, which move to port 0 first, and suites limited by container CPU.
 - Also remove step 3 of "Adding a suite" in `tests/README.md` and `docs/engineering/test-authoring.md:56`.
 

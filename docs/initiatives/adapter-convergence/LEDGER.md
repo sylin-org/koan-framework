@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `T6` (one host per shape, parallel runs on; the two Sqlite suites at 278 s and the hosts built directly that still run workers are in it). Then `S1R` (the S1 review's verified findings), then `M3` resumes from `git stash` (`M3 parked: ...`): its one streaming failure is a timing flake that `S1R` removes. S1-Q1 is answered (cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **Next task:** card `S1R` (the S1 review's verified findings; T6 already moved the streaming boots outside the timed body). Then `M3` resumes from `git stash` (`M3 parked: ...`). Then `C1` (with the Couchbase case-partition triage and the Docker suites' parallel switch). S1-Q1 is answered (cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
 > **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Latest slices:** `T6` (one host per shape, parallel runs on, O17 delivered; 95/96 Docker-free suites in 5 m 30 s), `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -102,7 +102,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | T3 | Test hosts: discovery once per process | Done | `bb90cc612` | `AddKoan()` 47-55 ms per boot (was 65-80); Data.Core 1,073/1,073 in 1 m 13 s |
 | T4 | Test hosts: the host owns its scope | Done | `aa216f64e`, `54fa60404`, `1dc9aea4d`, `b42a61b8b`, `6b65dfa4b` | 96 Docker-free suites in 6 lanes, 5-minute bound each: 95/96 in 7 m 24 s (the Couchbase case-partition failure predates T4); DuckDb 7 m 21 s to 1 m 34 s |
 | T5 | Test hosts: the remaining process state moves into the host | Done | `9ad04aa70`, `8914b4b71`, `593e36eee`, `f61774a7a`, `aa9126613` (core); `71130bffb` (generator); `eb32f4972`, `fc13c7f14` (testing); pillar commits in the entry | `Koan.sln` 0 errors; 96 Docker-free suites in 6 lanes, 5-minute bound: 95/96 in 7 m 23 s (the Couchbase case-partition failure predates T4); `aot-lint` OK |
-| T6 | Test hosts: one host per shape, parallel runs on | Not started | | |
+| T6 | Test hosts: one host per shape, parallel runs on | Done | `59da00bde` | build, aot-lint, 96 Docker-free suites twice (95/96, 5 m 30 s longest-first), lane suites x3, docs, skills |
 | S1R | The S1 review's findings: seek and order judged by one side, paged residual batches, the scheduler fallback, the decimal identity, the missing specs and stale docs, the streaming reboots outside the per-test timeout | Not started | | |
 | C1 | Certification of the converged tree | Not started | | |
 | RW1 | Read window: acceptance specs, red | Not started | | |
@@ -256,7 +256,7 @@ recommendation is the consultant's; the decision is the owner's.
 | O14 | A transition declares `[Access]` but the host has no access evaluator (card `T5`) | Consultant: Warn once per host and allow | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
 | O15 | `AggregateConfigs` and `TestHooks` (card `T5`) | Consultant: Delete outright | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
 | O16 | Embedding and media-analysis registries (card `T5`) | Consultant: Per-host plans derived from the host-filtered generated entity discovery; the process registries and the reflection scan go; an assembly without the generator declares through a composition-only verb | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
-| O17 | `Entity.Transition(user)` gates through the host's access evaluator, which ignores `AgentGrants` and row predicates that HTTP and MCP apply (card `T5`, access item 7) | Consultant: the Web evaluator delegates to the same gate HTTP and MCP use, so one transition has one answer on every surface | Open. Blocks nothing before `C1` |
+| O17 | `Entity.Transition(user)` gates through the host's access evaluator, which ignores `AgentGrants` and row predicates that HTTP and MCP apply (card `T5`, access item 7) | Consultant: the Web evaluator delegates to the same gate HTTP and MCP use, so one transition has one answer on every surface | Accepted 2026-12-08 (owner): use the same gate as HTTP and MCP. Delivered in card `T6` |
 
 Stated by the owner on 2026-12-08: "I'm completely fine with architecture realignment regardless of splash damage or
 break-and-rebuild needs." A defect found in a structure the [read-window sketch](../data-spine/READ-WINDOW.md) removes is
@@ -5073,3 +5073,63 @@ T5 ran as two rounds of parallel lanes in their own worktrees, merged into `dev`
 - The legacy branch is still live for variant streams (Z1 did not delete it; R86).
 
 Card `S1R` takes these. The same review explains M3's parked failure as a timing flake: S1's 30 s per-test timeout also covers the host reboots inside multi-shape streaming specs. The streaming filter passed 57/57 three times with M3 applied, so `M3` resumes from `stash@{0}` once `S1R` moves those reboots outside the timed part.
+
+### T6: one host per shape, parallel runs on (2026-12-08)
+
+**Law.** A suite runs its classes in parallel. It shares one host per shape and keeps tests apart by data. It stays serial only for an external, singular resource, and states that resource. `tests/README.md` and `docs/engineering/test-authoring.md` now say this (`0975c0119`); the "disable parallelization" step of "Adding a suite" is gone.
+
+**What changed.** Six lanes worked in parallel worktrees and merged into dev. One conflict was resolved by hand, in the jobs kit's `JobsHarness` (`ClearLedger` and `Lease` share one row reset).
+- **Parallel on.** Every Docker-free suite that disabled parallel tests now runs its classes in parallel, except two. Their reasons are true: `Koan.Tests.MultiNodeContention` contends for one SQLite file on purpose, and `Koan.Tests.Integration.Bootstrap.Infrastructure` is a Docker lane run by script.
+- **One host per shape.**
+  - `EntityStreamingSpec` boots 4 hosts instead of about 64, one per declared store profile, booted outside each test's timed body. This removes the timing flake that parked `M3`.
+  - `EntityTransferDslSpec` boots 6 hosts instead of 40.
+  - The jobs kit lends one host to every behaviour spec that touches only rows (`JobsHarness.Lease`, `JobBehaviorSuite.LeaseHost`). 55 of the 113 specs keep a host of their own because the scheduler, gate, pool and reaper state lives in the host, not in rows.
+  - Tenancy leak and storage specs, the durable-carrier specs, SqliteVec and the Sqlite connector classes each share a fixture.
+- **State that parallelism exposed, moved to its owner.**
+  - `EntityDescriptor.Facet<T>()` could compile a facet twice when two hosts asked together, which recorded a warning twice (`aa915d928`).
+  - A process-static tenancy segment leaked a scope dimension into other specs' hosts.
+  - The durable playbook run store and the typed-answer cache belong to the host (`bde3826d8`).
+  - The fail-loud boot module is armed per host by a probe in its services.
+  - The assembly summary writes to the writer its caller names (`19152e155`).
+  - The jobs kit's run counters belong to the test flow that reset them.
+  - Each Json boot computes its own store directory, and the unsafe `JsonFixture.RootPath` is gone (`4f950fc86`).
+  - Kestrel fixtures bind port 0.
+- **Statics.** `KoanRegistry.ResetForTesting` is deleted (`19072dbc6`). `Ai.With` and `Ai.Scope` (the former `Client.With` and `AiCategoryScope`) stay: both are flow-local, restore on dispose and keep no static fallback. `Ai.Sources.Reset` resets the current host's election and is a product verb.
+- **Hosts built directly** in the touched suites set `Koan:BackgroundServices:Enabled=false` unless the spec needs workers.
+- **O17 (`bc60b341a`, `316d74c2d`).** `Entity.Transition(user)` and `States.AllowedFor` ask the gate that the HTTP route and the MCP tool ask (`EntityTransitionGate`): the write ladder, server-side agent grants, the `EntityAccess` update constraint and the row's owner.
+  - `IEntityTransitionAccessEvaluator` now decides asynchronously on the entity.
+  - With Koan.Web, a run with a user is gated even when the transition declares no access, as HTTP and MCP already were. A row the constraint excludes refuses with `Reason.Absent`.
+  - `OneTransitionAnswerSpec` proves that HTTP, MCP and the direct call agree, both before and after an agent grant and on an excluded row.
+
+**Proof.**
+- `Koan.sln` builds with 0 errors. `aot-lint`, `docs-lint` and `skills-verify -Structure` pass.
+- The 96 Docker-free suites ran on 6 lanes, each bounded to 5 minutes.
+  - Queued in file order: **95/96 in 6 m 37 s**. Summed suite time fell from 2,856 s to 1,971 s.
+  - Queued longest-first: **95/96 in 5 m 30 s**.
+  - The one failure is again the Couchbase case-partition spec, which goes to `C1`.
+- Each lane ran each of its suites three times, all green. Selected before and after times:
+
+  | Suite | Before | After |
+  |---|---|---|
+  | `Koan.Jobs.Adapter.Sqlite.Tests` | 278 s | 42 s |
+  | `Koan.Data.Connector.Sqlite.Tests` | 278 s | 76 s |
+  | `Koan.Tests.Data.Core` | 76 s | 17 s |
+  | `Koan.Mcp.Verbs.Tests` | 124 s | 27 s |
+  | `Koan.Tenancy.Tests` | 57 s | 13 s |
+  | `Koan.Web.Auth.Atproto.Tests` | 66 s | 25 s |
+  | `Koan.Tests.AI.Unit` | 50 s | 28 s |
+  | `Koan.Jobs.Tenancy.Tests` | 33 s | 6 s |
+
+  `Koan.Tests.AI.Unit` also no longer has the two failures that predated the change.
+
+**Left open.**
+- `Koan.Data.Connector.Sqlite.Tests` is at about 76 s, not 60 s. Parallel boots in one process level off at about 8 to 10 a second, even with idle CPU. That contention in host composition or start is a Core investigation (the largest boot counts are in `SqliteHeldTransactionSpec`, `SqliteCommandSpec` and the shared conformance kits).
+- Longest suites now:
+  - the Couchbase web surface, at about 160 s, with mostly host boots;
+  - `Koan.Testing.Containers.Tests`, at about 116 s;
+  - `Koan.Identity.Sqlite.Tests`, held by one 5,000-member role spec of about 44 s;
+  - DuckDb, held by one 37 s batch case.
+- Several WellKnown and Mcp.Verbs classes still boot a host per fact (for example, `FieldAccessSpec` boots 21). They need per-fact partition isolation first.
+- The 29 Docker suites keep `DisableTestParallelization` with a reason that T4 made false; `C1` reruns them and can drop it.
+- Five Auth.Integration hosts still probe a free port before start, because the application URL is parsed while the host composes.
+- Hosts built with `Host.CreateDefaultBuilder` and no content root still share the test bin directory (Auth.Integration, Streamable, Security.Trust, FieldExclusion and WellKnown). Nothing collides today.

@@ -45,7 +45,7 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | 8 | `T3` | Test hosts: discovery once per process | Sonnet | Done (`bb90cc612`) |
 | 9 | `T4` ⚑ | Test hosts: the host owns its scope (parallel runs safe) | Opus, owner `O9` | Done (`aa216f64e`, `54fa60404`, `1dc9aea4d`, `b42a61b8b`, `6b65dfa4b`; 95/96 Docker-free suites in 7 m 24 s) |
 | 10 | `T5` | Test hosts: the remaining process state moves into the host | Sonnet | Done (core `9ad04aa70`, `8914b4b71`, `593e36eee`, `f61774a7a`, `aa9126613`; 95/96 Docker-free suites in 7 m 23 s) |
-| 11 | `T6` | Test hosts: one host per shape, parallel runs on | Sonnet | Not started |
+| 11 | `T6` | Test hosts: one host per shape, parallel runs on | Sonnet | Done 2026-12-08 (`59da00bde`); O17 delivered in it |
 | 11a | `S1R` | The S1 review's verified findings (see the T5 ledger entry) | Opus | Not started |
 | 12 | `C1` ⚑ | Certification of the converged tree | Haiku runs, Opus triages | Not started |
 | 13 | `RW1` | Read window: acceptance specs, red | Sonnet | Not started |
