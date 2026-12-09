@@ -6118,3 +6118,27 @@ win-x64.
 **Closed.** The initiative status is Closed (2026-12-09). The folder moved to `docs/archive/adapter-convergence`.
 Open owner decisions: `O1` (push), `O3` (ARCH-0153 items 2 to 7, backlog), `O6` (what `dev` becomes on release), and the
 `T`-card rulings `O7` to `O17` as recorded in their rows.
+
+### 2026-12-09 — Phase 5 (C2): the closing certification run
+
+One complete certification run on the final tree (`artifacts/c2/certify3`) is the closing proof.
+
+- `green-ratchet -FullDocs -VerifyAot -TestProjectConcurrency 3`: **GREEN, all legs passed**, 2032 s. Tests: 145 of 145
+  projects passed. Per tier (the run manifest): Composition 91 projects, 8,807 tests, 2,886 s summed; Contract 34
+  projects, 2,175 tests, 5,031 s; Delivery 1 project, 12 tests, 60 s; Unit 1 project, 1 test; Saturation not run (on
+  demand, 18 projects).
+- `forge-verify -All -Tier verify`: 23 of 25 adapters green in the run. DuckDb and Json never reached their specs: their
+  builds collided writing a deps file while forge built adapters side by side (MSB4018). Run alone they are green
+  (DuckDb 50/50, Json 27/27; `forge-DuckDb.json`, `forge-Json.json`).
+- What it took after the previous entry. Two earlier full runs were red:
+  - Port exhaustion. The Postgres and MySql suites failed under class parallelism with socket error 10048. The cause
+    was a product defect: the connectors opened a fresh unpooled connection for every transaction, read-only session,
+    schema read and probe. `999f1fa23` pools them (dedicated, read-only and maintenance pools). `0dcff4797` sets
+    Npgsql's pruning interval, which must not exceed the idle lifetime. The Postgres suite went from 2 m 58 s to 1 m 11 s.
+  - Firebird DDL takes database-wide metadata locks, so its suite runs its classes one at a time with that reason
+    stated (`e064e5105`).
+- Known after the close:
+  - forge-verify builds adapters concurrently and two in-process adapters can collide writing their deps file. A run
+    should build once and test with `--no-build`.
+  - Only one project is in the Unit tier: most pure specs sit in mixed projects that resolve to Composition. Splitting
+    them is follow-up work under [TEST-0004](../../decisions/TEST-0004-test-tiers.md).
