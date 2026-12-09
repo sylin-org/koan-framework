@@ -6066,8 +6066,9 @@ The epic closes here. `C2` ran on the tiered tree (see the `TT` entry). The reco
 under `artifacts/c2`; nothing was pushed (owner decision `O1` is open).
 
 **Tiered certification run** (`artifacts/c2/ratchet.log`, `artifacts/c2/test-manifest.json`).
-- The ratchet took 2055 s in all. Every non-test leg passed: tools, build, lockfile, docs-lint, public-docs, doc-code
-  (full), skills-lint, aot-lint and aot-verify on Sqlite.
+- The ratchet took 2055 s in all. Tools, build and lockfile passed. The test leg ended in a StrictMode crash of
+  `aggregate-test-evidence.ps1` (fixed in `13af8d28c`), so the later legs did not run in that pass. They ran on the
+  final tree instead (below).
 - Tests: 139 of 145 projects passed. The six that failed were Cockroach, DuckDb, Couchbase, Firebird, DynamoDb and Postgres.
   Nine tests failed in those six. They were fixed in branch `c2/tier-fixes` (merged as `f7d84f917`) and in the Npgsql
   commits (`8b68c591e`, `3f1362227`: a char list and a byte list bind as arrays that move to one value past the parameter
@@ -6083,8 +6084,8 @@ and Cockroach, fixed and rerun in `rerun3` as above.
 the tiered run (Firebird too). Cockroach and CouchDb were red, and the logs in `artifacts/c2/rerun3/aot-*.log` are those
 failing runs. Branch `c2/aot-trim` fixed both: `f910a9b03` roots the Guid equality operator so an entity equality
 predicate survives trimming (Cockroach: "The binary operator Equal is not defined for the types 'System.Guid'"), and
-`ee42ba19e` builds CouchDb key and field arrays and Mango scalars without the serializer. The lane reran all four cells
-green; those reruns were not logged under `artifacts/c2`.
+`ee42ba19e` builds CouchDb key and field arrays and Mango scalars without the serializer. The final-tree check (below)
+reran every container cell green.
 
 **Test-tiers interlude** ([TEST-0004](../../decisions/TEST-0004-test-tiers.md), [test-tiers](../../initiatives/test-tiers/PROPOSAL.md)).
 The owner stopped `C2` to tier the tests. The tests leg took 54 minutes before the tiers; the whole ratchet took 34
@@ -6093,7 +6094,16 @@ minutes after (2055 s). The Tenancy suite went from 387 s to 14 s.
 **Owner-approved surface follow-ups** (the relational kit, the slow specs) were merged. Their Docker reruns are in
 `artifacts/c2/rerun4/summary.txt`: Cockroach 62/62, MySql 72/72, Firebird 71/71, Couchbase web 68 passed and 3 skipped,
 and DuckDb 118/118 green. Postgres (2 failed of 112), SqlServer (2 of 113) and Sqlite (1 of 365) were red at the time of
-writing; their fixes were pending on branch `tiers/surface-fix`. The result is recorded in the next entry.
+writing. Branch `tiers/surface-fix` fixed them (`0a0febfe1`: the shared bounded-read probe is a top-level
+non-generic Entity, so its source resolves; `9e9aef12b`: the abandoned-hold spec observes inside its limit) and its reruns
+passed: Postgres 112/112, SqlServer 113/113, Sqlite 365/365 three times in a row. The SqlServer "a bounded Direct read that
+writes is never cancelled" spec now writes 100 rows past a bound of 3 instead of 500,000, so it proves less about a cancel
+landing mid-write; a real-size version belongs in SqlServer Saturation.
+
+**Final tree** (`artifacts/c2/final`, all branches merged, `Koan.sln` 0 errors). `green-ratchet -FullDocs -VerifyAot
+-SkipTests`: GREEN, every leg passed (tools, build, lockfile, docs-lint, public-docs, doc-code full, skills-lint,
+aot-lint, aot-verify Sqlite) in 145 s. `aot-verify` per cell: Cockroach, CouchDb, Postgres, MySql and SqlServer GREEN on
+win-x64.
 
 **Register.** Every row is closed or deferred with a pointer.
 - Closed earlier or at `C2`: see the rows and the "register closure" entry. `R35`, `R60`, `R71` and `R78` were checked
