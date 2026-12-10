@@ -129,6 +129,13 @@ deliberately infrastructure-free local run. A missing native prerequisite is nev
   host correctly does not resurrect an earlier process default; scope fixture-owned Entity work to
   `fixture.Services` instead of assigning `AppHost.Current`.
 - Give every execution an isolated partition, database, port, or temporary root as appropriate.
+- A test never writes to the machine's temp directory. Every test process gets
+  `<repo>/.ignored/test-temp/<assembly>-<pid>/` as its temp directory before any test runs, so
+  `Path.GetTempPath()` lands there (`tests/Shared/KoanTestScratch.cs`; a self-executing lane opts in
+  with `<KoanSelfHostedTests>true</KoanSelfHostedTests>`). A test cleans up what it makes: take a
+  folder from `KoanTestFolder`, which is removed on dispose, and remove a SQLite or DuckDB database
+  with `KoanTestFolder.DeleteDatabase`, which takes its sidecar files too. Removing the process folder
+  on exit, and sweeping folders of dead processes, is the safety net, not the cleanup.
 - Assert the user-visible contract and the failure message, not private implementation structure.
 - Keep environment-dependent facts explicit. Unknown or unavailable is not success.
 - When a test guards composition or startup behavior, say so in its name and failure message, so the guard is legible from a red run rather than only from the source.
