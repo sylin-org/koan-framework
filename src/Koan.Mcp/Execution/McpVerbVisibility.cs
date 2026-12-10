@@ -71,6 +71,8 @@ internal sealed class McpVerbVisibility : IDisposable
             var action = McpEntityGate.ActionFor(tool);
             if (domainMethod.GetCustomAttribute<AccessAttribute>(inherit: true) is { } methodAccess)
             {
+                // SEC-0043 §5: the entity gate admits first; the verb's own [Access] only narrows that admission.
+                if (!await AllowsAction(registration.EntityType, action, ct).ConfigureAwait(false)) return false;
                 if (_memo.TryGetValue((domainMethod, action), out var known)) return known;
                 var actionGate = AccessGateParser.Parse(domainMethod.Name, methodAccess.Read, methodAccess.Write, methodAccess.Remove, methodAccess.All).For(action);
                 var allowed = AccessGateEvaluator.Evaluate(actionGate, _user, ownerSatisfied: _user.Identity?.IsAuthenticated == true) is AuthorizeDecision.Allow;

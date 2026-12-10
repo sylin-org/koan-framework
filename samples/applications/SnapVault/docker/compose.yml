@@ -4,7 +4,7 @@ services:
   mongo:
     image: mongo:8.3.4
     ports:
-      - "5087:27017"
+      - "127.0.0.1:5087:27017"
     environment:
       MONGO_INITDB_DATABASE: SnapVault
     volumes:
@@ -24,7 +24,7 @@ services:
       mongo:
         condition: service_healthy
     ports:
-      - "5086:5086"
+      - "127.0.0.1:5086:5086"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:5086

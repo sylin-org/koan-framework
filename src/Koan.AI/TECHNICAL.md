@@ -187,3 +187,13 @@ An OpenAI-wire server's discovery probe (`OpenAiWireAdapter.Ask` with the provid
 (`GET v1/models`, or llama.cpp's `GET health`) with no key, so a server that refuses the missing credential (401 or 403) is still found, as `Unauthenticated`. A
 `requiredModel` discovery parameter is a filter applied after the probe (`Admits`): it lists the models with the
 `apiKey` discovery parameter and accepts the server only when the model is there.
+
+## Prompt template egress
+
+Values rendered into an AI work template, judge, agent input or media prompt (`AiTemplateRenderer`) leave on the Agent
+egress (SEC-0045). A member whose `FieldPolicy.MayLeave(Egress.Agent)` is false is omitted from both the serialized
+input and the placeholder map, at every nesting depth the serializer reaches. `[AllowClassifiedAi]` on the member or its
+owning type opts a privileged member back in; a write-only privileged member never leaves. The member's policy and its
+opt-in are one `MemberFacts` fold (SEC-0047), read across the member and every property it overrides:
+`AllowClassifiedAiAttribute` implements Data.Abstractions' `IAllowClassifiedAiAttribute` so the fold sees it without
+naming this assembly.

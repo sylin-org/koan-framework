@@ -32,6 +32,12 @@ public sealed record MediaPipelineLimits
     /// </summary>
     public int MaxOutputMegapixels { get; init; }
 
+    /// <summary>
+    /// Reject an SVG rasterize target whose width or height passes this many pixels, whatever the size the
+    /// recipe named or the document declares. Zero = no edge cap; the output megapixel limit still applies.
+    /// </summary>
+    public int MaxOutputEdge { get; init; }
+
     public static MediaPipelineLimits Unlimited { get; } = new();
 
     /// <summary>Convenience for the documented MEDIA-0004 §13 defaults.</summary>
@@ -41,6 +47,7 @@ public sealed record MediaPipelineLimits
         MaxFrameCount = 600,
         MaxSourceBytes = 256L * 1024 * 1024,
         MaxOutputMegapixels = 256,
+        MaxOutputEdge = 4096,
     };
 }
 

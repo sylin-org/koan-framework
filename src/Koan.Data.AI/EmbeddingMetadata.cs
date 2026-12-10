@@ -484,34 +484,17 @@ public class EmbeddingMetadata
     }
 
     private static bool IsExcludedFromEmbedding(Type ownerType, PropertyInfo property) =>
-        property.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null ||
-        property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-        property.IsDefined(typeof(NotMappedAttribute), inherit: true) ||
-        IsPrivilegedExcludedFromAi(ownerType, property);
+        IsExcludedFromJsonEmbedding(ownerType, property);
 
-    private static bool IsExcludedFromJsonEmbedding(Type ownerType, MemberInfo member) =>
-        member.IsDefined(typeof(EmbeddingIgnoreAttribute), inherit: true) ||
-        member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-        member.IsDefined(typeof(NotMappedAttribute), inherit: true) ||
-        IsPrivilegedExcludedFromAi(ownerType, member);
+    // SEC-0047: one fold across the member and every property it overrides.
+    private static bool IsExcludedFromJsonEmbedding(Type ownerType, MemberInfo member)
+    {
+        var facts = MemberFacts.Of(member);
+        return facts.IsEmbeddingIgnored || facts.IsIgnored || IsPrivilegedExcludedFromAi(ownerType, member);
+    }
 
     private static bool IsPrivilegedExcludedFromAi(Type ownerType, MemberInfo member)
-    {
-        var policy = FieldPolicy.Resolve(member);
-        if (policy.MayLeave(Egress.Agent))
-        {
-            return false;
-        }
-
-        if (policy.IsNeverForAi)
-        {
-            return true;
-        }
-
-        var allowed = member.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
-            || ownerType.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true);
-        return !allowed;
-    }
+        => !AiPromptEgress.MayLeave(member, ownerType);
 
     private static void EnsureNoClassifiedProperties(Type entityType, string[] propertyNames, string source)
     {
@@ -526,25 +509,18 @@ public class EmbeddingMetadata
                     break;
                 }
 
-                var policy = FieldPolicy.Resolve(prop);
-                if (!policy.MayLeave(Egress.Agent))
+                if (!AiPromptEgress.MayLeave(prop, entityType) && !AiPromptEgress.MayLeave(prop, currentType))
                 {
-                    if (policy.IsNeverForAi)
+                    if (FieldPolicy.Resolve(prop).IsNeverForAi)
                     {
                         throw new InvalidOperationException(
                             $"[Embedding({source})] on '{entityType.Name}' cannot reference write-only/secret property '{prop.Name}'. " +
                             "Write-only privileged data must not be sent to an embedding model.");
                     }
 
-                    var allowed = prop.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
-                        || entityType.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
-                        || currentType.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true);
-                    if (!allowed)
-                    {
-                        throw new InvalidOperationException(
-                            $"[Embedding({source})] on '{entityType.Name}' cannot reference privileged/classified property '{prop.Name}' without [AllowClassifiedAi]. " +
-                            "Privileged data must not be sent to an embedding model unless explicitly opted in.");
-                    }
+                    throw new InvalidOperationException(
+                        $"[Embedding({source})] on '{entityType.Name}' cannot reference privileged/classified property '{prop.Name}' without [AllowClassifiedAi]. " +
+                        "Privileged data must not be sent to an embedding model unless explicitly opted in.");
                 }
 
                 currentType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;

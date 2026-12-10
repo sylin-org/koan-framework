@@ -43,11 +43,11 @@ internal static class OAuthTestFlows
         await client.Save(Ct);
     }
 
-    public static Task RegisterCodeClient(IServiceProvider services, string clientId, string redirectUri, string name = "Code Client")
-        => Register(services, new OAuthClient { Id = clientId, ClientName = name, RedirectUris = [redirectUri] });
+    public static Task RegisterCodeClient(IServiceProvider services, string clientId, string redirectUri, string name = "Code Client", string[]? delegatedRoles = null)
+        => Register(services, new OAuthClient { Id = clientId, ClientName = name, RedirectUris = [redirectUri], DelegatedRoles = [.. delegatedRoles ?? []] });
 
-    public static Task RegisterDeviceClient(IServiceProvider services, string clientId, string name = "Device Client")
-        => Register(services, new OAuthClient { Id = clientId, ClientName = name, GrantTypes = [OAuthGrantTypes.DeviceCode] });
+    public static Task RegisterDeviceClient(IServiceProvider services, string clientId, string name = "Device Client", string[]? delegatedRoles = null)
+        => Register(services, new OAuthClient { Id = clientId, ClientName = name, GrantTypes = [OAuthGrantTypes.DeviceCode], DelegatedRoles = [.. delegatedRoles ?? []] });
 
     public static string Query(string url, string key)
     {

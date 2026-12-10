@@ -145,6 +145,86 @@ public sealed class CanonRuntimeEnhancementsSpec
             change.Kind == CanonLineageChangeKind.SupersededBy && change.RelatedId == "canon-alpha");
     }
 
+    [Fact]
+    public async Task Identity_union_unions_by_default_for_a_model_without_the_hold_switch()
+    {
+        var persistence = await SeedTwoRecords<UnionCanon>();
+        var runtime = new CanonRuntimeBuilder().UsePersistence(persistence).ConfigurePipeline<UnionCanon>(_ => { }).Build();
+
+        var result = await runtime.Canonize(new UnionCanon { Email = "a@example.com", Phone = "555-0100" });
+
+        result.Outcome.Should().NotBe(CanonizationOutcome.Parked);
+        result.Canonical.Id.Should().Be("canon-alpha");
+        var loser = await persistence.GetCanonical<UnionCanon>("canon-zeta", CancellationToken.None);
+        loser!.State.Lifecycle.Should().Be(CanonLifecycle.Superseded);
+    }
+
+    [Fact]
+    public async Task HoldOnUnion_holds_an_arrival_that_bridges_two_existing_records_and_leaves_both_unchanged()
+    {
+        var persistence = await SeedTwoRecords<HeldUnionCanon>();
+        var runtime = new CanonRuntimeBuilder().UsePersistence(persistence).ConfigurePipeline<HeldUnionCanon>(_ => { }).Build();
+
+        var result = await runtime.Canonize(new HeldUnionCanon { Email = "a@example.com", Phone = "555-0100" });
+
+        result.Outcome.Should().Be(CanonizationOutcome.Parked);
+        result.Events.Should().Contain(evt => evt.Phase == CanonPipelinePhase.Matching && evt.Reason == HoldReason.Refused);
+
+        var alpha = await persistence.GetCanonical<HeldUnionCanon>("canon-alpha", CancellationToken.None);
+        var zeta = await persistence.GetCanonical<HeldUnionCanon>("canon-zeta", CancellationToken.None);
+        alpha!.State.Lifecycle.Should().NotBe(CanonLifecycle.Superseded);
+        zeta!.State.Lifecycle.Should().NotBe(CanonLifecycle.Superseded);
+
+        var entityType = typeof(HeldUnionCanon).FullName ?? typeof(HeldUnionCanon).Name;
+        (await persistence.GetIndex(entityType, "Email=a@example.com", CancellationToken.None))!.CanonicalId.Should().Be("canon-alpha");
+        (await persistence.GetIndex(entityType, "Phone=555-0100", CancellationToken.None))!.CanonicalId.Should().Be("canon-zeta");
+    }
+
+    [Fact]
+    public async Task HoldOnUnion_still_merges_an_arrival_that_matches_one_existing_record()
+    {
+        var persistence = await SeedTwoRecords<HeldUnionCanon>();
+        var runtime = new CanonRuntimeBuilder().UsePersistence(persistence).ConfigurePipeline<HeldUnionCanon>(_ => { }).Build();
+
+        var result = await runtime.Canonize(new HeldUnionCanon { Email = "a@example.com" });
+
+        result.Outcome.Should().NotBe(CanonizationOutcome.Parked);
+        result.Canonical.Id.Should().Be("canon-alpha");
+        var zeta = await persistence.GetCanonical<HeldUnionCanon>("canon-zeta", CancellationToken.None);
+        zeta!.State.Lifecycle.Should().NotBe(CanonLifecycle.Superseded);
+    }
+
+    private static async Task<MemoryPersistence> SeedTwoRecords<TModel>()
+        where TModel : CanonEntity, IUnionKeys, new()
+    {
+        var entityType = typeof(TModel).FullName ?? typeof(TModel).Name;
+        var persistence = new MemoryPersistence();
+
+        var winner = new TModel { Id = "canon-alpha" };
+        winner.Email = "a@example.com";
+        winner.Metadata.AssignCanonicalId("canon-alpha");
+        var loser = new TModel { Id = "canon-zeta" };
+        loser.Email = "b@example.com";
+        loser.Metadata.AssignCanonicalId("canon-zeta");
+        await persistence.PersistCanonical(winner, CancellationToken.None);
+        await persistence.PersistCanonical(loser, CancellationToken.None);
+
+        var emailIndex = new CanonIndex { EntityType = entityType, Key = "Email=a@example.com", Kind = CanonIndexKeyKind.Aggregation };
+        emailIndex.Update("canon-alpha", "crm", null);
+        await persistence.UpsertIndex(emailIndex, CancellationToken.None);
+
+        var phoneIndex = new CanonIndex { EntityType = entityType, Key = "Phone=555-0100", Kind = CanonIndexKeyKind.Aggregation };
+        phoneIndex.Update("canon-zeta", "erp", null);
+        await persistence.UpsertIndex(phoneIndex, CancellationToken.None);
+
+        return persistence;
+    }
+
+    private interface IUnionKeys
+    {
+        string Email { get; set; }
+    }
+
     private sealed class AppTestJob : Entity, IKoanJob<AppTestJob>
     {
         public static Task Execute(AppTestJob job, JobContext ctx, CancellationToken ct) => Task.CompletedTask;
@@ -161,7 +241,17 @@ public sealed class CanonRuntimeEnhancementsSpec
         public string Email { get; set; } = "";
     }
 
-    private sealed class UnionCanon : CanonEntity
+    [Canon(HoldOnUnion = true)]
+    private sealed class HeldUnionCanon : CanonEntity, IUnionKeys
+    {
+        [MatchKey]
+        public string Email { get; set; } = "";
+
+        [MatchKey]
+        public string? Phone { get; set; }
+    }
+
+    private sealed class UnionCanon : CanonEntity, IUnionKeys
     {
         [MatchKey]
         public string Email { get; set; } = "";

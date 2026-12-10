@@ -48,7 +48,8 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
     public virtual async Task<IActionResult> Upsert([FromBody][ValidateNever] TModel model, CancellationToken ct)
     {
         // SEC-0043: an arrival is a write of the model, admitted by the model's own [Access] gate before anything is weighed.
-        if (await AdmitWrite(ct) is { } refused)
+        var (admitted, refused) = await AdmitWrite(ct);
+        if (refused is not null)
         {
             return refused;
         }
@@ -56,6 +57,11 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
         if (model is null)
         {
             return this.Refused(Reason.Invalid("Request body is required."));
+        }
+
+        if (await OutsideWriteRows(admitted!, model, ct) is { } outside)
+        {
+            return outside;
         }
 
         var options = BuildOptionsFromRequest();
@@ -73,7 +79,8 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
     [Intake(ServerAssignsIdentity = true)]
     public virtual async Task<IActionResult> UpsertMany([FromBody][ValidateNever] IEnumerable<TModel> models, CancellationToken ct)
     {
-        if (await AdmitWrite(ct) is { } refused)
+        var (admitted, refused) = await AdmitWrite(ct);
+        if (refused is not null)
         {
             return refused;
         }
@@ -89,6 +96,15 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
             return Ok(Array.Empty<CanonizationResponse<TModel>>());
         }
 
+        // The whole batch is held to the caller's write rows before any item is canonized.
+        foreach (var item in list)
+        {
+            if (item is not null && await OutsideWriteRows(admitted!, item, ct) is { } outside)
+            {
+                return outside;
+            }
+        }
+
         var options = BuildOptionsFromRequest();
         var responses = new List<CanonizationResponse<TModel>>(list.Count);
         foreach (var model in list)
@@ -101,12 +117,70 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
     }
 
     // The reads this controller inherits go through the shared entity endpoint, which the same gate admits; the canon runtime
-    // writes through its own pipeline, so the intake asks the gate for the write itself. Null admits.
-    private async Task<IActionResult?> AdmitWrite(CancellationToken ct)
+    // writes through its own pipeline, so the intake asks the gate for the write itself. The admission carries the rows the
+    // caller may write; the answer is the admission, or the refusal.
+    private async Task<(Admitted<TModel>? Admitted, IActionResult? Refused)> AdmitWrite(CancellationToken ct)
     {
         var gate = HttpContext.RequestServices.GetRequiredService<IEntityGate>();
         var admission = await gate.Admit<TModel>(User, EntityAuthorizeActions.Write, ct);
-        return admission.Refused is { } reason ? this.Refused(reason) : null;
+        return admission.Refused is { } reason ? (null, this.Refused(reason)) : (admission.Admitted, null);
+    }
+
+    // An arrival the caller's write rows do not reach is refused, and so is one whose match keys resolve to a stored canonical
+    // record they do not reach: canonization merges into that record, so the stored row is held to the same rows as the
+    // arrival (as Admitted.Upsert holds the stored row). An unconstrained admission reaches every arrival and record.
+    private async Task<IActionResult?> OutsideWriteRows(Admitted<TModel> admitted, TModel model, CancellationToken ct)
+    {
+        var reaches = await admitted.Reaches(model, ct) && await ReachesStored(admitted, model, ct);
+        return reaches
+            ? null
+            : this.Refused(Reason.Gated("outside-write-rows", "The caller's write access does not reach this record."));
+    }
+
+    // The canonical records the arrival's match keys resolve to, found the way canonization's matching resolves them.
+    private async Task<bool> ReachesStored(Admitted<TModel> admitted, TModel model, CancellationToken ct)
+    {
+        if (admitted.Rows is null || HttpContext.RequestServices.GetService<ICanonPersistence>() is not { } persistence)
+        {
+            return true;
+        }
+
+        var rules = CanonModelRules.For(typeof(TModel));
+        var tokens = new List<string>(rules.KeyProperties.Count + 1);
+        foreach (var property in rules.KeyProperties)
+        {
+            var formatted = property.GetValue(model) is { } value
+                ? Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)
+                : null;
+            if (!string.IsNullOrWhiteSpace(formatted))
+            {
+                tokens.Add($"{property.Name}={formatted}");
+            }
+        }
+
+        if (tokens.Count > 1)
+        {
+            tokens.Add(string.Join('|', tokens));
+        }
+
+        var entityType = typeof(TModel).FullName ?? typeof(TModel).Name;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in tokens)
+        {
+            var index = await persistence.GetIndex(entityType, token, ct);
+            if (string.IsNullOrWhiteSpace(index?.CanonicalId) || !seen.Add(index.CanonicalId))
+            {
+                continue;
+            }
+
+            var stored = await persistence.GetCanonical<TModel>(index.CanonicalId, ct);
+            if (stored is not null && !await admitted.Reaches(stored, ct))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private CanonizationOptions BuildOptionsFromRequest()

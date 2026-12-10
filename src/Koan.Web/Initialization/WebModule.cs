@@ -112,7 +112,8 @@ public sealed class WebModule : KoanModule
         // SEC-0004: fail fast at boot — compile every [Access] declaration now and aggregate all malformed ones
         // into one exception, so a typo can never reach production as a silently-open or silently-denied gate.
         // SEC-0043: a controller's [Authorize] the gate cannot express stops the host here.
-        var controllerFloors = Authorization.AccessGateRegistrar.Validate();
+        // SEC-0046: so does an Entity whose [Access] names 'owner' with no EntityAccess<T> realization to bind it.
+        var controllerFloors = Authorization.AccessGateRegistrar.Validate(accessRegistry);
         services.TryAddSingleton<IAccessGateCache>(sp =>
             new AccessGateCache(sp.GetService<ILogger<AccessGateCache>>(), accessRegistry.For, controllerFloors));
         services.TryAddSingleton<Authorization.EntityReadRestrictions>();

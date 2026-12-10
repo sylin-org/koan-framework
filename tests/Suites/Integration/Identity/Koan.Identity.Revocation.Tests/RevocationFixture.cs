@@ -71,6 +71,9 @@ public class RevocationFixture : IAsyncLifetime, IKoanHostFixture
         BaseUrl = _host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single().TrimEnd('/');
     }
 
+    /// <summary>A role a person is given after their agent was approved.</summary>
+    public const string LaterRole = "role:granted-later";
+
     /// <summary>What a derived fixture adds to the host.</summary>
     protected virtual void Compose(IServiceCollection services) { }
 
@@ -98,7 +101,13 @@ public class RevocationFixture : IAsyncLifetime, IKoanHostFixture
     public async Task<PendingCode> Approve(HttpClient browser, string clientId)
     {
         const string redirect = "http://127.0.0.1:7788/cb";
-        await new OAuthClient { Id = clientId, ClientName = clientId, RedirectUris = [redirect], CreatedUtc = DateTimeOffset.UtcNow }.Save(Ct);
+        await new OAuthClient
+        {
+            Id = clientId, ClientName = clientId, RedirectUris = [redirect], CreatedUtc = DateTimeOffset.UtcNow,
+            // The roles this client may act with: a delegated token carries none of the person's roles beyond these.
+            // An application-reported role is delegated on the same terms: only when the client names it.
+            DelegatedRoles = [RevocationProbeController.GuardedRole, LaterRole, "place:moderator"],
+        }.Save(Ct);
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         using var authorize = await browser.GetAsync(QueryHelpers.AddQueryString("/oauth/authorize", new Dictionary<string, string?>

@@ -9,7 +9,6 @@ public sealed class AuthOptions
     public ReturnUrlOptions ReturnUrl { get; init; } = new();
     public ReConsentOptions ReConsent { get; init; } = new();
     public ResourceServerOptions ResourceServer { get; init; } = new();
-    public DevAuthOptions Dev { get; init; } = new();
     public string? PreferredProviderId { get; init; }
 
     // Providers keyed by id (e.g., google, microsoft, discord, corp-saml)

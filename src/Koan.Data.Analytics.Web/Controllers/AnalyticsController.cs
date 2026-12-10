@@ -213,20 +213,27 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
             .Where(pair => question.Columns.Any(column => column.Name.Equals(pair.Key, StringComparison.OrdinalIgnoreCase)))
             .ToDictionary(static pair => pair.Key, static pair => (object?)pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
 
-        var rows = await sink.ReadRows(recipe, limit + 1, offset, filters, ct);
-
         if (string.Equals(format, "parquet", StringComparison.OrdinalIgnoreCase))
         {
-            if (HttpContext.RequestServices.GetRequiredService<IAnalyticsProjectionSink>()
-                is not IAnalyticsParquetExport exporter)
+            if (sink is not IAnalyticsParquetExport exporter)
                 return StatusCode(StatusCodes.Status403Forbidden, new
                 {
                     Error = "parquet-not-supported",
                     Message = "The elected engine's materialization sink does not export Parquet."
                 });
+            // The export carries every filtered row and is held in memory: refuse past the same bound the other formats honor.
+            var probe = await sink.ReadRows(recipe, limit + 1, 0, filters, ct);
+            if (probe.Count > limit)
+                return BadRequest(new
+                {
+                    Error = "export-too-large",
+                    Message = $"The Parquet export holds more than {limit} rows; narrow it with equality filters or raise ?limit= (maximum {MaxResults})."
+                });
             var bytes = await exporter.ExportParquet(recipe, filters, ct);
             return File(bytes, "application/octet-stream", $"{recipe}.parquet");
         }
+
+        var rows = await sink.ReadRows(recipe, limit + 1, offset, filters, ct);
 
         if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
         {
@@ -237,7 +244,10 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
                 {
                     row.TryGetValue(column, out var value);
                     var text = value?.ToString() ?? string.Empty;
-                    return text.Contains(',') || text.Contains('"') || text.Contains('\n')
+                    // A text cell a spreadsheet would read as a formula is neutralized; numbers keep their sign.
+                    if (value is string && text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+                        text = "'" + text;
+                    return text.Contains(',') || text.Contains('"') || text.Contains('\n') || text.Contains('\r')
                         ? $"\"{text.Replace("\"", "\"\"")}\""
                         : text;
                 })));

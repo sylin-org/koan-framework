@@ -45,6 +45,9 @@ public sealed class MediaController : ControllerBase
     private readonly MediaWebOptions _options;
     private readonly ILogger<MediaController> _logger;
     private readonly IServiceProvider _services;
+    private readonly MediaRenderGate _renderGate;
+
+    private const string RenderRetryAfterSeconds = "1";
 
     public MediaController(
         IMediaRecipeRegistry registry,
@@ -55,8 +58,10 @@ public sealed class MediaController : ControllerBase
         IOverlayResolver? overlayResolver = null,
         Koan.Media.Core.Fonts.KoanFontRegistry? fonts = null,
         IMediaSourceResolver? sourceResolver = null,
-        MediaRefSource? refSource = null)
+        MediaRefSource? refSource = null,
+        MediaRenderGate? renderGate = null)
     {
+        _renderGate = renderGate ?? new MediaRenderGate(options);
         _registry = registry;
         _source = source;
         _sourceResolver = sourceResolver;
@@ -400,7 +405,19 @@ public sealed class MediaController : ControllerBase
             return StreamResult(derivation.Bytes, derivation.ContentType, etag, head.LastModified);
         }
 
-        // 6) Cache miss: open source bytes and run pipeline.
+        // 6) Cache miss: take a render slot, open source bytes and run pipeline. A render buffers its source and
+        // frames, so a burst of distinct variants is refused here instead of queued behind memory it cannot get.
+        if (!_renderGate.TryEnter(out var renderSlot))
+        {
+            Response.Headers[HeaderNames.RetryAfter] = RenderRetryAfterSeconds;
+            return StatusCode(StatusCodes.Status429TooManyRequests, new
+            {
+                error = "Too many renders are running. Retry shortly.",
+                limit = "maxConcurrentRenders",
+            });
+        }
+
+        using var renderLease = renderSlot;
         var handle = await mediaSource.Open(id, ct).ConfigureAwait(false);
         if (handle is null) return NotFound(new { error = $"Media '{id}' not found." });
 
@@ -418,6 +435,7 @@ public sealed class MediaController : ControllerBase
                         MaxFrameCount = _options.MaxFrameCount,
                         MaxSourceBytes = _options.MaxSourceBytes,
                         MaxOutputMegapixels = _options.MaxOutputMegapixels,
+                        MaxOutputEdge = _options.MaxOutputEdge,
                     })
                     .Apply(effectiveRecipe)
                     .WriteTo(buffer, ct)
@@ -521,7 +539,7 @@ public sealed class MediaController : ControllerBase
         {
             Response.Headers[HeaderNames.LastModified] = value.ToString("R");
         }
-        Response.ContentType = contentType;
+        Response.ContentType = MediaResponsePolicy.Apply(Response, contentType);
         Response.ContentLength = contentLength;
         return Ok();
     }
@@ -537,7 +555,7 @@ public sealed class MediaController : ControllerBase
             Response.Headers[HttpHeaderNames.AcceptRanges] = "none";
         }
 
-        return new FileStreamResult(stream, contentType)
+        return new FileStreamResult(stream, MediaResponsePolicy.Apply(Response, contentType))
         {
             EnableRangeProcessing = stream.CanSeek,
             EntityTag = new EntityTagHeaderValue(etag),
@@ -545,11 +563,11 @@ public sealed class MediaController : ControllerBase
         };
     }
 
-    private static FileContentResult ContentResult(
+    private FileContentResult ContentResult(
         byte[] bytes,
         string contentType,
         string etag,
-        DateTimeOffset? lastModified) => new(bytes, contentType)
+        DateTimeOffset? lastModified) => new(bytes, MediaResponsePolicy.Apply(Response, contentType))
         {
             EnableRangeProcessing = true,
             EntityTag = new EntityTagHeaderValue(etag),

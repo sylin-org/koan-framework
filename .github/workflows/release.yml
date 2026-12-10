@@ -41,22 +41,27 @@ jobs:
           fetch-depth: 0
 
       # Scheduled workflows run on the default branch, so the evidence is matched by commit, not by branch name:
-      # the newest green contract-nightly run must be recent and must have tested a commit this release contains.
+      # the newest green contract-nightly run that is recent and tested a commit this release contains qualifies.
       - name: Require recent certification evidence (contract-nightly)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cutoff=$(date -u -d '72 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          read -r created sha < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow contract-nightly.yml --status success --limit 1 --json createdAt,headSha --jq '.[0] | "\(.createdAt // "") \(.headSha // "")"') || true
-          if [ -z "${created:-}" ] || [[ "$created" < "$cutoff" ]]; then
-            echo "::error::Release refused: no successful contract-nightly run since $cutoff (latest: ${created:-none}). Dispatch contract-nightly, wait for it to pass, then release."
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "$sha" HEAD; then
-            echo "::error::Release refused: the newest green contract-nightly run tested $sha, which this release does not contain. Dispatch contract-nightly on the branch being released."
-            exit 1
-          fi
-          echo "contract-nightly evidence: $created at $sha"
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow contract-nightly.yml --status success --limit 30 --json createdAt,headSha --jq '.[] | "\(.createdAt) \(.headSha)"') || true
+          latest=""
+          while read -r created sha; do
+            [ -n "${created:-}" ] || continue
+            latest=${latest:-$created}
+            if [[ "$created" < "$cutoff" ]]; then
+              break
+            fi
+            if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+              echo "contract-nightly evidence: $created at $sha"
+              exit 0
+            fi
+          done <<< "$runs"
+          echo "::error::Release refused: no successful contract-nightly run since $cutoff tested a commit this release contains (latest: ${latest:-none}). Dispatch contract-nightly on the branch being released, wait for it to pass, then release."
+          exit 1
 
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0

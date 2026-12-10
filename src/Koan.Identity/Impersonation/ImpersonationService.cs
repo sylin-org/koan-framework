@@ -15,8 +15,14 @@ public sealed class ImpersonationService
     {
         if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("Impersonation requires a reason.", nameof(reason));
         if (string.Equals(actor, target, StringComparison.Ordinal)) throw new InvalidOperationException("Cannot impersonate yourself.");
+        if (reason.Length > ImpersonationGrant.MaxReasonLength)
+            throw new ArgumentException($"Impersonation reason is limited to {ImpersonationGrant.MaxReasonLength} characters.", nameof(reason));
+        if (ticket is not null && ticket.Length > ImpersonationGrant.MaxTicketLength)
+            throw new ArgumentException($"Impersonation ticket is limited to {ImpersonationGrant.MaxTicketLength} characters.", nameof(ticket));
+        if (!await TargetIsActive(target, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The impersonation target must be an existing active identity.");
 
-        var grant = new ImpersonationGrant { Actor = actor, Target = target, Reason = reason, Ticket = ticket };
+        var grant =new ImpersonationGrant { Actor = actor, Target = target, Reason = reason, Ticket = ticket };
         return await grant.Save(ct).ConfigureAwait(false);
     }
 
@@ -35,6 +41,8 @@ public sealed class ImpersonationService
             throw new InvalidOperationException("Actor and target must differ.");
         if (string.Equals(grant.Actor, approver, StringComparison.Ordinal))
             throw new InvalidOperationException("No self-approval: the approver must differ from the requesting actor.");
+        if (!await TargetIsActive(grant.Target, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The impersonation target must be an existing active identity.");
 
         grant.ApprovedBy = approver;
         grant.ApprovedAt = DateTimeOffset.UtcNow;
@@ -72,6 +80,22 @@ public sealed class ImpersonationService
     public async Task<ClaimsPrincipal?> BuildSession(string actor, string target, CancellationToken ct = default)
     {
         if (!await IsActive(actor, target, ct).ConfigureAwait(false)) return null;
+        // The provider-less sign-in names a person by subject and would create one for an unknown target.
+        if (!await TargetIsActive(target, ct).ConfigureAwait(false)) return null;
         return new ClaimsPrincipal(ImpersonationClaims.BuildImpersonatedIdentity(target, actor));
     }
+
+    /// <summary>Revoke every live grant <paramref name="actor"/> holds, so a person who lost standing cannot start or resume one.</summary>
+    internal static async Task RevokeHeldBy(string actor, CancellationToken ct = default)
+    {
+        var grants = await ImpersonationGrant.Query(g => g.Actor == actor, ct).ConfigureAwait(false);
+        foreach (var grant in grants.Where(static g => !g.Revoked))
+        {
+            grant.Revoked = true;
+            await grant.Save(ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<bool> TargetIsActive(string target, CancellationToken ct)
+        => await Identity.Get(target, ct).ConfigureAwait(false) is { IsActive: true };
 }

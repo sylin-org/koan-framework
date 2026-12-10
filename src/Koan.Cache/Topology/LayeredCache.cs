@@ -63,11 +63,27 @@ internal sealed class LayeredCache
     /// <summary>Raised when recovery moves the distributed store's generation: the store's name and its generation.</summary>
     public event Action<string, long>? RemoteGenerationMoved;
 
-    /// <summary>A peer moved the distributed store <paramref name="store"/> to <paramref name="generation"/>.</summary>
-    public void ObserveRemote(string store, long generation)
+    /// <summary>
+    /// A peer says it moved the distributed store <paramref name="store"/> to <paramref name="generation"/>. The signal is
+    /// a hint, never authority: the generation adopted is capped at the one the store holds, so a forged or inflated
+    /// broadcast cannot move it past what a recovery wrote.
+    /// </summary>
+    public async ValueTask ObserveRemote(string store, long generation, CancellationToken ct)
     {
-        if (_remote is { } remote && string.Equals(remote.Store.Name, store, StringComparison.OrdinalIgnoreCase))
-            remote.Observe(generation);
+        if (_remote is not { } remote || !string.Equals(remote.Store.Name, store, StringComparison.OrdinalIgnoreCase)) return;
+        if (generation <= remote.Generation) return;
+        if (!await remote.Serves(ct).ConfigureAwait(false)) return;
+        long stored;
+        try
+        {
+            stored = await StoredGeneration(remote, ct).ConfigureAwait(false);
+        }
+        catch (Exception error) when (remote.Absorbs(error))
+        {
+            return;
+        }
+
+        remote.Observe(Math.Min(generation, stored));
     }
 
     /// <summary>The names this layer issues to its stores.</summary>
@@ -296,7 +312,8 @@ internal sealed class LayeredCache
             generation = Math.Max(generation, tier.Generation);
             if (overflowed)
             {
-                generation++;
+                // A stored value at the ceiling cannot move further; it still reads every earlier record as gone.
+                if (generation < long.MaxValue) generation++;
                 var bytes = new byte[8];
                 BinaryPrimitives.WriteInt64LittleEndian(bytes, generation);
                 await tier.Store.Write(_names.Generation, bytes, null, ct).ConfigureAwait(false);

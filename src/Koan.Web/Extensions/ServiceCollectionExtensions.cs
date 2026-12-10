@@ -109,6 +109,16 @@ public static class ServiceCollectionExtensions
             services.AddScoped<IAuthenticationService>(provider => new Context.PlacedAuthentication((IAuthenticationService)ActivatorUtilities.CreateInstance(provider, authentication)));
         }
 
+        // A host with no authentication scheme answers an unmet authorization requirement 401/403 itself instead of throwing a 500.
+        // An application's own handler stands: only ASP.NET's standard registration (or none) is replaced.
+        var handler = services.LastOrDefault(static descriptor => descriptor.ServiceType == typeof(Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler));
+        if (handler is null
+            || handler.ImplementationType == typeof(Microsoft.AspNetCore.Authorization.Policy.AuthorizationMiddlewareResultHandler))
+        {
+            if (handler is not null) services.Remove(handler);
+            services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, Authorization.UnauthenticatedHostResultHandler>();
+        }
+
         services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, OptionalTransformerInputFormatterConfigurator>());
         // ARCH-0146: every routed action that declares access is judged before binding, and the host can refuse one that declares nothing.
         services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, Filters.GateFilter.Convention>());

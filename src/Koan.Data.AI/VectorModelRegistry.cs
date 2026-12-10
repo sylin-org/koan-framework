@@ -29,7 +29,7 @@ internal sealed class VectorModelRegistry<TEntity> : Entity
     /// <summary>ID: "vmr:{entityType}:{partition}" (plus active scope dimensions when scoped).</summary>
     public static string MakeId(string? partition)
     {
-        var baseId = $"vmr:{typeof(TEntity).Name}:{partition ?? string.Empty}";
+        var baseId = $"vmr:{EmbeddingScopeKey.Component(typeof(TEntity).FullName ?? typeof(TEntity).Name)}{EmbeddingScopeKey.Component(partition ?? string.Empty)}";
         var scope = EmbeddingScopeKey.For<VectorModelRegistry<TEntity>>();
         return scope.Length == 0 ? baseId : $"{baseId}:{scope}";
     }
@@ -37,6 +37,12 @@ internal sealed class VectorModelRegistry<TEntity> : Entity
 
 internal static class EmbeddingScopeKey
 {
+    /// <summary>
+    /// One id component, length-prefixed so a value holding the id's own delimiters can never read as the
+    /// boundary of its neighbour: distinct (type, value, scope) tuples always compose distinct ids.
+    /// </summary>
+    public static string Component(string value) => $"{value.Length}:{value}";
+
     public static string For<T>() where T : class
     {
         if (AppHost.Current?.GetService(typeof(ScopePlan)) is not ScopePlan plan || plan.IsEmpty)
@@ -57,7 +63,7 @@ internal static class EmbeddingScopeKey
             if (current.Kind == ScopeValueKind.Concrete && current.Value is { Length: > 0 } value)
             {
                 parts ??= [];
-                parts.Add($"{dimension.Id}={value}");
+                parts.Add($"{Component(dimension.Id)}{Component(value)}");
             }
         }
 

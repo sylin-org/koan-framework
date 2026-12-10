@@ -4,7 +4,7 @@ namespace Koan.AI.Cli;
 
 /// <summary>
 /// Resolved CLI executable invocation details, including any wrapper prefix arguments
-/// (such as <c>node.exe</c> + npm JS entrypoint or <c>cmd.exe /d /c</c> fallback on Windows).
+/// (such as <c>node.exe</c> + npm JS entrypoint on Windows).
 /// </summary>
 public sealed record CliExecutableResolution(
     string ExecutablePath,
@@ -248,15 +248,13 @@ public static partial class CliExecutableResolver
         }
         catch
         {
-            // Fall through to cmd.exe wrapper when shim cannot be read or parsed.
+            // A shim that cannot be read or parsed is refused below.
         }
 
-        var comSpec = Environment.GetEnvironmentVariable("ComSpec");
-        var cmdExe = !string.IsNullOrWhiteSpace(comSpec) && File.Exists(comSpec)
-            ? comSpec
-            : "cmd.exe";
-
-        return new CliExecutableResolution(cmdExe, ["/d", "/c", cmdPath], cmdPath);
+        // A shim that does not parse into a node entry point is refused: cmd.exe would read the argv (a prompt, a model
+        // name) as command text, which the ArgumentList quoting does not protect against.
+        throw new InvalidOperationException(
+            $"The CLI shim '{cmdPath}' is a batch file that does not launch node directly, and a batch file is never run through cmd.exe here. Install the CLI's native executable, or the npm package whose shim names its script, and put it on PATH.");
     }
 
     private static string? FindNodeExecutable(string cmdDir, IReadOnlyList<string> searchDirs)

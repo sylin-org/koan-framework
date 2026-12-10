@@ -17,8 +17,16 @@ internal static class TenancyAmbient
     {
         var slice = Tenant.Current;
         if (slice is not null) return slice.IsHost ? null : slice.Id;   // explicit scope wins
-        return AppHost.Current?.GetService<TenancyRuntime>()?.Posture == TenancyPosture.Open
-            ? Infrastructure.Constants.Development.TenantId
-            : null;
+        return IsOpen() ? Infrastructure.Constants.Development.TenantId : null;
     }
+
+    /// <summary>
+    /// True when <paramref name="tenantId"/> is this host's own Open-posture local tenant. That tenant has no registry
+    /// row, so carried-context admission accepts it here and nowhere else.
+    /// </summary>
+    public static bool IsOpenFallback(string tenantId)
+        => string.Equals(tenantId, Infrastructure.Constants.Development.TenantId, StringComparison.Ordinal) && IsOpen();
+
+    private static bool IsOpen()
+        => AppHost.Current?.GetService<TenancyRuntime>()?.Posture == TenancyPosture.Open;
 }

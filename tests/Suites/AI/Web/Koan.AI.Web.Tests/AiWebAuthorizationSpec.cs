@@ -9,7 +9,7 @@ namespace Koan.AI.Web.Tests;
 
 /// <summary>
 /// The projection's caller boundary on every operation route (<c>chat</c>, <c>chat/stream</c>, <c>embeddings</c>,
-/// <c>sources</c>, <c>sources/select</c>): fail-closed in Production, anonymous in Test and Development,
+/// <c>sources</c>): fail-closed in Production, anonymous in Test and Development,
 /// <c>RequireAuthentication</c> and <c>Policy</c> enforced; <c>/ai/health</c> always open.
 /// </summary>
 public sealed class AiWebAuthorizationSpec
@@ -22,8 +22,7 @@ public sealed class AiWebAuthorizationSpec
         ("chat", "POST", "/ai/chat", """{ "messages": [ { "role": "user", "content": "hi" } ] }"""),
         ("chat/stream", "POST", "/ai/chat/stream", """{ "messages": [ { "role": "user", "content": "hi" } ] }"""),
         ("embeddings", "POST", "/ai/embeddings", """{ "input": ["hi"] }"""),
-        ("sources", "GET", "/ai/sources", null),
-        ("sources/select", "POST", "/ai/sources/select", """{ "reset": true }""")
+        ("sources", "GET", "/ai/sources", null)
     ];
 
     [Fact]

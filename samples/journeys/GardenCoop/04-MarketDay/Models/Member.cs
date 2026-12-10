@@ -6,7 +6,7 @@ using Koan.Web.Authorization;
 
 namespace GardenCoop.Models;
 
-[Access(read: Access.Authenticated, write: "is:steward,is:admin")]
+[Access(read: Access.Authenticated, write: "is:steward,is:admin", remove: "is:admin")]
 [Mcp("Co-op member directory", Name = "member")]
 public class Member : Entity
 {

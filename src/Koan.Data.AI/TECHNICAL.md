@@ -80,3 +80,10 @@ the active host; the hook definition does not capture them.
 - Host-scope decision: `/docs/decisions/DATA-0095-data-layer-simplification.md`
 - Accessor anatomy: `/docs/decisions/ARCH-0135-capability-accessors-follow-one-anatomy.md`
 - AI and vector guide: `/docs/guides/ai-vector-howto.md`
+
+## Member access metadata
+
+Embedding text, search text fallback, vector facets and understanding prompts ask `MemberFacts.Of(member)` whether a
+member is unstored, embedding-ignored, privileged or opted in to AI (SEC-0047). The fold reads the member and every
+property it overrides, so an override keeps its base's `[EmbeddingIgnore]`, `[IgnoreStorage]`, `[NotMapped]` and
+sensitivity.

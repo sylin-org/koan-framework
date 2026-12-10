@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Koan.Core.Json;
 
 namespace Koan.AI;
 
@@ -74,7 +73,7 @@ internal static partial class AiTemplateRenderer
             return input.ToString() ?? "";
         }
 
-        return JsonSerializer.Serialize(input, input.GetType(), KoanJson.WireOptions);
+        return JsonSerializer.Serialize(input, input.GetType(), AiPromptEgress.Options);
     }
 
     private static Dictionary<string, string> ToDictionary(object model)
@@ -99,9 +98,10 @@ internal static partial class AiTemplateRenderer
             return values;
         }
 
-        foreach (var prop in model.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        var modelType = model.GetType();
+        foreach (var prop in modelType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (prop.CanRead && prop.GetIndexParameters().Length == 0)
+            if (prop.CanRead && prop.GetIndexParameters().Length == 0 && AiPromptEgress.MayLeave(prop, modelType))
             {
                 values[prop.Name] = prop.GetValue(model)?.ToString() ?? "";
             }

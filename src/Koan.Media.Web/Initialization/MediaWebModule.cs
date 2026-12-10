@@ -3,6 +3,7 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Core.Lifecycle;
 using Koan.Media.Abstractions.Recipes;
 using Koan.Media.Web.Controllers;
+using Koan.Media.Web.Infrastructure;
 using Koan.Media.Web.Options;
 using Koan.Media.Web.Routing;
 using Koan.Web.Extensions;
@@ -45,12 +46,15 @@ public sealed class MediaWebModule : KoanModule
     {
         services.AddOptions<MediaWebOptions>()
             .BindConfiguration(MediaWebOptions.SectionPath);
+        services.AddOptions<StorageMediaOptions>()
+            .BindConfiguration(StorageMediaOptions.SectionPath);
 
         // Make the MediaController + StorageMediaController<T> routes
         // visible to ASP.NET's controller discovery. Required because
         // class libraries that ship controllers aren't picked up by the
         // default scan against the entry assembly's references.
         services.AddKoanControllersFrom<MediaController>();
+        services.TryAddSingleton<MediaRenderGate>();
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityLifecycleContributor, MediaDerivationGcContributor>());
         _sourceSelection = MediaSourceDiscovery.RegisterDefault(services);

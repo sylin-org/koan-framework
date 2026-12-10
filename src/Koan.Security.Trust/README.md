@@ -91,7 +91,8 @@ audience and non-positive lifetimes reject options validation.
 - Each resource edge owns its exact resource identifier and authorization policy; the audience rule is
   `KoanBearerResource`'s.
 - Development `?_as=` personas are activated only by Web Auth's Development-only context contributor; Trust alone
-  does not mutate requests.
+  does not mutate requests. A persona is honoured only for a loopback request; a request from another address is
+  treated as if `?_as=` were absent.
 - Fleet enrollment, remote issuer discovery, identity federation, credential revocation, and a cross-channel security
   envelope are not V1 capabilities.
 

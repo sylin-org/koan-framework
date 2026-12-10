@@ -34,7 +34,7 @@ public sealed class McpExplorerModule : KoanModule
         ArgumentNullException.ThrowIfNull(module);
 
         var configured = configuration.GetValue<bool?>("Koan:Mcp:Explorer:Enabled");
-        var enabled = configured ?? !KoanEnv.Gate.LooksDeployed(environment);
+        var enabled = configured ?? KoanEnv.Gate.DevelopmentOnly(environment);
         if (!enabled)
         {
             module.Describe(Version, "mcp.explorer: inactive");

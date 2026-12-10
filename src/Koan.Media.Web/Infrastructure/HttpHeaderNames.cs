@@ -14,6 +14,9 @@ public static class HttpHeaderNames
     public const string LastModified = "Last-Modified";
     public const string CacheControl = "Cache-Control";
     public const string Vary = "Vary";
+    public const string XContentTypeOptions = "X-Content-Type-Options";
+    public const string ContentSecurityPolicy = "Content-Security-Policy";
+    public const string ContentDisposition = "Content-Disposition";
 
     // Recipe pipeline diagnostics (MEDIA-0004 §8)
     public const string XKoanMediaRecipe = "X-Koan-Media-Recipe";

@@ -146,40 +146,89 @@ public sealed class KoanContextCarrierRegistry
         return RestoreCore(captured, ingressTrust);
     }
 
+    /// <summary>
+    /// Admits a carried bag from an ingress below <see cref="ContextIngressTrust.HostTrusted"/> before it is restored:
+    /// the bag's identities and trust are validated exactly as <see cref="Restore"/> validates them, then each present
+    /// axis's <see cref="IKoanContextCarrier.Admit"/> runs in ordinal axis order. A host-trusted bag, a null bag, and an
+    /// empty bag return at once without invoking any carrier. Await this, then call <see cref="Restore"/> in the same
+    /// method: restoration pushes logical-flow state, which an awaited method cannot hand back to its caller.
+    /// </summary>
+    public ValueTask Admit(
+        IReadOnlyDictionary<string, string>? captured,
+        ContextIngressTrust ingressTrust,
+        CancellationToken ct = default)
+    {
+        if (!IsDefined(ingressTrust))
+            throw new ArgumentOutOfRangeException(nameof(ingressTrust));
+        if (ingressTrust == ContextIngressTrust.HostTrusted || captured is null || captured.Count == 0)
+            return default;
+
+        return AdmitCore(Validate(captured, ingressTrust), ct);
+    }
+
+    private async ValueTask AdmitCore(Dictionary<string, string> snapshot, CancellationToken ct)
+    {
+        for (var i = 0; i < _carriers.Count; i++)
+        {
+            var carrier = _carriers[i];
+            if (!snapshot.TryGetValue(carrier.AxisKey, out var value)) continue;
+            try
+            {
+                await carrier.Instance.Admit(value, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (KoanContextCarrierException failure)
+            {
+                throw SanitizeCarrierFailure(failure, carrier.AxisKey, restoring: true);
+            }
+            catch
+            {
+                throw KoanContextCarrierException.RestoreFailed(carrier.AxisKey);
+            }
+        }
+    }
+
+    private Dictionary<string, string> Validate(
+        IReadOnlyDictionary<string, string> captured,
+        ContextIngressTrust ingressTrust)
+    {
+        var snapshot = new Dictionary<string, string>(captured.Count, StringComparer.Ordinal);
+        foreach (var pair in captured)
+        {
+            if (!KoanContextCarrierException.IsValidAxisKey(pair.Key))
+                throw KoanContextCarrierException.InvalidAxis();
+            if (pair.Value is null)
+                throw KoanContextCarrierException.MalformedPayload(pair.Key);
+            snapshot.Add(pair.Key, pair.Value);
+        }
+
+        var unknown = snapshot.Keys.Where(key => !_byKey.ContainsKey(key)).ToArray();
+        if (unknown.Length > 0) throw KoanContextCarrierException.UnknownAxes(unknown);
+
+        var underTrusted = snapshot.Keys
+            .Select(key => _byKey[key])
+            .Where(carrier => !Meets(ingressTrust, carrier.MinimumIngressTrust))
+            .ToArray();
+        if (underTrusted.Length > 0)
+        {
+            var required = Strongest(underTrusted.Select(static carrier => carrier.MinimumIngressTrust));
+            throw KoanContextCarrierException.InsufficientTrust(
+                underTrusted.Select(static carrier => carrier.AxisKey),
+                required,
+                ingressTrust);
+        }
+
+        return snapshot;
+    }
+
     private IDisposable RestoreCore(
         IReadOnlyDictionary<string, string>? captured,
         ContextIngressTrust ingressTrust)
     {
-
-        Dictionary<string, string>? snapshot = null;
-        if (captured is { Count: > 0 })
-        {
-            snapshot = new Dictionary<string, string>(captured.Count, StringComparer.Ordinal);
-            foreach (var pair in captured)
-            {
-                if (!KoanContextCarrierException.IsValidAxisKey(pair.Key))
-                    throw KoanContextCarrierException.InvalidAxis();
-                if (pair.Value is null)
-                    throw KoanContextCarrierException.MalformedPayload(pair.Key);
-                snapshot.Add(pair.Key, pair.Value);
-            }
-
-            var unknown = snapshot.Keys.Where(key => !_byKey.ContainsKey(key)).ToArray();
-            if (unknown.Length > 0) throw KoanContextCarrierException.UnknownAxes(unknown);
-
-            var underTrusted = snapshot.Keys
-                .Select(key => _byKey[key])
-                .Where(carrier => !Meets(ingressTrust, carrier.MinimumIngressTrust))
-                .ToArray();
-            if (underTrusted.Length > 0)
-            {
-                var required = Strongest(underTrusted.Select(static carrier => carrier.MinimumIngressTrust));
-                throw KoanContextCarrierException.InsufficientTrust(
-                    underTrusted.Select(static carrier => carrier.AxisKey),
-                    required,
-                    ingressTrust);
-            }
-        }
+        var snapshot = captured is { Count: > 0 } ? Validate(captured, ingressTrust) : null;
 
         if (_carriers.Count == 0) return NoopScope.Instance;
 
@@ -270,6 +319,8 @@ public sealed class KoanContextCarrierRegistry
                 KoanContextCarrierException.MalformedPayload(axisKey),
             KoanContextCarrierException.FailureKind.UnsupportedVersion =>
                 KoanContextCarrierException.UnsupportedVersion(axisKey),
+            KoanContextCarrierException.FailureKind.AdmissionRefused =>
+                KoanContextCarrierException.AdmissionRefused(axisKey),
             _ => KoanContextCarrierException.RestoreFailed(axisKey)
         };
     }

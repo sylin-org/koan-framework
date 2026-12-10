@@ -152,20 +152,40 @@ public sealed class MediaRefSource : IMediaSource
     }
 
     /// <inheritdoc />
-    public Task<MediaDerivationHead?> HeadDerivation(
+    public async Task<MediaDerivationHead?> HeadDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.Head(NormalizeSourceId(sourceId), recipeFingerprint, ct);
+        => await SourceHash(sourceId, ct).ConfigureAwait(false) is { } hash
+            ? await MediaDerivationStore.Head(NormalizeSourceId(sourceId), hash, recipeFingerprint, ct).ConfigureAwait(false)
+            : null;
 
     /// <inheritdoc />
-    public Task<MediaDerivationHandle?> OpenDerivation(
+    public async Task<MediaDerivationHandle?> OpenDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.Open(NormalizeSourceId(sourceId), recipeFingerprint, ct);
+        => await SourceHash(sourceId, ct).ConfigureAwait(false) is { } hash
+            ? await MediaDerivationStore.Open(NormalizeSourceId(sourceId), hash, recipeFingerprint, ct).ConfigureAwait(false)
+            : null;
 
     /// <inheritdoc />
-    public Task TryStoreDerivation(
+    public async Task TryStoreDerivation(
         string sourceId, string recipeFingerprint, MediaOutput output,
         string? recipeName, string? recipeVersion, CancellationToken ct = default)
-        => MediaDerivationStore.TryStore(NormalizeSourceId(sourceId), recipeFingerprint, output, recipeName, recipeVersion, ct);
+    {
+        if (await SourceHash(sourceId, ct).ConfigureAwait(false) is { } hash)
+            await MediaDerivationStore.TryStore(NormalizeSourceId(sourceId), hash, recipeFingerprint, output, recipeName, recipeVersion,
+                _services.GetService<IOptions<MediaWebOptions>>()?.Value.MaxDerivationsPerSource
+                    ?? MediaWebOptions.DefaultMaxDerivationsPerSource, ct).ConfigureAwait(false);
+    }
+
+    // The content identity of the ref's current bytes, or null when the ref is not served. A render is bound to it, so a
+    // ref overwritten under the same container and key never serves a render of its previous content.
+    private async Task<string?> SourceHash(string sourceId, CancellationToken ct)
+    {
+        if (!TryAddress(sourceId, out var container, out var key)) return null;
+        var storage = _services.GetService<IStorageService>();
+        if (storage is null) return null;
+        var stat = await storage.Head("", container, key, ct).ConfigureAwait(false);
+        return stat is null ? null : ComputeSourceHash(stat.ETag, key);
+    }
 
     // A derivation is keyed by the container its source is served from, so a ref asked for with or without
     // ?container= shares one cache entry.

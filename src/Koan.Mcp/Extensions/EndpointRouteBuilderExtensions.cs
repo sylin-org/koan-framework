@@ -86,14 +86,8 @@ internal static class McpEndpointMapping
 
             group.MapGet("health", context =>
             {
-                var registry = services.GetService<McpEntityRegistry>();
-                var payload = new
-                {
-                    status = "ok",
-                    entities = registry?.Registrations.Count ?? 0
-                };
-
-                return context.Response.WriteAsJsonAsync(payload, cancellationToken: context.RequestAborted);
+                // Liveness only: what the host exposes is not told to a caller who has not been asked who it is.
+                return context.Response.WriteAsJsonAsync(new { status = "ok" }, cancellationToken: context.RequestAborted);
             })
             .WithName("KoanMcpHealth")
             .WithMetadata(new ProducesResponseTypeAttribute(typeof(object), StatusCodes.Status200OK, "application/json"))

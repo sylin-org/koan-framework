@@ -792,6 +792,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     {
         OrchestrationMode = KoanEnv.OrchestrationMode,
         Configuration = _configuration!,
+        Environment = Environment,
         HealthCheckTimeout = declaration.Profile.Timeout,
         Time = Time
     };

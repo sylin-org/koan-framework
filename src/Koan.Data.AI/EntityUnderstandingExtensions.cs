@@ -192,25 +192,8 @@ public static class EntityUnderstandingExtensions
 
     private static bool IsExcludedFromAi(MemberInfo member, Type? ownerType)
     {
-        if (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-            || member.IsDefined(typeof(NotMappedAttribute), inherit: true))
-        {
-            return true;
-        }
+        if (MemberFacts.Of(member).IsIgnored) return true;
 
-        var policy = FieldPolicy.Resolve(member);
-        if (policy.MayLeave(Egress.Agent))
-        {
-            return false;
-        }
-
-        if (policy.IsNeverForAi)
-        {
-            return true;
-        }
-
-        var allowed = member.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
-            || (ownerType ?? member.DeclaringType)?.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true) == true;
-        return !allowed;
+        return !Koan.AI.AiPromptEgress.MayLeave(member, ownerType ?? member.DeclaringType!);
     }
 }

@@ -38,7 +38,7 @@ public sealed class ClassifiedPropertyBag
             descriptors.Add(new ClassifiedFieldDescriptor(
                 member.Property,
                 member.ColumnName,
-                member.Declared<ClassifiedAttribute>()!.Category,
+                member.Policy.Category!.Value,
                 member.Get,
                 member.Set));
         }

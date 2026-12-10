@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Koan.Core.Observability.Health;
 using Koan.Core.Observability.Probes;
@@ -11,7 +12,9 @@ internal sealed class HealthContributorsBridge : IHostedService
     private readonly IHealthRegistry _registry;
     private readonly Koan.Core.Observability.Health.IHealthAggregator _agg;
     private readonly List<IDisposable> _subscriptions = new();
-    private readonly HashSet<string> _subscribed = new(StringComparer.OrdinalIgnoreCase);
+    // Identity is the contributor instance: a later contributor sharing a Name is a different contributor.
+    // Probe threads read while Start adds and Stop clears, so the set is a concurrent one.
+    private readonly ConcurrentDictionary<IHealthContributor, byte> _subscribed = new(ReferenceEqualityComparer.Instance);
 
     public HealthContributorsBridge(IHealthRegistry registry, Koan.Core.Observability.Health.IHealthAggregator agg)
     { _registry = registry; _agg = agg; }
@@ -24,7 +27,7 @@ internal sealed class HealthContributorsBridge : IHostedService
             // Run checks synchronously for predictable readiness updates
             var unsub = _agg.Subscribe(c.Name, args => { RunContributorSync(c, args.CancellationToken); });
             _subscriptions.Add(unsub);
-            _subscribed.Add(c.Name);
+            _subscribed[c] = 0;
         }
         // Fallback: listen to broadcast events to run all contributors when no specific targeting is used
         _agg.ProbeRequested += OnProbeRequested;
@@ -49,7 +52,7 @@ internal sealed class HealthContributorsBridge : IHostedService
         // A broadcast already reached every scoped subscription; only contributors registered after start remain.
         foreach (var c in _registry.All)
         {
-            if (_subscribed.Contains(c.Name)) continue;
+            if (_subscribed.ContainsKey(c)) continue;
             // Synchronous to ensure snapshot reflects latest results when requested
             RunContributorSync(c, e.CancellationToken);
         }

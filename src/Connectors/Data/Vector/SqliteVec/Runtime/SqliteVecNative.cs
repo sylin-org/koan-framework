@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using Koan.Core.Security;
 using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Vector.Connector.SqliteVec;
@@ -11,7 +12,8 @@ namespace Koan.Data.Vector.Connector.SqliteVec;
 /// </summary>
 internal sealed class SqliteVecNative
 {
-    private readonly object _gate = new();
+    // Process-wide: every host in the process extracts to the same file, so extraction serializes across instances.
+    private static readonly object _gate = new();
     private string? _path;
     private int _versionVerified;
 
@@ -41,7 +43,7 @@ internal sealed class SqliteVecNative
         {
             throw new InvalidOperationException(
                 $"SqliteVec could not load its pinned native extension for this platform. Supported RIDs: " +
-                $"{string.Join(", ", Infrastructure.Constants.Native.SupportedRids)}.", error);
+                $"{string.Join(", ", Infrastructure.Constants.Native.SupportedRids)}. Cause: {error.GetType().Name}: {error.Message}", error);
         }
     }
 
@@ -65,13 +67,11 @@ internal sealed class SqliteVecNative
                 throw new InvalidOperationException(
                     $"The embedded sqlite-vec payload for '{native.Rid}' does not match the connector's pinned hash. Reinstall the package.");
 
-            var directory = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "koan",
+            // Owner-only: a shared, default-mode directory would let another local user swap the file that is loaded.
+            var directory = PrivateTemp.Shared(
                 "sqlite-vec",
                 Infrastructure.Constants.Native.Version,
                 native.Rid);
-            Directory.CreateDirectory(directory);
             var path = System.IO.Path.Combine(directory, native.File);
             if (!Matches(path, expected)) Write(path, bytes, expected);
             _path = path;
@@ -84,12 +84,14 @@ internal sealed class SqliteVecNative
         var temporary = path + $".{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllBytes(temporary, bytes);
+            using (var file = PrivateTemp.Create(temporary, access: FileAccess.Write))
+                file.Write(bytes);
             File.Move(temporary, path, true);
         }
-        catch (IOException) when (Matches(path, expected))
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException && Matches(path, expected))
         {
-            // Another host completed the same immutable extraction.
+            // Another host or process completed the same immutable extraction. Windows reports replacing a file that is
+            // already loaded as access denied rather than a sharing violation.
         }
         finally
         {
@@ -105,7 +107,7 @@ internal sealed class SqliteVecNative
             using var file = File.OpenRead(path);
             return CryptographicOperations.FixedTimeEquals(SHA256.HashData(file), expected);
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return false;
         }

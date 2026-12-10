@@ -121,10 +121,21 @@ internal sealed class CoherenceCoordinator
         }
     }
 
-    public ValueTask Handle(CacheGenerationSignal signal, CancellationToken ct)
+    public async ValueTask Handle(CacheGenerationSignal signal, CancellationToken ct)
     {
-        if (_active && signal.OriginNodeId != NodeId) _layered.ObserveRemote(signal.Store, signal.Generation);
-        return ValueTask.CompletedTask;
+        if (!_active || signal.OriginNodeId == NodeId) return;
+
+        try
+        {
+            await _layered.ObserveRemote(signal.Store, signal.Generation, ct).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                error,
+                "Koan Cache could not verify the generation move of store '{Store}'; this node adopts it when it reads the record.",
+                signal.Store);
+        }
     }
 
     private void BroadcastGeneration(string store, long generation)

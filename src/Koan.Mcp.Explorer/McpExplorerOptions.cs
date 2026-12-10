@@ -9,7 +9,8 @@ public sealed class McpExplorerOptions
 {
     /// <summary>
     /// Whether the console + <c>{baseRoute}/map.json</c> + try-it endpoint are mounted. Unset, the host's posture
-    /// decides (the Swagger-UI posture): on in Development, off in Production / containers unless explicitly enabled.
+    /// decides: on in Development only, off in every other environment unless explicitly enabled. Disabled, the
+    /// console HTML, the map and try-it all answer 404. Try-it also holds the MCP transport's Host and Origin guard.
     /// </summary>
     public bool? Enabled { get; set; }
 

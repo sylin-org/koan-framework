@@ -34,7 +34,14 @@ sends the person to `/notes/me/connect` and scopes its browser-binding cookie to
 - `/oauth/dev-token` provides a real audience-bound token for the current cookie user in Development only.
 - Refresh tokens rotate with reuse detection and remain backed by a revocable grant.
 - Every token is minted for who the person is now: an inactive subject gets `invalid_grant`, and a live one's token
-  carries their current roles and name (`SubjectStandings`), whatever they were at approval.
+  carries their current name (`SubjectStandings`), whatever it was at approval.
+- A token issued to a client acting for a person (code, device and refresh grants) carries none of that person's roles
+  unless the application registered the client with them: `OAuthClient.DelegatedRoles` names the roles a client may
+  carry, and a token holds those the approving person holds, recorded on the code, device and refresh rows. At each
+  issue the token follows the person's current roles within that list: a role they lost is gone, and one they gained
+  arrives only when the client names it. The person's own session tokens are unchanged.
+- The device consent projection (`GET /oauth/request/{user_code}`, `PendingConsent`) carries the requesting client's name,
+  when the request was made and the address it came from (`requested.at`, `requested.address`).
 
 The consent page reads `rid` or `user_code`, renders the framework's request projection, and posts Allow or Deny. The
 framework owns every protocol decision and response around that page. Only the person's session decides: the server

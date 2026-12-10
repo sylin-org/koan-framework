@@ -13,5 +13,12 @@ malformed argument or cursor, 403 for a veto); the member add maps `RoleBoundExc
 itself. Every write checks `ImpersonationGuard` first — `role.manage` for role writes, `overwrite.manage` for overwrite
 writes — before it reaches `RoleCollection`.
 
+The role hierarchy is enforced at one owner, `RoleAdministration` (Koan.Identity), which the role, overwrite and
+access-console write routes all call with the caller's principal. An operator grants, changes, revokes or overwrites
+only a role their own roles manage (`RoleCollection.Manages`), and acts only on a person whose current roles they
+manage; a refusal throws `UnauthorizedAccessException`, which the shared filter answers as 403 with a message naming the
+rule. A role an operator defines is placed directly below their highest role (the top for an administrator), so an
+operator who holds no ranked role manages nothing. Headless callers use `RoleCollection` directly and carry no caller.
+
 Routes intentionally contain no scoped policy algebra, concurrency headers, or persistence row identifiers beyond
 the stable role key, the subject, the resource id and a page's cursor.

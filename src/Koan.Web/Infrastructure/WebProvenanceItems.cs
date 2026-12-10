@@ -12,7 +12,7 @@ internal static class WebProvenanceItems
     internal static readonly ProvenanceItem SecureHeadersEnabled = new(
         ConfigurationConstants.Web.Section + ":" + ConfigurationConstants.Web.Keys.EnableSecureHeaders,
         "Secure Headers",
-        "Adds Koan's default security headers (HSTS, CSP, X-Frame-Options, etc.) to every response.",
+        "Adds Koan's default security headers (CSP, X-Frame-Options, etc.) to every response. HSTS is not set here; the application composes it.",
         DefaultValue: "true",
         DefaultConsumers: SecurityConsumers);
 

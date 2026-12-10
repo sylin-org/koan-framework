@@ -1,4 +1,5 @@
 using DuckDB.NET.Data;
+using Koan.Core.Security;
 using Koan.Data.Analytics;
 using Koan.Data.Abstractions.Analytics;
 using Microsoft.Extensions.Options;
@@ -675,7 +676,9 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         CancellationToken cancellationToken)
     {
         var table = ProjectionTable(recipe);
-        var target = Path.Combine(Path.GetTempPath(), $"koan-export-{Guid.CreateVersion7():N}.parquet");
+        // The engine writes the projection to disk: into an owner-only directory, never the shared temp root.
+        var scratch = PrivateTemp.Unique("koan-export");
+        var target = Path.Combine(scratch, "export.parquet");
         try
         {
             await using var connection = Open();
@@ -692,7 +695,8 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         }
         finally
         {
-            if (File.Exists(target)) File.Delete(target);
+            try { Directory.Delete(scratch, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best effort: the directory is owner-only */ }
         }
     }
 }

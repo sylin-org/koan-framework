@@ -24,6 +24,9 @@ public sealed partial class FieldAccess
     private static readonly ConcurrentDictionary<Type, bool> ReachCache = new();
     private static readonly ConcurrentDictionary<(Type Type, string Member), object?> BaselineCache = new();
 
+    // The server-owned members a wire document named, recorded on the instance it was bound into (see TrackWire).
+    private static readonly ConditionalWeakTable<object, HashSet<string>> WireNamed = new();
+
     private readonly List<(Type Entity, string Member)> _stateMembers = [];
     private readonly Dictionary<Type, OwnedMember[]> _owned = new();
     private bool _intake;
@@ -67,6 +70,43 @@ public sealed partial class FieldAccess
                 _stateMembers.Add((catalog.EntityType, machine.StatePropertyName));
     }
 
+    // The names a wire document supplied for the server-owned members of this instance; null when the instance was not
+    // bound from a wire document by this serializer contract.
+    private static HashSet<string>? NamedOnWire(object candidate)
+        => WireNamed.TryGetValue(candidate, out var named) ? named : null;
+
+    // Whether the guarded serializer records which server-owned members the wire document named while binding.
+    internal bool BindsServerOwned => HasServerOwned;
+
+    // Wraps the setter of a server-owned member so binding it records that the document named it: presence on the wire,
+    // not equality with a new instance's initializer, decides whether the client supplied it.
+    private void TrackWire(System.Text.Json.Serialization.Metadata.JsonPropertyInfo property, MemberInfo member, Type type)
+    {
+        if (type.IsValueType || property.Set is not { } assign) return;
+        if (!FieldPolicy.Resolve(member).IsWireWriteDenied && !IsStateMember(type, member.Name)) return;
+        var name = member.Name;
+        property.Set = (instance, value) =>
+        {
+            WireNamed.GetOrCreateValue(instance).Add(name);
+            assign(instance, value);
+        };
+    }
+
+    // Records the document on every bound instance of a type that carries server-owned members, so a body that names none
+    // of them (the omit case) still has an entry: absence is known from the wire, never inferred from an initializer.
+    private void TrackInstance(System.Text.Json.Serialization.Metadata.JsonTypeInfo typeInfo)
+    {
+        var type = typeInfo.Type;
+        if (type.IsValueType) return;
+        if (DeclaredOwned(type).Length == 0 && !_stateMembers.Any(state => state.Entity.IsAssignableFrom(type))) return;
+        var previous = typeInfo.OnDeserializing;
+        typeInfo.OnDeserializing = instance =>
+        {
+            WireNamed.GetValue(instance, static _ => new HashSet<string>(StringComparer.Ordinal));
+            previous?.Invoke(instance);
+        };
+    }
+
     private bool IsStateMember(Type type, string member)
         => _stateMembers.Any(state => state.Entity.IsAssignableFrom(type) && string.Equals(state.Member, member, StringComparison.Ordinal));
 
@@ -75,6 +115,7 @@ public sealed partial class FieldAccess
         if (!visited.Add(candidate)) return;
         var type = candidate.GetType();
         if (stored is not null && !type.IsInstanceOfType(stored)) stored = null;
+        var named = NamedOnWire(candidate);
 
         foreach (var member in Owned(type))
         {
@@ -87,6 +128,22 @@ public sealed partial class FieldAccess
                 continue;
             }
 
+            if (named is not null)
+            {
+                // The wire document is known: what it named is what the client supplied, whatever the instance's initializer produced.
+                if (!named.Contains(member.Name))
+                {
+                    // Absent from the wire: the stored value stays, and a create keeps the new instance's own value.
+                    if (stored is not null) member.Set?.Invoke(candidate, member.Get(stored));
+                    continue;
+                }
+
+                if (Equals(value, stored is not null ? member.Get(stored) : Baseline(type, member))) continue;
+                throw new UnauthorizedAccessException(Refusal(type, member));
+            }
+
+            // No wire document (trusted in-process candidate, or a document applied as a patch over the stored row): a value
+            // equal to what a new instance carries is taken as absent.
             var fresh = Baseline(type, member);
             var kept = stored is not null ? member.Get(stored) : fresh;
             if (Equals(value, kept)) continue;
@@ -123,8 +180,10 @@ public sealed partial class FieldAccess
     private object? Match(object item, List<object?> priors)
     {
         var type = item.GetType();
+        var named = NamedOnWire(item);
         var supplied = Owned(type)
-            .Where(member => IsScalar(member.Type) && !Equals(member.Get(item), Baseline(type, member)))
+            .Where(member => IsScalar(member.Type)
+                && (named is not null ? named.Contains(member.Name) : !Equals(member.Get(item), Baseline(type, member))))
             .ToArray();
         if (supplied.Length == 0) return null;
         return priors.FirstOrDefault(prior => prior is not null && prior.GetType() == type
@@ -187,8 +246,7 @@ public sealed partial class FieldAccess
 
     private void AppendIntakeSignature(StringBuilder sb)
     {
-        if (!_intake) return;
-        sb.Append("|intake:").Append(_intakeIdentity ? '1' : '0');
+        if (_intake) sb.Append("|intake:").Append(_intakeIdentity ? '1' : '0');
         foreach (var (entity, member) in _stateMembers.OrderBy(static s => s.Entity.FullName, StringComparer.Ordinal).ThenBy(static s => s.Member, StringComparer.Ordinal))
             sb.Append('|').Append(entity.FullName).Append('.').Append(member);
     }

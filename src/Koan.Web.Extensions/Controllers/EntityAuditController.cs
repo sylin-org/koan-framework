@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Model;
@@ -40,6 +41,9 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
         // SEC-0043: a snapshot copies what the caller may read; the live row is reached only through the read admission.
         var admission = await Gate().Admit<TEntity>(User, EntityAuthorizeActions.Read, ct);
         if (admission.Admitted is not { } reader) return this.Refused(admission.Refused!);
+        // The snapshot is a row written into the audit set, so the write admission is the same one a revert needs.
+        var writeAdmission = await Gate().Admit<TEntity>(User, EntityAuthorizeActions.Write, ct);
+        if (writeAdmission.Admitted is null) return this.Refused(writeAdmission.Refused!);
         var current = await reader.Get(id, ct);
         if (current is null) return this.Refused(Reason.Absent(Answers.Nothing));
         var nextVersion = await GetNextVersion(id, ct);
@@ -72,9 +76,15 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
         var admission = await Gate().Admit<TEntity>(User, EntityAuthorizeActions.Read, ct);
         if (admission.Admitted is not { } reader) return this.Refused(admission.Refused!);
         using var _ = Data<TEntity, string>.WithPartition(AuditSet);
-        var all = await reader.Query(null, ct);
-        var prefix = id + "#v";
-        var items = all.Where(e => (e.Id ?? "").StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        // The id prefix is pushed into the query and the answer is one bounded page: the audit set holds every snapshot of
+        // every row, so a read never loads it whole.
+        var snapshots = new QueryDefinition
+        {
+            Filter = Filter.On(FieldPath.Of("Id"), FilterOperator.StartsWith, FilterValue.Of(id + "#v")),
+            Page = 1,
+            PageSize = KoanWebConstants.Defaults.MaxPageSize
+        };
+        var items = await reader.Query(snapshots, ct);
         var json = HttpContext.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>().Value.JsonSerializerOptions;
         return new JsonResult(items, reader.Fields.CreateSerializerOptions(json));
     }
@@ -99,6 +109,8 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
     public virtual async Task<IActionResult> Revert([FromRoute] string id, [FromBody] AuditRevert body, CancellationToken ct)
     {
         if (body is null) return this.Refused(Reason.Invalid("Request body is required."));
+        // A caller never names the partition a write lands in: the revert writes the Entity's own default set only.
+        if (!string.IsNullOrWhiteSpace(body.TargetSet)) return this.Refused(Reason.Invalid("TargetSet is not accepted; a revert writes the entity's own set."));
         // SEC-0043: a revert is a write of the live row; the admission's own row bounds judge both the snapshot it reads
         // and the row it replaces, and a refused outcome is the answer.
         var admission = await Gate().Admit<TEntity>(User, EntityAuthorizeActions.Write, ct);
@@ -111,7 +123,6 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
         }
         if (snapshot is null) return this.Refused(Reason.Absent(Answers.Nothing));
         SetEntityId(snapshot, id);
-        using var _t = string.IsNullOrWhiteSpace(body.TargetSet) ? null : Data<TEntity, string>.WithPartition(body.TargetSet);
         var outcome = await writer.Upsert(snapshot, ct);
         return outcome is Outcome<TEntity>.Refused refused ? this.Refused(refused.Reason) : NoContent();
     }
@@ -129,10 +140,10 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
     protected virtual async Task<int> GetNextVersion(string id, CancellationToken ct)
     {
         using var _ = Data<TEntity, string>.WithPartition(AuditSet);
-        var all = await Data<TEntity, string>.All(ct);
         var prefix = id + "#v";
+        var rows = await Data<TEntity, string>.Query(e => e.Id.StartsWith(prefix), ct);
         var max = 0;
-        foreach (var item in all)
+        foreach (var item in rows)
         {
             var curId = item.Id ?? "";
             if (!curId.StartsWith(prefix, StringComparison.Ordinal)) continue;

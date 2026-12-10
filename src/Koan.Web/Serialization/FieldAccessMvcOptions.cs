@@ -39,12 +39,12 @@ internal sealed class FieldAccessMvcOptions(IOptions<JsonOptions> json, ILoggerF
             // SEC-0044: an intake body only creates, so a server-owned member it names is refused while it is bound.
             if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IntakeAttribute>() is { } intake)
                 access.AsIntake(intake.ServerAssignsIdentity);
-            if (!access.RequiresGuardedSerialization
-                && (original.GetType() != typeof(SystemTextJsonInputFormatter)
-                    || !FieldAccess.UsesStandardResolver(json.JsonSerializerOptions.TypeInfoResolver)))
-                return await original.ReadAsync(context).ConfigureAwait(false);
-
-            if (!access.RequiresGuardedSerialization)
+            // A body that binds a server-owned member takes the guarded contract on the standard formatter, which records
+            // which server-owned members the wire document named (SEC-0044).
+            var tracksWire = access.BindsServerOwned
+                && original.GetType() == typeof(SystemTextJsonInputFormatter)
+                && FieldAccess.UsesStandardResolver(json.JsonSerializerOptions.TypeInfoResolver);
+            if (!access.RequiresGuardedSerialization && !tracksWire)
                 return await original.ReadAsync(context).ConfigureAwait(false);
 
             try

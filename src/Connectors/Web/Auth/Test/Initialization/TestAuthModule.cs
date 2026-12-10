@@ -15,7 +15,6 @@ using Koan.Web.Auth.Connector.Test.Options;
 using Koan.Web.Auth.Options;
 using Koan.Web.Auth.Providers;
 using Koan.Web.Extensions;
-using ProvenanceModes = Koan.Core.Hosting.Bootstrap.ProvenancePublicationModeExtensions;
 using TestProviderItems = Koan.Web.Auth.Connector.Test.Infrastructure.TestProviderProvenanceItems;
 
 namespace Koan.Web.Auth.Connector.Test.Initialization;
@@ -41,35 +40,11 @@ public sealed class TestAuthModule : KoanModule
             BuildDefinition(services, AuthProviderProtocols.Oidc));
     }
 
-    /// <summary>Outside Development a simulator that serves says so at boot: a warning in Production.</summary>
-    public override Task Start(IServiceProvider services, CancellationToken ct)
-    {
-        var gate = services.GetRequiredService<TestProviderGate>();
-        if (!gate.Serves || gate.Verdict == MagicVerdict.Allowed) return Task.CompletedTask;
-        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<TestAuthModule>();
-        var level = gate.Verdict == MagicVerdict.AllowedByConsent ? LogLevel.Warning : LogLevel.Information;
-        logger.Log(level, "Koan runs {Capability} in {Environment}. {Risk}",
-            TestProviderGate.Magic.Capability, services.GetRequiredService<IHostEnvironment>().EnvironmentName, TestProviderGate.Magic.Risk);
-        return Task.CompletedTask;
-    }
-
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
     {
         module.Describe(Version);
-        var enabledOption = Koan.Core.Configuration.ReadWithSource(
-            cfg,
-            $"{TestProviderOptions.SectionPath}:{nameof(TestProviderOptions.Enabled)}",
-            false);
-        var gate = new TestProviderGate(enabledOption.Value, env, cfg);
+        var gate = new TestProviderGate(env);
         var active = gate.Serves;
-
-        module.PublishConfigValue(
-            TestProviderItems.Enabled,
-            enabledOption,
-            displayOverride: active ? "active" : "inactive",
-            modeOverride: ProvenanceModes.FromConfigurationValue(enabledOption),
-            usedDefaultOverride: null,
-            sourceKeyOverride: enabledOption.ResolvedKey);
 
         var useJwtTokensOption = Koan.Core.Configuration.ReadWithSource(
             cfg,

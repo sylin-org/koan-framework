@@ -31,6 +31,7 @@ public sealed class AiController : ControllerBase
     private readonly IAiPipeline _ai;
     private readonly AdapterGraph _graph;
     private readonly AiElection _election;
+    private readonly AiCallerBoundary _boundary;
     private readonly AiWebOptions _options;
     private readonly IHostEnvironment? _environment;
     private readonly ILogger<AiController>? _logger;
@@ -39,6 +40,7 @@ public sealed class AiController : ControllerBase
         IAiPipeline ai,
         AdapterGraph graph,
         AiElection election,
+        AiCallerBoundary boundary,
         IOptions<AiWebOptions>? options = null,
         IHostEnvironment? environment = null,
         ILogger<AiController>? logger = null)
@@ -46,6 +48,7 @@ public sealed class AiController : ControllerBase
         _ai = ai;
         _graph = graph;
         _election = election;
+        _boundary = boundary;
         _options = options?.Value ?? new AiWebOptions();
         _environment = environment;
         _logger = logger;
@@ -120,6 +123,7 @@ public sealed class AiController : ControllerBase
     public IActionResult Sources()
         => Ok(BuildSourcesSnapshot());
 
+    [AiModelManagement]
     [HttpPost(Constants.Routes.SourcesSelect)]
     public IActionResult SelectSource([FromBody] SelectAiSourceRequest? request)
     {
@@ -186,9 +190,8 @@ public sealed class AiController : ControllerBase
                 reason = described.Status.Reason?.ToString(),
                 message = described.Status.Message,
                 correction = described.Status.Correction,
-                routes = described.Routes.Select(static each => each.Status is { } status
-                    ? (object)new { route = each.Route, state = status.State.ToString(), reason = status.Reason?.ToString() }
-                    : new { route = each.Route }).ToArray(),
+                // A route is an endpoint URL: the snapshot carries each route's state, never where it points.
+                routes = described.Routes.Select(static each => new { state = each.Status?.State.ToString(), reason = each.Status?.Reason?.ToString() }).ToArray(),
                 version = described.Version,
                 capabilities = described.Capabilities,
                 baselinePriority = described.BaselinePriority,
@@ -256,7 +259,12 @@ public sealed class AiController : ControllerBase
     [HttpPost(Constants.Routes.Chat)]
     public async Task<ActionResult<AiChatResponse>> Chat([FromBody] AiChatRequest request, CancellationToken ct)
     {
-        var res = await _ai.Prompt(FromCaller(request), ct);
+        if (!_boundary.TryAdmit(request, out var admitted, out var refusal))
+        {
+            return refusal!;
+        }
+
+        var res = await _ai.Prompt(FromCaller(admitted), ct);
         return Ok(res);
     }
 
@@ -273,7 +281,9 @@ public sealed class AiController : ControllerBase
     /// </summary>
     [HttpPost(Constants.Routes.ChatStream)]
     public IActionResult ChatStream([FromBody] AiChatRequest request, CancellationToken ct)
-        => new AiPrimedStreamResult(StreamDeltas(FromCaller(request), ct));
+        => _boundary.TryAdmit(request, out var admitted, out var refusal)
+            ? new AiPrimedStreamResult(StreamDeltas(FromCaller(admitted), ct))
+            : refusal!;
 
     private async IAsyncEnumerable<string> StreamDeltas(
         AiChatRequest request,
@@ -294,6 +304,11 @@ public sealed class AiController : ControllerBase
     [HttpPost(Constants.Routes.Embeddings)]
     public async Task<ActionResult<AiEmbeddingsResponse>> Embeddings([FromBody] AiEmbeddingsRequest request, CancellationToken ct)
     {
+        if (!_boundary.TryAdmit(request, out var refusal))
+        {
+            return refusal!;
+        }
+
         var res = await _ai.Embed(request, ct);
         return Ok(res);
     }

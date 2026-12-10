@@ -14,7 +14,7 @@ namespace Koan.Identity.Web;
 [Authorize]
 [ServiceFilter(typeof(RoleManagementExceptionFilter))]
 [Route("api/identity/roles")]
-public sealed class RoleManagementController(RoleCollection roles, IOptions<RoleOptions> options) : ControllerBase
+public sealed class RoleManagementController(RoleCollection roles, RoleAdministration administration, IOptions<RoleOptions> options) : ControllerBase
 {
     [HttpGet("descriptor")]
     public ActionResult<object> Descriptor() => Ok(new
@@ -53,21 +53,21 @@ public sealed class RoleManagementController(RoleCollection roles, IOptions<Role
     [HttpPut("{key}")]
     [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<ActionResult<Role>> Put(string key, [FromBody] SaveRoleRequest request, CancellationToken ct)
-        => Impersonating() ?? (ActionResult<Role>)Ok(await roles.Define(key, request.Name, request.Permissions, request.Metadata, ct: ct));
+        => Impersonating() ?? (ActionResult<Role>)Ok(await administration.Define(User, key, request.Name, request.Permissions, request.Metadata, ct));
 
     [HttpPatch("{key}")]
     [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<ActionResult<Role>> Patch(string key, [FromBody] SaveRoleRequest request, CancellationToken ct)
     {
         if (Impersonating() is { } refused) return refused;
-        try { return Ok(await roles.Update(key, request.Name, request.Permissions, request.Metadata, ct)); }
+        try { return Ok(await administration.Update(User, key, request.Name, request.Permissions, request.Metadata, ct)); }
         catch (KeyNotFoundException) { return NotFound(); }
     }
 
     [HttpDelete("{key}")]
     [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<IActionResult> Delete(string key, CancellationToken ct)
-        => Impersonating() ?? (await roles.Delete(key, ct) ? NoContent() : (IActionResult)NotFound());
+        => Impersonating() ?? (await administration.Delete(User, key, ct) ? NoContent() : (IActionResult)NotFound());
 
     /// <summary>A page of the role's members in person order; pass the page's <c>next</c> as <c>after</c> for the next.</summary>
     [HttpGet("{key}/members")]
@@ -85,7 +85,7 @@ public sealed class RoleManagementController(RoleCollection roles, IOptions<Role
     public async Task<ActionResult<RoleMember>> AddMember(string key, string personId, CancellationToken ct)
     {
         if (Impersonating() is { } refused) return refused;
-        try { return Ok(await roles.Add(key, personId, ct)); }
+        try { return Ok(await administration.Add(User, key, personId, ct)); }
         catch (KeyNotFoundException) { return NotFound(); }
         catch (RoleBoundException bound) { return Conflict(new { error = bound.Message }); }
     }
@@ -94,7 +94,7 @@ public sealed class RoleManagementController(RoleCollection roles, IOptions<Role
     [HttpDelete("{key}/members/{personId}")]
     [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<IActionResult> RemoveMember(string key, string personId, CancellationToken ct)
-        => Impersonating() ?? (await roles.Remove(key, personId, ct) ? NoContent() : (IActionResult)NotFound());
+        => Impersonating() ?? (await administration.Remove(User, key, personId, ct) ? NoContent() : (IActionResult)NotFound());
 
     /// <summary>SEC-0007 D8: a role write is refused while the caller impersonates.</summary>
     private ObjectResult? Impersonating() => ImpersonationGuard.IsBlocked(User, ImpersonationGuard.RoleManage)

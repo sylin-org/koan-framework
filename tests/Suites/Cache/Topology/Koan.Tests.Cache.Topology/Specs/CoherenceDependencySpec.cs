@@ -3,6 +3,7 @@ using Koan.Cache.Abstractions.Coherence;
 using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Abstractions.Stores;
 using Koan.Cache.Coherence;
+using Koan.Cache.Records;
 using Koan.Cache.Topology;
 using Koan.Communication.Adapters;
 using Koan.Core;
@@ -80,7 +81,8 @@ public sealed class CoherenceDependencySpec
     [Fact]
     public async Task A_peer_moving_the_distributed_store_generation_makes_every_earlier_record_read_as_gone_here()
     {
-        await using var host = await Start(CoherenceMode.AutoDetect, Carrier.Up);
+        var store = new FakeCacheStore("remote", CacheStorePlacement.Remote);
+        await using var host = await Start(CoherenceMode.AutoDetect, Carrier.Up, store);
         var cache = host.Services.GetRequiredService<AdapterGraph>().Node(CacheNode.Id);
         await Eventually(() => cache.Status.State == NodeState.Ready);
         var entry = host.Services.GetRequiredService<ICacheClient>().CreateEntry<string>(new CacheKey("generation"))
@@ -88,6 +90,8 @@ public sealed class CoherenceDependencySpec
         await entry.Set("before", Ct);
         (await entry.Get(Ct)).Should().Be("before");
 
+        // The peer moved the store: it wrote the generation record before it broadcast.
+        await StoreGeneration(host, store, 1);
         await host.Services.GetRequiredService<CoherenceCoordinator>()
             .Handle(new CacheGenerationSignal("remote", 1, Guid.NewGuid()), Ct);
 
@@ -96,20 +100,43 @@ public sealed class CoherenceDependencySpec
         (await entry.Get(Ct)).Should().Be("after");
     }
 
+    [Fact]
+    public async Task A_peer_signal_past_the_generation_the_store_holds_is_not_adopted()
+    {
+        await using var host = await Start(CoherenceMode.AutoDetect, Carrier.Up);
+        var cache = host.Services.GetRequiredService<AdapterGraph>().Node(CacheNode.Id);
+        await Eventually(() => cache.Status.State == NodeState.Ready);
+        var entry = host.Services.GetRequiredService<ICacheClient>().CreateEntry<string>(new CacheKey("forged"))
+            .WithTier(CacheTier.RemoteOnly).WithAbsoluteTtl(TimeSpan.FromMinutes(5));
+        await entry.Set("kept", Ct);
+
+        await host.Services.GetRequiredService<CoherenceCoordinator>()
+            .Handle(new CacheGenerationSignal("remote", long.MaxValue, Guid.NewGuid()), Ct);
+
+        (await entry.Get(Ct)).Should().Be("kept", "the store holds no such generation, so a broadcast cannot flush the cache");
+    }
+
+    private static ValueTask StoreGeneration(IntegrationHost host, FakeCacheStore store, long generation)
+    {
+        var bytes = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(bytes, generation);
+        return store.Write(host.Services.GetRequiredService<CacheNames>().Generation, bytes, null, Ct);
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // A carrier that goes down is unavailable once its own run has ended.
     private static bool Settled(AdapterGraph graph, Carrier carrier)
         => carrier != Carrier.Down || graph.Node("communication:mesh").Status.State == NodeState.Unavailable;
 
-    private static Task<IntegrationHost> Start(CoherenceMode mode, Carrier carrier)
+    private static Task<IntegrationHost> Start(CoherenceMode mode, Carrier carrier, FakeCacheStore? store = null)
         => KoanIntegrationHost.Configure()
             .WithSetting("Koan:Application:Code", "coherence")
             .WithSetting(CacheConstants.Configuration.CoherenceMode, mode.ToString())
             .WithSetting(CacheConstants.Configuration.RemoteProvider, "remote")
             .ConfigureServices(services =>
             {
-                services.AddSingleton<ICacheStore>(new FakeCacheStore("remote", CacheStorePlacement.Remote));
+                services.AddSingleton<ICacheStore>(store ?? new FakeCacheStore("remote", CacheStorePlacement.Remote));
                 if (carrier != Carrier.None) services.AddSingleton<ICommunicationAdapter>(new MeshAdapter(carrier == Carrier.Up));
                 services.AddKoan();
             })

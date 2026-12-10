@@ -649,9 +649,9 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
         {
             foreach (var prop in writes)
             {
-                var policy = FieldPolicy.Resolve(prop);
-                if (prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-                    || prop.IsDefined(typeof(NotMappedAttribute), inherit: true)
+                var facts = MemberFacts.Of(prop);
+                var policy = facts.Policy;
+                if (facts.IsIgnored
                     || (policy.IsPrivileged && policy.Wire == WirePolicy.Redact))
                 {
                     continue;

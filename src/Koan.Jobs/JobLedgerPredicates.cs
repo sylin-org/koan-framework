@@ -29,6 +29,7 @@ internal static class JobLedgerPredicates
         }
         if (q.WorkPartition is { } partition)
             p = And(p, partition.Length == 0 ? r => r.WorkPartition == null || r.WorkPartition == "" : r => r.WorkPartition == partition);
+        if (q.AmbientScope is { } scope) p = And(p, r => r.AmbientScope == scope);
         return p ?? (static r => true);
     }
 
@@ -39,13 +40,15 @@ internal static class JobLedgerPredicates
         var source = q.WorkSource is { } s ? JobDataRoute.NormalizeSource(s) ?? "" : null;
         var adapter = q.WorkAdapter is { } a ? JobDataRoute.NormalizeSelector(a) ?? "" : null;
         var partition = q.WorkPartition;
+        var scope = q.AmbientScope;
         return r => (q.WorkType is null || r.WorkType == q.WorkType)
                     && (q.WorkId is null || r.WorkId == q.WorkId)
                     && (q.Action is null || r.Action == q.Action)
                     && (q.Status is null || r.Status == q.Status)
                     && Axis(r.WorkSource, source)
                     && Axis(r.WorkAdapter, adapter)
-                    && Axis(r.WorkPartition, partition);
+                    && Axis(r.WorkPartition, partition)
+                    && (scope is null || r.AmbientScope == scope);
 
         // A null axis spans every value; an empty one selects the default, which a legacy row holds as null.
         static bool Axis(string? value, string? wanted)

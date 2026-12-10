@@ -64,7 +64,7 @@ public sealed class EndpointToolExecutor
         }
 
         // WEB-0087: a controller's tools serve the partitions its routes serve, and refuse any other as its routes do.
-        if (Koan.Web.Attributes.PartitionsAttribute.Refusal(registration.Realization, RequestTranslator.Partition(arguments)) is { } unserved)
+        if (McpPartitions.Refusal(registration.Realization, RequestTranslator.Partition(arguments)) is { } unserved)
             return _responseTranslator.Refused(tool, Answers.Refused(user, unserved));
 
         using var scope = _scopeFactory.CreateScope();
@@ -173,13 +173,14 @@ public sealed class EndpointToolExecutor
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Unhandled error while executing MCP tool {Tool}.", toolName);
+            var reference = McpFailure.Reference();
+            _logger.LogError(ex, "Unhandled error while executing MCP tool {Tool} (reference {Reference}).", toolName, reference);
             var diagnostics = new JsonObject
             {
                 ["tool"] = toolName,
                 ["reason"] = "execution_error"
             };
-            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, ex.Message, diagnostics);
+            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, McpFailure.Say(ex, reference), diagnostics);
         }
     }
 
@@ -317,8 +318,9 @@ public sealed class EndpointToolExecutor
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Search tool {Tool} failed.", tool.Name);
-            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, ex.Message);
+            var reference = McpFailure.Reference();
+            _logger.LogError(ex, "Search tool {Tool} failed (reference {Reference}).", tool.Name, reference);
+            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, McpFailure.Say(ex, reference));
         }
     }
 
@@ -775,10 +777,11 @@ public sealed class EndpointToolExecutor
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Domain verb '{Tool}' on {Entity} failed.", tool.Name, registration.DisplayName);
+            var reference = McpFailure.Reference();
+            _logger.LogError(ex, "Domain verb '{Tool}' on {Entity} failed (reference {Reference}).", tool.Name, registration.DisplayName, reference);
             return McpToolExecutionResult.Failure(
                 McpErrorCodes.ExecutionError,
-                ex.Message,
+                McpFailure.Say(ex, reference),
                 new JsonObject
                 {
                     ["entity"] = registration.DisplayName,

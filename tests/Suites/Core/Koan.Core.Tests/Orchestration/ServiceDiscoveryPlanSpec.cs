@@ -400,10 +400,20 @@ public sealed class ServiceDiscoveryPlanSpec
         return new RuntimeFixture(provider, new ServiceDiscoveryRuntime(provider, builder.Build()));
     }
 
+    /// <summary>These specs probe the well-known local address, which only Development adopts without consent.</summary>
+    public sealed class DevelopmentHost : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Development";
+        public string ApplicationName { get; set; } = "DiscoverySpec";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
     private static DiscoveryContext Context(
         OrchestrationMode mode = OrchestrationMode.Standalone) => new()
     {
         OrchestrationMode = mode,
+        Environment = new DevelopmentHost(),
         RequireHealthValidation = true,
         HealthCheckTimeout = TimeSpan.FromSeconds(1)
     };

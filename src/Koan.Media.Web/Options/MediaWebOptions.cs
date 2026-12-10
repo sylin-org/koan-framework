@@ -36,6 +36,24 @@ public sealed class MediaWebOptions
     public int MaxOutputMegapixels { get; set; } = 256;
 
     /// <summary>
+    /// How many renders may run at once. A request that arrives while every slot is busy is answered
+    /// <c>429</c> with <c>Retry-After</c> rather than queued, so a burst of distinct variants cannot buffer
+    /// sources and frames without bound. Default: the processor count, never fewer than 2. Set 0 for no limit.
+    /// </summary>
+    public int MaxConcurrentRenders { get; set; } = Math.Max(2, Environment.ProcessorCount);
+
+    /// <summary>
+    /// How many rendered variants one source keeps in the derivation cache. Once a source holds this many,
+    /// a further variant is rendered and served but not stored, so distinct query strings cannot grow storage
+    /// without bound; stored variants keep serving. Removing the source removes its variants. Default 64.
+    /// Set 0 for no cap.
+    /// </summary>
+    public int MaxDerivationsPerSource { get; set; } = DefaultMaxDerivationsPerSource;
+
+    /// <summary>The cap a source applies when it is built without options.</summary>
+    public const int DefaultMaxDerivationsPerSource = 64;
+
+    /// <summary>
     /// When true, unknown query params return 400. When false (default),
     /// they're surfaced via <c>X-Koan-Media-IgnoredParams</c>.
     /// </summary>

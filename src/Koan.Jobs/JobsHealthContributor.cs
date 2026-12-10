@@ -1,6 +1,7 @@
 using Koan.Core;
 using Koan.Core.Observability.Health;
 using Koan.Data.Core;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Jobs;
@@ -13,7 +14,8 @@ namespace Koan.Jobs;
 /// the probe is a few index-served counts + one oldest-due seek (NOT a per-lane scan — a health check the framework
 /// auto-runs at boot must stay bounded), mirroring <c>AiSourcesHealthContributor</c>.
 /// </summary>
-internal sealed class JobsHealthContributor(IJobLedger ledger, IOptions<JobsOptions> options, TimeProvider clock) : IHealthContributor
+internal sealed class JobsHealthContributor(IJobLedger ledger, IOptions<JobsOptions> options, TimeProvider clock,
+    ILogger<JobsHealthContributor> logger) : IHealthContributor
 {
     public string Name => "Koan.Jobs";
     public bool IsCritical => false;
@@ -46,7 +48,9 @@ internal sealed class JobsHealthContributor(IJobLedger ledger, IOptions<JobsOpti
         }
         catch (Exception ex)
         {
-            return new HealthReport(Name, HealthState.Unhealthy, ex.Message, null, null);
+            // The detail (a store or provider message can carry a connection string) goes to the log, never to /health.
+            logger.LogWarning(ex, "Jobs health probe failed.");
+            return new HealthReport(Name, HealthState.Unhealthy, "The jobs ledger probe failed; see the host log.", null, null);
         }
     }
 }

@@ -44,6 +44,8 @@ stream ownership to the MVC result executor, which disposes it after delivery.
 - `MaxSourceMegapixels` (100);
 - `MaxFrameCount` (600);
 - `StrictUnknownParams` (`false`);
+- `MaxConcurrentRenders` (processor count, at least 2; `0` = no limit): a render that finds every slot busy is answered `429` with `Retry-After`, never queued;
+- `MaxDerivationsPerSource` (64; `0` = no cap): a source past its cap renders and serves a further variant without storing it, and stored variants keep serving;
 - `AllowAdHoc` (`true`); and
 - `DefaultCacheControl` (`public, max-age=3600, stale-while-revalidate=86400`).
 

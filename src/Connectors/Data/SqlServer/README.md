@@ -44,7 +44,10 @@ Configure a connection using first-win resolution:
 - `ConnectionStrings:Default`
 
 With `ConnectionString=auto` (the default), local orchestration discovery is attempted and then the
-documented localhost development fallback is used. Keep explicit credentials in secret stores. A
+documented localhost development fallback is used. The emulator defaults (the `sa` account with its published
+password, and an accepted self-signed certificate) apply only to a discovered loopback or container-local candidate,
+never over an explicit connection string or a declared `Encrypt` / `TrustServerCertificate`; in Production they need
+`Koan:Discovery:AllowLocalInProduction=true`. Keep explicit credentials in secret stores. A
 reachable SQL Server instance is the only external runtime prerequisite.
 
 Map an existing table with the same Entity surface:

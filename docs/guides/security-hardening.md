@@ -16,7 +16,8 @@ validation:
 
 Koan's defaults favour a working first run. Several of them are open until you decide otherwise. Work
 through this list before exposing a host to a network you do not control. Each item names the option or
-source that owns the behaviour. Vulnerability reports go to [SECURITY.md](../../SECURITY.md).
+source that owns the behaviour. Vulnerability reports go to [SECURITY.md](../../SECURITY.md). Upgrading an existing application? See
+the [upgrade notes for the security hardening release](upgrade-security-hardening.md).
 
 ## 1. Entities with no `[Access]` are open
 
@@ -34,6 +35,13 @@ To make the undeclared case closed, set:
 Then declare each entity's access with `[Access(...)]` or an `EntityAccess<T>`. The resolved decision
 is reported as the composition fact `koan.web.authorization.default`. See
 [authorization-howto.md](./authorization-howto.md).
+
+An open default is visible, not silent. The exposure fact lists every route and tool the host serves
+with the gate it resolved, and `koan.exposure.json` (ARCH-0155) records the same list so a review diff
+shows a newly open route. An open removal (an Entity whose `remove` any caller, anonymous included, may
+reach) is announced at start in every environment, and in Production the host refuses to start unless
+the application consents with `Koan:Web:Authorization:AllowOpenRemove=true` (`src/Koan.Core/Composition/KoanOpenRemove.cs`).
+Declaring `[Access(remove: ...)]` on the Entity clears it.
 
 `Koan:Web:Authorization:RoutesDeclareAccess` (default `false`) additionally makes the host stop at start
 when a routed action of the application's declares neither a gate nor `[Open("why")]`.
@@ -121,3 +129,59 @@ gateway, and declare trusted-internal networks in `Koan:Web:Origin:InternalNetwo
 use `origin:internal` access rules; the list is empty, so nothing is internal, until declared. HTTP callers
 are `Remote` or `Internal`, never `Local`: `origin:local` is reachable over STDIO only
 (`src/Koan.Web/Authorization/OriginOptions.cs`). Configure `UseForwardedHeaders` yourself behind a proxy.
+
+## 10. Compose the limits Koan does not ship
+
+Koan ships no general request rate limiter, no HSTS header and no AI or MCP cost ceiling. These belong to
+the application: register ASP.NET's rate limiter and call `services.WithRateLimit()` so Koan places it
+after routing (where `[EnableRateLimiting]` metadata applies), add `UseHsts()` at your gateway or host,
+and put your own budget in front of AI and MCP callers. The secure-headers middleware
+(`Koan:Web:EnableSecureHeaders`, default `true`) sets `X-Content-Type-Options`, `X-Frame-Options`,
+`Referrer-Policy` and, when you configure one, a `Content-Security-Policy`; it does not set HSTS.
+
+What Koan does bound, with the real option names and defaults:
+
+| Surface | Option | Default |
+| --- | --- | --- |
+| Entity collection reads | `EntityEndpointOptions.DefaultPageSize` / `MaxPageSize` | `50` / `200` |
+| Media render concurrency | `Koan:Media:Web:MaxConcurrentRenders` (over the limit answers `429`; `0` is no limit) | processor count, at least `2` |
+| Media stored variants per source | `Koan:Media:Web:MaxDerivationsPerSource` (a further variant is served but not stored; `0` is no cap) | `64` |
+| Media render input | `MaxOutputEdge`, `MaxSourceMegapixels`, `MaxFrameCount`, `MaxSourceBytes`, `MaxOutputMegapixels` | `4096`, `100`, `600`, 256 MiB, `256` |
+| MCP request body | `Koan:Mcp:MaxRequestBodyBytes` (`413`) | 1 MiB |
+| MCP call time | `Koan:Mcp:CallTimeoutSeconds` (`504`) | `120` |
+| MCP concurrent calls | `Koan:Mcp:MaxConcurrentCalls` (`429`) | `0`, no limit |
+| Auth server dynamic registration | `RegistrationRateLimitPerMinute` per IP / `RegistrationRateLimitGlobalPerMinute` | `10` / `100` |
+| Auth server device user code | `UserCodeVerificationRateLimitPerMinute` per IP | `10` |
+
+The auth-server limiter covers only the registration and device-code endpoints. Everything else, `/mcp`
+included, is yours to limit.
+
+## 11. A `[Command]` endpoint is gated by the command
+
+An auto-projected `[Command]` endpoint is authorized by the attributes on the command type itself
+(`[Authorize]`, `[AllowAnonymous]`, filter attributes), not by the `[Access]` gate of any Entity it
+touches. A command with no authorization attribute is judged only when it is projected to MCP or the
+host's route-access check covers it; otherwise it is open. Put `[Authorize]` or an explicit gate on every
+command that changes state (`src/Koan.Web/Controllers/CommandEndpointRegistry.cs`).
+
+## 12. Trusted-host boundaries by design
+
+Some mechanisms act on what the host names, not on a caller, and are not gated by `[Access]`:
+
+- Outbox rows and embedding jobs run later, outside any request. They restore the stored context at host
+  trust: the work runs as the host, with the tenant and identity the row recorded.
+- The Redis function key and the Mongo inspector act on the key, command or collection the host
+  configures. Do not route caller-supplied names into them.
+
+Keep the code that names these inside the host, and do not expose them through an endpoint you build.
+
+## 13. Data at rest and on the wire
+
+- MCP tool results are plain text a model reads. Anything a tool returns, including text from stored
+  rows, is model-facing input; do not return secrets in a field a tool can echo. Classified members are
+  stripped by the same `[Access]` and `[Classified]` rules as HTTP.
+- A content-addressed ETag is the SHA-256 of the object's bytes. It is a stable fingerprint of the
+  content: anyone who holds it can tell whether two objects match. Treat it as non-secret.
+- The web key ring (`Koan:Web:KeyRingDirectory`) is not encrypted at rest by Koan. The folder is created
+  owner-only on Unix, and the keys inside are written in clear; protect the volume, or configure ASP.NET
+  Data Protection with your own key protection (`ProtectKeysWith...`).

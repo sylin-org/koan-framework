@@ -163,7 +163,11 @@ public sealed class PermissionOverwriteSpec
         var other = $"role:other:{suffix}";
         await bounded.Define(key, "Small", [P]);
         await bounded.Define(other, "Other", [P]);
-        var roleRoutes = Operator(new Koan.Identity.Web.RoleManagementController(bounded, options));
+        // The operator plane enforces the role hierarchy, so the operator administers through a server role.
+        var adminRole = $"role:bound-admin:{suffix}";
+        await Roles.Define(adminRole, "Bound administrator", [RoleTokens.Administrator]);
+        await Roles.Add(adminRole, "operator");
+        var roleRoutes = Operator(new Koan.Identity.Web.RoleManagementController(bounded, new RoleAdministration(bounded), options));
         var deny = new Koan.Identity.Web.PermissionOverwriteController.SaveOverwriteRequest(null, [P]);
 
         await using (var failing = await IdentityHostFixture.Boot(() => Koan.Data.Core.Model.Entity.Role
@@ -172,11 +176,14 @@ public sealed class PermissionOverwriteSpec
         using (failing.Enter())
         {
             var failingRoles = failing.Services.GetRequiredService<RoleCollection>();
-            var open = Operator(new Koan.Identity.Web.RoleManagementController(failingRoles, failing.Services.GetRequiredService<IOptions<RoleOptions>>()));
+            // Membership writes throw in this host, so everyone administers here instead of a granted member.
+            await failingRoles.Define(RoleTokens.Everyone, "Everyone", [RoleTokens.Administrator]);
+            var administration = new RoleAdministration(failingRoles);
+            var open = Operator(new Koan.Identity.Web.RoleManagementController(failingRoles, administration, failing.Services.GetRequiredService<IOptions<RoleOptions>>()));
             await failingRoles.Define($"role:open:{suffix}", "Open", [P]);
             var add = () => open.AddMember($"role:open:{suffix}", $"person:open:{suffix}", default);
             await add.Should().ThrowAsync<InvalidOperationException>().WithMessage("store unavailable");
-            var put = () => Operator(new Koan.Identity.Web.PermissionOverwriteController(failingRoles))
+            var put = () => Operator(new Koan.Identity.Web.PermissionOverwriteController(failingRoles, administration))
                 .Put(OverwriteSubjectKind.Role, $"role:open:{suffix}", $"resource:open:{suffix}", deny, default);
             await put.Should().ThrowAsync<InvalidOperationException>().WithMessage("store unavailable");
         }

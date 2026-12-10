@@ -8,12 +8,17 @@ public class CacheKeyForSpec
     private sealed class Product { }
     private sealed class Track<T> { }
 
+    private static class Billing { public sealed class Order { } }
+    private static class Shipping { public sealed class Order { } }
+
+    private static readonly string TodoToken = typeof(Todo).FullName!;
+
     [Fact]
     public void For_generic_with_id_and_partition_produces_canonical_key()
     {
         var key = CacheKey.For<Todo>("abc-123", partition: "archive");
 
-        key.Value.Should().Be("Todo:archive:abc-123");
+        key.Value.Should().Be($"{TodoToken}:archive:abc-123");
     }
 
     [Fact]
@@ -21,7 +26,7 @@ public class CacheKeyForSpec
     {
         var key = CacheKey.For<Todo>("abc-123");
 
-        key.Value.Should().Be("Todo:_:abc-123");
+        key.Value.Should().Be($"{TodoToken}:_:abc-123");
     }
 
     [Fact]
@@ -29,7 +34,7 @@ public class CacheKeyForSpec
     {
         var key = CacheKey.For<Todo>("abc-123", partition: "   ");
 
-        key.Value.Should().Be("Todo:_:abc-123");
+        key.Value.Should().Be($"{TodoToken}:_:abc-123");
     }
 
     [Fact]
@@ -37,7 +42,7 @@ public class CacheKeyForSpec
     {
         var key = CacheKey.For(typeof(Product), "xyz", partition: "tenant-7");
 
-        key.Value.Should().Be("Product:tenant-7:xyz");
+        key.Value.Should().Be($"{typeof(Product).FullName}:tenant-7:xyz");
     }
 
     [Fact]
@@ -45,7 +50,7 @@ public class CacheKeyForSpec
     {
         var key = CacheKey.For<Todo>(42);
 
-        key.Value.Should().Be("Todo:_:42");
+        key.Value.Should().Be($"{TodoToken}:_:42");
     }
 
     [Fact]
@@ -54,7 +59,7 @@ public class CacheKeyForSpec
         var guid = new Guid("019a0000-0000-7000-8000-000000000001");
         var key = CacheKey.For<Todo>(guid);
 
-        key.Value.Should().Be($"Todo:_:{guid}");
+        key.Value.Should().Be($"{TodoToken}:_:{guid}");
     }
 
     [Fact]
@@ -79,7 +84,7 @@ public class CacheKeyForSpec
         // ("  archive  " vs "archive") onto one cache key — a cross-partition evict/serve hazard.
         var key = CacheKey.For<Todo>("abc", partition: "  archive  ");
 
-        key.Value.Should().Be("Todo:  archive  :abc");
+        key.Value.Should().Be($"{TodoToken}:  archive  :abc");
     }
 
     [Fact]
@@ -92,7 +97,7 @@ public class CacheKeyForSpec
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("ar-SA");
-            CacheKey.For<Todo>(-42).Value.Should().Be("Todo:_:-42");
+            CacheKey.For<Todo>(-42).Value.Should().Be($"{TodoToken}:_:-42");
         }
         finally
         {
@@ -110,23 +115,38 @@ public class CacheKeyForSpec
     }
 
     [Fact]
-    public void EntityTypeName_non_generic_is_the_type_name()
+    public void EntityTypeName_non_generic_is_the_full_name()
     {
-        CacheKey.EntityTypeName(typeof(Todo)).Should().Be("Todo");
+        CacheKey.EntityTypeName(typeof(Todo)).Should().Be(typeof(Todo).FullName);
     }
 
     [Fact]
     public void EntityTypeName_closed_generic_appends_type_args()
     {
         // Type.Name alone yields "Track`1" for BOTH — these must differ.
-        CacheKey.EntityTypeName(typeof(Track<Todo>)).Should().Be("Track<Todo>");
-        CacheKey.EntityTypeName(typeof(Track<Product>)).Should().Be("Track<Product>");
+        var track = typeof(CacheKeyForSpec).FullName + "+Track";
+        CacheKey.EntityTypeName(typeof(Track<Todo>)).Should().Be($"{track}<{TodoToken}>");
+        CacheKey.EntityTypeName(typeof(Track<Product>)).Should().Be($"{track}<{typeof(Product).FullName}>");
     }
 
     [Fact]
     public void EntityTypeName_nested_generic_recurses()
     {
-        CacheKey.EntityTypeName(typeof(Track<Track<Todo>>)).Should().Be("Track<Track<Todo>>");
+        var track = typeof(CacheKeyForSpec).FullName + "+Track";
+        CacheKey.EntityTypeName(typeof(Track<Track<Todo>>)).Should().Be($"{track}<{track}<{TodoToken}>>");
+    }
+
+    [Fact]
+    public void Same_named_types_in_different_scopes_do_not_share_a_key()
+    {
+        CacheKey.For<Billing.Order>("1").Should().NotBe(CacheKey.For<Shipping.Order>("1"));
+    }
+
+    [Fact]
+    public void Separators_in_partition_and_id_cannot_shift_between_segments()
+    {
+        CacheKey.For<Todo>("c", "a:b").Should().NotBe(CacheKey.For<Todo>("b:c", "a"));
+        CacheKey.For<Todo>("x::tenant=T1").Should().NotBe(CacheKey.For<Todo>("x"));
     }
 
     [Fact]

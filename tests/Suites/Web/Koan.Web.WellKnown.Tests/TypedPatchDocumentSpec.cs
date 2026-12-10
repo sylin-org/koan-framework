@@ -442,7 +442,7 @@ public class PatchFamilyRoot : Entity
 {
     public string Trunk { get; set; } = "";
 }
-[Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
+// A variant's gate is its root's (SEC-0047): it declares no [Access] of its own.
 public sealed class PatchFamilyAlpha : PatchFamilyRoot
 {
     public string AlphaOnly { get; set; } = "";

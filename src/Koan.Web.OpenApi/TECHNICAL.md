@@ -34,3 +34,8 @@ application identity, pagination headers, Koan headers, and registered transform
 - no generated clients;
 - no Swagger OAuth-client configuration; and
 - no XML documentation aggregation.
+
+## Member access metadata
+
+The schema and operation transformers read a member's wire policy and unstored fact from `MemberFacts.Of(member)`
+(SEC-0047), so an override keeps the redaction, write-only posture and storage exclusion its base declared.

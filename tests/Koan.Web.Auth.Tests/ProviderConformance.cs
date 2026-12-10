@@ -26,9 +26,9 @@ public sealed class MicrosoftConformance() : ProviderConformance("microsoft");
 
 public sealed class DiscordConformance() : ProviderConformance("discord");
 
-/// <summary>The local simulator, which outside Development serves only when enabled (TestProviderGate).</summary>
+/// <summary>The local simulator, which serves only in Development (TestProviderGate).</summary>
 public sealed class TestProviderConformance() : ProviderConformance("test")
 {
     protected override void Settings(KoanIntegrationHost.Builder host)
-        => host.WithSetting("Koan:Web:Auth:TestProvider:Enabled", "true");
+        => host.WithEnvironment("Development");
 }

@@ -134,11 +134,16 @@ source: src/Koan.Core/
   global `JsonSerializerOptions.Default`.
 - `KoanContext`: one exact-type-keyed immutable context snapshot for the current logical execution
   flow. `Push<T>` and `Suppress<T>` restore the prior snapshot when their scopes are disposed.
-- `IKoanContextCarrier`: a module-owned serializer/restorer for one opaque, versioned context axis.
+- `IKoanContextCarrier`: a module-owned serializer/restorer for one opaque, versioned context axis. Its
+  default-interface `Admit(captured, ct)` admits everything; a carrier overrides it when a carried value
+  must name something that exists on the receiving host (ARCH-0156).
 - `KoanContextCarrierRegistry`: the host-owned, deterministic registry that captures registered axes,
   validates all identities and trust requirements before restore, suppresses absent axes, and unwinds
-  partial scopes in reverse order. Its value-free `Descriptors` projection exposes only each
-  `CarrierDescriptor(AxisKey, MinimumIngressTrust)` in ordinal axis order.
+  partial scopes in reverse order. `Admit(bag, trust, ct)` runs each present axis's admission after the
+  same validation, only when trust is below `HostTrusted`; an ingress awaits it, then calls the
+  synchronous `Restore` in the same method so the pushed scopes stay in its flow. Its value-free
+  `Descriptors` projection exposes only each `CarrierDescriptor(AxisKey, MinimumIngressTrust)` in
+  ordinal axis order.
 - `ContextIngressTrust`: provenance supplied by an ingress (`Unverified`, `Authenticated`, or
   `HostTrusted`); it does not imply confidentiality, authorization, delivery, or payload correctness.
 - `KoanContextCarrierException`: safe machine-readable carriage failures containing bounded axis
@@ -273,7 +278,8 @@ source: src/Koan.Core/
   not require application code to manipulate generic context directly.
 - Register `IKoanContextCarrier` implementations through the module's normal composition path. The
   caller restoring a durable bag must state its `ContextIngressTrust`; format validation alone is not
-  authentication.
+  authentication. An ingress that can receive a bag below `HostTrusted` awaits `registry.Admit` before
+  `Restore`; a refusal is `KoanContextCarrierException.AdmissionRefused`, naming the axis, never the value.
 - Let `AddKoan()` and the generic host manage the default provider. Use `PushScope` for concurrent
   integration hosts, jobs, or other explicit execution contexts.
 - Custom hosting integrations that call `Attach` must keep its lease for exactly the provider's active

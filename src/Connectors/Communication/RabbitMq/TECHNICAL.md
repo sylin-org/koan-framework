@@ -85,6 +85,9 @@ signature is missing or invalid comes back `IngressRejected`, and the connector 
 requeue, onto the dead-letter queue. See Communication's TECHNICAL.md for the key's sources and the
 development key.
 
+The signature also carries a send time and nonce, so a stale or replayed delivery is refused the same way. In
+Production, a route that is not `amqps://` logs one warning naming the broker host; the connector still connects.
+
 This authenticates integrity and shared-mesh provenance; it does not encrypt the payload. Broker TLS,
 network policy, credentials, and vhost isolation remain operator responsibilities. Participants in
 one mesh must share both application code and the mesh key.

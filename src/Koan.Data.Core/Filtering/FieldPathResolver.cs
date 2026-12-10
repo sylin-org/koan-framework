@@ -182,10 +182,10 @@ public static class FieldPathResolver
                 ? (member.Property, member.Get, member.Policy, member.Has(EntityMemberFlags.Ignored))
                 : null;
 
+        // SEC-0047: the same fold the descriptor applies to its members.
         return FindProperty(type, segment, path, rootType) is { } prop
-            ? (prop, null, Koan.Data.Abstractions.Annotations.FieldPolicy.Resolve(prop),
-                prop.IsDefined(typeof(Koan.Data.Abstractions.Annotations.IgnoreStorageAttribute), inherit: true)
-                || prop.IsDefined(typeof(System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute), inherit: true))
+               && Koan.Data.Abstractions.Annotations.MemberFacts.Of(prop) is var facts
+            ? (prop, null, facts.Policy, facts.IsIgnored)
             : null;
     }
 

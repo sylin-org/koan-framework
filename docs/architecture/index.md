@@ -47,7 +47,7 @@ can explain the rest.**
    immutable runtime plans—no runtime assembly scanning on hot paths.
 3. **One `Entity` spine, two governed doors.** HTTP (`EntityController<T>`, `[Command]`, and
    truthful OpenAPI 3.1) and MCP (`[Mcp]`) project from the same shape. `[Access]`, `EntityAccess<T>`
-   row parity (across REST, MCP domain verbs, Analytics, Vector, and SSE), `[CurrentTenant]`,
+   row parity (across REST, MCP domain verbs, Analytics, Vector, and SSE), automatic scope-dimension isolation,
    `[Version]`, `Lifecycle.States(...)`, and `[Privileged]` / `[Classified]` (`[Pii]`, `[Secret]`)
    wire policies are declared once and enforced everywhere.
 4. **Compile-time guardrails (`KOAN001`–`KOAN015`).** Roslyn analyzers enforce invariants as you
@@ -87,7 +87,7 @@ Koan is a strong fit when:
 - conventions are more valuable than repeating data, API, job, AI, and MCP plumbing;
 - the application should start locally (even offline or NativeAOT) and move to external cloud providers
   via `Koan:Providers` without changing its domain vocabulary;
-- people and AI agents should work through the same governed application model (`[Access]`, `[CurrentTenant]`, `[Mcp]`); and
+- people and AI agents should work through the same governed application model (`[Access]`, the automatic scope dimension, `[Mcp]`); and
 - architects need framework choices, costs, and AI traces (`AiReceipt`, `/.well-known/Koan/facts`) to remain visible at runtime.
 
 Take a different path, or keep Koan at a smaller boundary, when the design depends on:
@@ -130,7 +130,7 @@ Koan is an application framework, not a deployment platform.
 | Selecting an eligible provider via `Koan:Providers` and explaining the choice | Provider configuration, deliberate overrides, and acceptable guarantees |
 | Entity persistence, API, access, tenancy, work, AI, and MCP conventions | Domain rules, workflows, prompts, and integration contracts |
 | Health, runtime facts, `AiReceipt` traces, and actionable startup failures | SLOs, scaling, credentials, networks, and incident response |
-| Supported authentication, `[Access]`, `[CurrentTenant]`, and `[Classified]` crypto | Trust design, entitlements, exposed operations, and compliance |
+| Supported authentication, `[Access]`, scope-dimension isolation, and `[Classified]` crypto | Trust design, entitlements, exposed operations, and compliance |
 | Provider behavior that Koan explicitly documents | Backups, restore testing, retention, RPO/RTO, and disaster recovery |
 
 Docker, Aspire, Kubernetes, databases, brokers, model runtimes, and identity providers keep doing

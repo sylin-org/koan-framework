@@ -34,6 +34,9 @@ public static partial class Redactor
         "apitoken",
         "auth",
         "authkey",
+        "code",
+        "key",
+        "sas",
         "authtoken",
         "authorization",
         "awsaccesskeyid",
@@ -69,8 +72,51 @@ public static partial class Redactor
         "xgoogsignature"
     };
 
+    /// <summary>
+    /// Credential words that make a key sensitive wherever they end it, so a compound name such as
+    /// <c>AdminPassword</c>, <c>ssl_password</c>, <c>ApiSecret</c> or <c>clientSecretValue</c> is masked without being listed.
+    /// </summary>
+    private static readonly string[] SensitiveSuffixes =
+    [
+        "accesskey",
+        "accountkey",
+        "apikey",
+        "connectionstring",
+        "credential",
+        "credentials",
+        "passphrase",
+        "passwd",
+        "password",
+        "privatekey",
+        "pwd",
+        "secret",
+        "secretkey",
+        "sharedaccesskey",
+        "signature",
+        "token"
+    ];
+
+    private const string ValueWord = "value";
+
     private static readonly Regex AssignmentRegex = new(
         BuildSensitiveAssignmentPattern(),
+        RegexOptions.Compiled |
+        RegexOptions.CultureInvariant |
+        RegexOptions.IgnoreCase |
+        RegexOptions.NonBacktracking);
+
+    /// <summary>
+    /// "credential-word: value" in free text or a header block, for example <c>Authorization: Bearer x</c> or
+    /// <c>password: hunter2</c>. A credential word ends the key, as in <see cref="AssignmentRegex"/>; the value is one
+    /// token or one quoted string, after an optional authentication scheme word. NonBacktracking forbids lookarounds,
+    /// so the boundary is a captured lead character that the replacement puts back.
+    /// </summary>
+    private static readonly Regex ColonCredentialRegex = new(
+        "(?<lead>^|[^A-Za-z0-9])(?<head>[A-Za-z0-9]*(?:" +
+        string.Join('|', SensitiveSuffixes.Append("authorization").Select(Spaced)) +
+        ")(?:[\\s_.\\-]*" + Spaced(ValueWord) + ")?['\"]?[ \\t]*:[ \\t]+)" +
+        "(?:(?:bearer|basic|digest|token)[ \\t]+)?" +
+        "(?:\"[^\"]*\"|'[^']*'|[^\\s,;\"'})\\]]+)",
         RegexOptions.Compiled |
         RegexOptions.CultureInvariant |
         RegexOptions.IgnoreCase |
@@ -84,6 +130,23 @@ public static partial class Redactor
     {
         if (string.IsNullOrWhiteSpace(input)) return NullValue;
 
+        var masked = MaskStructure(input);
+        if (masked == MaskedValue) return masked;
+
+        // A header or "k: v" line carries no "=", so structure masking leaves it; its value is a credential. This runs
+        // first so a scheme word ("Bearer", "Basic") is consumed with the value rather than left beside a replacement.
+        masked = ColonCredentialRegex.Replace(masked, "${lead}${head}" + Replacement);
+
+        // Key-shaped tokens are credentials wherever they appear, including free text that carries no assignment.
+        masked = StandaloneSkKey().Replace(masked, Replacement);
+        masked = GoogleKey().Replace(masked, Replacement);
+        masked = ZhipuKey().Replace(masked, Replacement);
+        masked = BearerToken().Replace(masked, Replacement);
+        return JwtToken().Replace(masked, Replacement);
+    }
+
+    private static string MaskStructure(string input)
+    {
         try
         {
             if (TryMaskUri(input, out var maskedUri))
@@ -347,14 +410,35 @@ public static partial class Redactor
     private static bool IsSensitiveKey(string key)
     {
         var normalized = new StringBuilder(key.Length);
+        // A compound name is one identifier; a key that carries punctuation of a sentence or an address
+        // ("Connection failed (Password", "localhost:6379,password") is not attributable and stays unrecognized.
+        var identifierShaped = true;
 
         foreach (var character in key)
         {
-            if (!char.IsLetterOrDigit(character)) continue;
+            if (!char.IsLetterOrDigit(character))
+            {
+                if (character is not ('_' or '.' or '-' or ' ')) identifierShaped = false;
+                continue;
+            }
             normalized.Append(char.ToLowerInvariant(character));
         }
 
-        return SensitiveKeys.Contains(normalized.ToString());
+        var name = normalized.ToString();
+        if (SensitiveKeys.Contains(name)) return true;
+        if (!identifierShaped) return false;
+
+        var withoutValue = name.EndsWith(ValueWord, StringComparison.Ordinal) ? name[..^ValueWord.Length] : name;
+        foreach (var suffix in SensitiveSuffixes)
+        {
+            if (name.EndsWith(suffix, StringComparison.Ordinal) ||
+                withoutValue.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsUriScheme(ReadOnlySpan<char> value)
@@ -519,6 +603,10 @@ public static partial class Redactor
     [GeneratedRegex(@"\bBearer\s+[A-Za-z0-9._~+/=\-]+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex BearerToken();
 
+    /// <summary>A JSON Web Token: three base64url segments, the first two opening with the encoded <c>{"</c> of a JSON object.</summary>
+    [GeneratedRegex(@"\beyJ[A-Za-z0-9_\-]{4,}\.[A-Za-z0-9_\-]{4,}\.[A-Za-z0-9_\-]*", RegexOptions.CultureInvariant)]
+    private static partial Regex JwtToken();
+
     /// <summary>OpenAI organization (<c>org-...</c>) and project (<c>proj_...</c>) ids, which a 403 can echo.</summary>
     [GeneratedRegex(@"\b(?:org-|proj_)[A-Za-z0-9]{16,}\b", RegexOptions.CultureInvariant)]
     private static partial Regex OpenAiAccountId();
@@ -526,14 +614,25 @@ public static partial class Redactor
     [GeneratedRegex(@"([?&](?:key|api_key|apikey)=)[^&\s""']+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex CredentialQuery();
 
+    /// <summary>A bare <c>sk-</c> key; the boundary keeps a word such as <c>task-dispatcher</c> from being read as one.</summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-\*\.]{6,}", RegexOptions.CultureInvariant)]
+    private static partial Regex StandaloneSkKey();
+
+    private static string Spaced(string word)
+        => string.Join(@"[\s_.\-]*", word.Select(character => Regex.Escape(character.ToString())));
+
     private static string BuildSensitiveAssignmentPattern()
     {
-        var alternatives = SensitiveKeys
+        var exact = SensitiveKeys
             .OrderByDescending(key => key.Length)
             .ThenBy(key => key, StringComparer.Ordinal)
-            .Select(key => string.Join(@"[\s_.\-]*", key.Select(character => Regex.Escape(character.ToString()))));
+            .Select(Spaced);
 
-        return $"(?:^|[^A-Za-z0-9])['\"\\[(]?(?<key>{string.Join('|', alternatives)})[\\s_.\\-'\"\\])]*=";
+        // A credential word ends the key: any letters or digits may precede it, and a trailing "value" is allowed.
+        var compound = $"[A-Za-z0-9]*(?:{string.Join('|', SensitiveSuffixes.Select(Spaced))})(?:[\\s_.\\-]*{Spaced(ValueWord)})?";
+
+        // "k=v" for every form, and the JSON form "k": v for a quoted key.
+        return $"(?:^|[^A-Za-z0-9])['\"\\[(]?(?<key>{string.Join('|', exact)}|{compound})(?:[\\s_.\\-'\"\\])]*=|['\"]\\s*:)";
     }
 
     private static int IndexOfAny(string input, int startIndex, params char[] values)

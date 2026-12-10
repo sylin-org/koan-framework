@@ -86,9 +86,10 @@ public sealed class AccessProjectionTests
     [Fact]
     public void An_owner_gate_term_degrades_to_authenticated_when_no_owner_predicate_exists()
     {
-        // [Access(write:"owner")] but NO realization → there is no Owner predicate to bind. The verb degrades to
-        // "authenticated" (consistent with the coarse gate's owner→authenticated), advertised for any signed-in
-        // principal and withheld from an anonymous one.
+        // A realization whose gate names owner but which declares no Owner predicate → there is nothing to bind. The verb
+        // degrades to "authenticated" (consistent with the coarse gate's owner→authenticated), advertised for any signed-in
+        // principal and withheld from an anonymous one; its Constrain narrows the rows. ([Access] naming owner with no
+        // realization at all is refused at boot, SEC-0046.)
         var gate = Gate(byAction: new Dictionary<string, ActionGate> { ["write"] = Koan.Web.Authorization.Gate.Owner });
 
         var authed = new RowProjection<Doc>(gate, User(), true, true, true,

@@ -70,8 +70,8 @@ public sealed class PolicyAuthorizationProviderTests
     {
         var caps = new CapabilityAuthorizationOptions();
         caps.Defaults.Audit.Snapshot = "default-policy";
-        caps.Entities["Widget"] = new CapabilityPolicy();
-        caps.Entities["Widget"].Audit.Snapshot = "widget-policy";
+        caps.Entities[typeof(Widget).FullName!] = new CapabilityPolicy();
+        caps.Entities[typeof(Widget).FullName!].Audit.Snapshot = "widget-policy";
         (await Allowed(Seam(caps, p => p == "widget-policy"), Action)).Should().BeTrue();
     }
 
@@ -80,7 +80,7 @@ public sealed class PolicyAuthorizationProviderTests
     {
         var caps = new CapabilityAuthorizationOptions();
         caps.Defaults.Audit.Snapshot = "default-policy";
-        caps.Entities["Widget"] = new CapabilityPolicy();
+        caps.Entities[typeof(Widget).FullName!] = new CapabilityPolicy();
         (await Allowed(Seam(caps, p => p == "default-policy"), Action)).Should().BeTrue();
     }
 
@@ -90,4 +90,22 @@ public sealed class PolicyAuthorizationProviderTests
         // the seam's general default (Allow) applies.
         => (await Allowed(Seam(new CapabilityAuthorizationOptions { DefaultBehavior = CapabilityDefaultBehavior.Deny }), "not.a.capability.action"))
             .Should().BeTrue();
+
+    [Fact]
+    public async Task Allow_default_does_not_admit_an_anonymous_caller()
+    {
+        var seam = Seam(new CapabilityAuthorizationOptions { DefaultBehavior = CapabilityDefaultBehavior.Allow });
+        var anonymous = new ClaimsPrincipal(new ClaimsIdentity());
+        (await seam.Authorize(new AuthorizeRequest { Subject = anonymous, Action = Action, Resource = typeof(Widget) }))
+            .Should().NotBeOfType<AuthorizeDecision.Allow>();
+    }
+
+    [Fact]
+    public async Task Entity_mapping_is_keyed_by_full_name_not_short_name()
+    {
+        var caps = new CapabilityAuthorizationOptions();
+        caps.Entities["Widget"] = new CapabilityPolicy();
+        caps.Entities["Widget"].Audit.Snapshot = "short-name-policy";
+        (await Allowed(Seam(caps, p => p == "short-name-policy"), Action)).Should().BeFalse();
+    }
 }

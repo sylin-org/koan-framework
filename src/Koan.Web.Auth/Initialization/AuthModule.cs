@@ -9,11 +9,13 @@ using Koan.Web.Auth.Infrastructure;
 using Koan.Web.Auth.Pillars;
 using Koan.Web.Auth.Providers;
 using Koan.Web.Extensions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Koan.Web.Context;
 
 namespace Koan.Web.Auth.Initialization;
@@ -28,6 +30,7 @@ public sealed class AuthModule : KoanModule
         services.AddHttpContextAccessor();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWebContextContributor, DevIdentityContributor>());
         services.AddKoanControllersFrom<Controllers.DiscoveryController>();
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, DevAuthEndpoints>());
     }
 
     public override Task Start(IServiceProvider services, CancellationToken ct)

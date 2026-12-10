@@ -165,6 +165,9 @@ public sealed class McpRpcHandler
     public Task<CallToolResult> CallTool(ToolsCallParams parameters, CancellationToken cancellationToken)
         => CallToolFor(parameters, StdioPrincipal(), cancellationToken);
 
+    // The *For methods take the caller as an argument, and a null caller is STDIO local trust: they are the dispatcher's, never a method a
+    // JSON-RPC peer names, whose caller is the STDIO principal alone (SEC-0017).
+    [JsonRpcIgnore]
     public async Task<CallToolResult> CallToolFor(ToolsCallParams parameters, ClaimsPrincipal? user, CancellationToken cancellationToken)
     {
         if (parameters is null) throw new ArgumentNullException(nameof(parameters));
@@ -254,8 +257,9 @@ public sealed class McpRpcHandler
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Custom MCP tool '{Tool}' failed.", parameters.Name);
-                return Koan.Mcp.CustomTools.ToolAnswers.Refused(customTool.Name, new Koan.Web.Controllers.Problem(Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError, ex.Message), customTool.IsMutation);
+                var reference = Koan.Mcp.Execution.McpFailure.Reference();
+                _logger.LogError(ex, "Custom MCP tool '{Tool}' failed (reference {Reference}).", parameters.Name, reference);
+                return Koan.Mcp.CustomTools.ToolAnswers.Refused(customTool.Name, new Koan.Web.Controllers.Problem(Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError, Koan.Mcp.Execution.McpFailure.Say(ex, reference)), customTool.IsMutation);
             }
         }
 
@@ -354,6 +358,7 @@ public sealed class McpRpcHandler
     public Task<ReadResourceResult> ReadResource(ReadResourceParams parameters, CancellationToken cancellationToken)
         => Task.FromResult(ReadResourceFor(parameters?.Uri, StdioPrincipal()));
 
+    [JsonRpcIgnore]
     public ResourcesListResponse ListResourcesFor(ClaimsPrincipal? user)
     {
         var resources = _resourceProviders
@@ -370,6 +375,7 @@ public sealed class McpRpcHandler
         return new ResourcesListResponse { Resources = resources };
     }
 
+    [JsonRpcIgnore]
     public ReadResourceResult ReadResourceFor(string? uri, ClaimsPrincipal? user)
     {
         if (string.IsNullOrWhiteSpace(uri))

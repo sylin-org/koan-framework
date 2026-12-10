@@ -43,6 +43,10 @@ parameter `resource`, so any id an application uses fits; the subject kind is `r
 A malformed overwrite or cursor answers 400, an unknown role 404, and a vetoing lifecycle handler 403. Only a bound
 (`RoleBoundException`) answers 409; any other failure keeps its own answer.
 
+The role hierarchy applies to every write above and to the access console's role grant and revoke: an operator
+manages only roles below their highest role (administrators manage every role), acts only on people whose current roles
+they manage, and places a role they define directly below their highest. Anything else answers 403 with the rule.
+
 While the caller impersonates (an actor claim, SEC-0007 D8), every role write, every overwrite write and the access
 console's role revoke answer 403 with the guard's answer.
 

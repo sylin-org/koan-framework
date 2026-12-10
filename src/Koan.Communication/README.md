@@ -120,7 +120,13 @@ Koan signs what a broker carries. Set `Koan:Communication:MeshKey` to one secret
 mesh; Koan signs each envelope with it and verifies it on receipt, so context reaches a handler as authenticated
 and a forged envelope is dead-lettered. Outside Production, with no key set, Koan uses a published development key
 and warns once at boot. In Production with no key, the host still starts: a route that must carry authenticated
-context through a broker carries nothing, and sending on it fails with a correction naming the key.
+context through a broker carries nothing, and sending on it fails with a correction naming the key. A Production
+host with no key that would carry a framework lane on a broker refuses to start; set `Koan:Communication:MeshKey`, or
+`Koan:Communication:AllowUnsignedMesh=true` to accept unsigned envelopes.
+
+Each signed envelope carries its send time and a nonce under the signature. Ingress refuses one older or newer than
+`Koan:Communication:MeshTolerance` (default 5 minutes; keep host clocks within it) and one it has already seen, so a
+captured envelope cannot be sent again.
 
 ## Business channels
 

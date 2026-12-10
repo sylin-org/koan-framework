@@ -16,6 +16,12 @@ public sealed class ImpersonationGrant : Entity, IAmbientExempt
 {
     private const string ActorTargetIndex = "ix_impersonation_grants_actor_target";
 
+    /// <summary>Longest accepted <see cref="Reason"/>.</summary>
+    public const int MaxReasonLength = 1000;
+
+    /// <summary>Longest accepted <see cref="Ticket"/>.</summary>
+    public const int MaxTicketLength = 200;
+
     /// <summary>The subject who may impersonate (the operator).</summary>
     [Parent(typeof(Identity))]
     [Index(Group = ActorTargetIndex, Order = 0)]

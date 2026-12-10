@@ -58,6 +58,30 @@ public sealed class DevIdentityTests
         result.Context.User.FindFirst("sub")!.Value.Should().Be("real");
     }
 
+    [Theory]
+    [InlineData("203.0.113.9")]
+    [InlineData("10.0.0.5")]
+    [InlineData("2001:db8::1")]
+    public void Non_loopback_request_is_treated_as_if_the_persona_were_absent(string remote)
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.QueryString = new QueryString("?_as=alice");
+        ctx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(remote);
+        DevIdentity.Resolve(ctx, new DevIdentityOptions()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("::1")]
+    [InlineData("::ffff:127.0.0.1")]
+    public void Loopback_request_gets_the_persona(string remote)
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.QueryString = new QueryString("?_as=alice");
+        ctx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(remote);
+        DevIdentity.Resolve(ctx, new DevIdentityOptions())!.FindFirst("sub")!.Value.Should().Be("alice");
+    }
+
     [Fact]
     public void Disabled_does_not_set_an_identity()
     {

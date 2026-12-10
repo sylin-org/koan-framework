@@ -8,6 +8,23 @@ namespace Koan.Core.Tests.Diagnostics;
 
 public sealed class KoanRuntimeFactsSpec
 {
+    // A failure bound only: nothing in a passing run waits this long.
+    private static readonly TimeSpan FailureBound = TimeSpan.FromSeconds(30);
+
+    private static Task OnOwnThread(Action body) => StartOnOwnThread(body).Completion;
+
+    private static (Thread Thread, Task Completion) StartOnOwnThread(Action body)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { body(); done.SetResult(); }
+            catch (Exception error) { done.SetException(error); }
+        }) { IsBackground = true };
+        thread.Start();
+        return (thread, done.Task);
+    }
+
     [Fact]
     public void Each_store_owns_a_distinct_host_session()
     {
@@ -106,32 +123,39 @@ public sealed class KoanRuntimeFactsSpec
         store.Record(Descriptor(KoanFactState.Selected, "held"));
         var before = store.Current;
 
-        // Hold the store's one write gate on another thread: recording the same decision again must not need it.
+        // Hold the store's one write gate on a dedicated thread: recording the same decision again must not need it.
         var gate = typeof(KoanRuntimeFactStore)
             .GetField("_gate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(store)!;
-        using var held = new ManualResetEventSlim();
+        var ct = TestContext.Current.CancellationToken;
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        var holder = Task.Run(() =>
+        var holder = OnOwnThread(() =>
         {
             lock (gate)
             {
-                held.Set();
-                release.Wait(TimeSpan.FromSeconds(10));
+                held.SetResult();
+                release.Wait(FailureBound);
             }
         });
-        held.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+        await held.Task.WaitAsync(FailureBound, ct);
 
-        var unchanged = Task.Run(() => store.Record(Descriptor(KoanFactState.Selected, "held")));
-        (await Task.WhenAny(unchanged, Task.Delay(TimeSpan.FromSeconds(5)))).Should().BeSameAs(unchanged,
-            "an unchanged fact is not written, so it never waits for the gate");
+        // Completing at all while the gate is held proves the unchanged fact never asked for it.
+        var (_, unchanged) = StartOnOwnThread(() => store.Record(Descriptor(KoanFactState.Selected, "held")));
+        await unchanged.WaitAsync(FailureBound, ct);
 
-        var changed = Task.Run(() => store.Record(Descriptor(KoanFactState.Rejected, "moved")));
-        (await Task.WhenAny(changed, Task.Delay(TimeSpan.FromMilliseconds(200)))).Should().NotBeSameAs(changed,
-            "a changed fact is written under the gate");
+        // A changed fact is written under the gate: its thread parks waiting for the monitor until the gate is released.
+        var (changedThread, changed) = StartOnOwnThread(() => store.Record(Descriptor(KoanFactState.Rejected, "moved")));
+        var deadline = Environment.TickCount64 + (long)FailureBound.TotalMilliseconds;
+        while (!changedThread.ThreadState.HasFlag(ThreadState.WaitSleepJoin) && !changed.IsCompleted)
+        {
+            Environment.TickCount64.Should().BeLessThan(deadline, "the changed write must reach the gate");
+            await Task.Yield();
+        }
+        changed.IsCompleted.Should().BeFalse("a changed fact is written under the gate");
         release.Set();
-        await holder;
-        await changed;
+        await holder.WaitAsync(FailureBound, ct);
+        await changed.WaitAsync(FailureBound, ct);
 
         store.Current.Sequence.Should().Be(before.Sequence + 1, "only the changed fact was a write");
         store.Current.Facts.Should().ContainSingle().Which.Summary.Should().Be("moved");

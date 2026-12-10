@@ -45,6 +45,29 @@ internal static class KoanOpenRemove
         KoanEnv.Gate.Enforce(magic, posture, logger);
         return open;
     }
+
+    /// <summary>
+    /// The exposure was not collected, so whether any removal is open is unknown. Unknown is treated as open: in Production this
+    /// refuses unless the application consented, and everywhere else it warns once.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Production, and the application gave no consent.</exception>
+    public static void ApplyUncollected(in KoanEnvironmentSnapshot posture, bool consent, ILogger? logger)
+    {
+        var magic = new KoanMagic(
+            Capability: "anonymous removal on Entities whose exposure could not be collected",
+            Risk: "the host's exposure was not resolved at start, so any Entity's removal may be open to any caller, anonymous included",
+            Remedy: $"correct the composition collection failure reported in the startup facts, or set {Constants.Configuration.Koan.AllowOpenRemove}=true",
+            Consent: consent);
+
+        if (KoanEnv.Gate.Evaluate(magic, posture) == MagicVerdict.Allowed)
+        {
+            // The gate is silent in Development; this warning is not.
+            logger?.LogWarning("Open remove: exposure was not collected, so open removals are unknown. {Risk}", magic.Risk);
+            return;
+        }
+
+        KoanEnv.Gate.Enforce(magic, posture, logger);
+    }
 }
 
 /// <summary>ARCH-0155 — applies <see cref="KoanOpenRemove"/> at start, once the composition has resolved what the host exposes.</summary>
@@ -54,7 +77,10 @@ internal sealed class KoanExposureStartCheck(IServiceProvider services, KoanExpo
     {
         var consent = global::Koan.Core.Configuration.Read(
             services.GetService<IConfiguration>(), Constants.Configuration.Koan.AllowOpenRemove, false);
-        KoanOpenRemove.Apply(record.Entries, KoanEnv.GetSnapshot(services), consent, logger);
+        if (record.Failed)
+            KoanOpenRemove.ApplyUncollected(KoanEnv.GetSnapshot(services), consent, logger);
+        else
+            KoanOpenRemove.Apply(record.Entries, KoanEnv.GetSnapshot(services), consent, logger);
         return Task.CompletedTask;
     }
 

@@ -58,7 +58,14 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
   duration (the member's, else the type's). A `[Classified]` member must have a setter, of any accessibility (the read
   reverse sets the plaintext back), and a get-only one is refused with that correction; `ClassifiedPropertyBag` reads
   its classified members from the member table. Each member's `Policy` (`FieldPolicy`: `[Privileged]`,
-  `[Classified]` and their forms) is folded once with `FieldPolicy.Of`.
+  `[Classified]` and their forms, `[ServerOwned]`) and its access flags (`Privileged`, `Classified`, `ServerOwned`,
+  `Ignored`, `EmbeddingIgnored`) are one fold, `MemberFacts.Of(declarations, hidden)` (SEC-0047): strictest wins across
+  the member and every property it overrides, plus the sensitivity of any base property of the same name it hides
+  (`EntityMember`'s `hiddenDeclarations`, which the reflective build reads with `MemberFacts.HiddenDeclarations` and the
+  generated registration emits from the same walk), so the flags and the policy cannot disagree, and a reader of a member that is
+  not an Entity's (`FieldPolicy.Resolve`, `MemberFacts.Of(member)`) gets the same answer. Readers here
+  (`FieldPathResolver`, `MemberPathResolver`, `ProjectionResolver.IsExcludedFromStorage`, the mapping and structured-value
+  plans, `EntityJsonSerialization`) ask it rather than `IsDefined`, which ignores a property's override chain.
 - Key, root and variant types are the descriptor's (`EntityRootDescriptor` is gone). The root is the highest concrete
   Entity in the chain (DATA-0109); an abstract type is its own. The reflective build refuses public property names
   that differ only by case and the reserved `__koan_type`; the generator declares such an Entity, so the one refusal

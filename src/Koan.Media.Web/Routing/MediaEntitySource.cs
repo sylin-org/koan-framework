@@ -1,9 +1,11 @@
 using Koan.Data.Core;
 using Koan.Media.Abstractions.Recipes;
+using Koan.Media.Web.Options;
 using Koan.Web.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Media.Web.Routing;
 
@@ -23,14 +25,20 @@ public class MediaEntitySource<TEntity> : IMediaSource
 {
     private readonly IHttpContextAccessor? _http;
     private readonly EntityReadRestrictions? _restrictions;
+    private readonly IOptions<MediaWebOptions>? _options;
 
     /// <param name="http">The current request, which supplies the caller the gate judges. Outside a request the source is an
     /// ordinary Entity projection: in-process code is trusted.</param>
     /// <param name="restrictions">Answers whether <typeparamref name="TEntity"/> declares a read restriction.</param>
-    public MediaEntitySource(IHttpContextAccessor? http = null, EntityReadRestrictions? restrictions = null)
+    /// <param name="options">Supplies <see cref="MediaWebOptions.MaxDerivationsPerSource"/>; without it the default cap applies.</param>
+    public MediaEntitySource(
+        IHttpContextAccessor? http = null,
+        EntityReadRestrictions? restrictions = null,
+        IOptions<MediaWebOptions>? options = null)
     {
         _http = http;
         _restrictions = restrictions;
+        _options = options;
     }
 
     // The request whose caller the entity gate must admit, or false when this Entity serves as an open capability surface
@@ -53,10 +61,6 @@ public class MediaEntitySource<TEntity> : IMediaSource
             ? (null, true)
             : (await admitted.Get(id, ct).ConfigureAwait(false), true);
     }
-
-    // A derivation is the source row's own, so it is reached only by a caller who reaches the row.
-    private async Task<bool> Reaches(string sourceId, CancellationToken ct)
-        => !Gated(out _) || (await Read(sourceId, ct).ConfigureAwait(false)).Row is not null;
 
     /// <inheritdoc />
     public async Task<MediaSourceHead?> Head(string id, CancellationToken ct = default)
@@ -82,9 +86,7 @@ public class MediaEntitySource<TEntity> : IMediaSource
             }
         }
 
-        var hash = !string.IsNullOrEmpty(entity.ContentHash) ? entity.ContentHash!
-                 : !string.IsNullOrEmpty(entity.Key) ? entity.Key!
-                 : id;
+        var hash = HashOf(entity, id);
 
         return new MediaSourceHead(
             Id: id,
@@ -105,9 +107,7 @@ public class MediaEntitySource<TEntity> : IMediaSource
 
         var bytes = await entity.OpenRead(ct).ConfigureAwait(false);
 
-        var hash = !string.IsNullOrEmpty(entity.ContentHash) ? entity.ContentHash!
-                 : !string.IsNullOrEmpty(entity.Key) ? entity.Key!
-                 : id;
+        var hash = HashOf(entity, id);
 
         return new MediaSourceHandle(
             Id: id,
@@ -117,18 +117,32 @@ public class MediaEntitySource<TEntity> : IMediaSource
             ContentType: string.IsNullOrEmpty(entity.ContentType) ? "application/octet-stream" : entity.ContentType!);
     }
 
+    private static string HashOf(TEntity entity, string id)
+        => !string.IsNullOrEmpty(entity.ContentHash) ? entity.ContentHash!
+         : !string.IsNullOrEmpty(entity.Key) ? entity.Key!
+         : id;
+
+    // The content identity a render is bound to, or null when the caller does not reach the source row. A source with no
+    // row (ungated) binds to the empty identity, so a render stored for it is served until a row with content replaces it.
+    private async Task<string?> SourceHash(string sourceId, CancellationToken ct)
+    {
+        var (row, _) = await Read(sourceId, ct).ConfigureAwait(false);
+        if (row is not null) return HashOf(row, sourceId);
+        return Gated(out _) ? null : "";
+    }
+
     /// <inheritdoc />
     public async Task<MediaDerivationHead?> HeadDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => await Reaches(sourceId, ct).ConfigureAwait(false)
-            ? await MediaDerivationStore.Head(sourceId, recipeFingerprint, ct).ConfigureAwait(false)
+        => await SourceHash(sourceId, ct).ConfigureAwait(false) is { } hash
+            ? await MediaDerivationStore.Head(sourceId, hash, recipeFingerprint, ct).ConfigureAwait(false)
             : null;
 
     /// <inheritdoc />
     public async Task<MediaDerivationHandle?> OpenDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => await Reaches(sourceId, ct).ConfigureAwait(false)
-            ? await MediaDerivationStore.Open(sourceId, recipeFingerprint, ct).ConfigureAwait(false)
+        => await SourceHash(sourceId, ct).ConfigureAwait(false) is { } hash
+            ? await MediaDerivationStore.Open(sourceId, hash, recipeFingerprint, ct).ConfigureAwait(false)
             : null;
 
     /// <inheritdoc />
@@ -136,8 +150,9 @@ public class MediaEntitySource<TEntity> : IMediaSource
         string sourceId, string recipeFingerprint, MediaOutput output,
         string? recipeName, string? recipeVersion, CancellationToken ct = default)
     {
-        if (await Reaches(sourceId, ct).ConfigureAwait(false))
-            await MediaDerivationStore.TryStore(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct).ConfigureAwait(false);
+        if (await SourceHash(sourceId, ct).ConfigureAwait(false) is { } hash)
+            await MediaDerivationStore.TryStore(sourceId, hash, recipeFingerprint, output, recipeName, recipeVersion,
+                _options?.Value.MaxDerivationsPerSource ?? MediaWebOptions.DefaultMaxDerivationsPerSource, ct).ConfigureAwait(false);
     }
 }
 

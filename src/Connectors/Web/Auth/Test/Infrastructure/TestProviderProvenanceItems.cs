@@ -8,11 +8,6 @@ internal static class TestProviderProvenanceItems
 {
     private static readonly TestProviderOptions Defaults = new();
 
-    private static readonly IReadOnlyCollection<string> StartupConsumers = new[]
-    {
-        "Koan.Web.Auth.Connector.Test.Initialization.TestAuthModule"
-    };
-
     private static readonly IReadOnlyCollection<string> TokenConsumers = new[]
     {
         "Koan.Web.Auth.Connector.Test.Infrastructure.JwtTokenService"
@@ -22,13 +17,6 @@ internal static class TestProviderProvenanceItems
     {
         "Koan.Web.Auth.Connector.Test.Controllers.TokenController"
     };
-
-    internal static readonly ProvenanceItem Enabled = new(
-        TestProviderOptions.SectionPath + ":" + nameof(TestProviderOptions.Enabled),
-        "Test Provider Enabled",
-        "Availability toggle for the local OAuth2/OIDC simulator; automatic in Development.",
-        DefaultValue: BoolString(Defaults.Enabled),
-        DefaultConsumers: StartupConsumers);
 
     internal static readonly ProvenanceItem TokenFormat = new(
         TestProviderOptions.SectionPath + ":" + nameof(TestProviderOptions.UseJwtTokens),

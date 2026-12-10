@@ -36,8 +36,9 @@ We credit reporters in the release notes by default — say so if you prefer oth
 ## Scope notes
 
 - **Supply chain**: releases are built only by the GitHub Actions `Release` workflow from the
-  fast-forwarded `main` commit and carry nuget.org repository signatures.
+  fast-forwarded `main` commit and carry nuget.org repository signatures (the only package signature; there is no author signing, provenance attestation or SBOM).
   Report anything that suggests a build or publish path outside that boundary.
-- **Agent surfaces** (MCP): advertisement is enforcement — a caller's tool list contains only
-  what its identity may use. Reports about access-rule bypass on MCP or Web surfaces are high
+- **Agent surfaces** (MCP): for declared access, advertisement is enforcement — a caller's tool list
+  contains only what its identity may use. An entity that declares no `[Access]` or `EntityAccess<T>` follows
+  `Koan:Web:Authorization:DefaultDecision`, which defaults to `Allow`; set it to `Forbid` to close that case. Reports about access-rule bypass on MCP or Web surfaces are high
   priority.

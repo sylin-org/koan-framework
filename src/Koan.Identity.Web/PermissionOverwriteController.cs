@@ -14,7 +14,7 @@ namespace Koan.Identity.Web;
 [Authorize(Roles = IdentityRoles.Operator)]
 [ServiceFilter(typeof(RoleManagementExceptionFilter))]
 [Route("api/identity/overwrites")]
-public sealed class PermissionOverwriteController(RoleCollection roles) : ControllerBase
+public sealed class PermissionOverwriteController(RoleCollection roles, RoleAdministration administration) : ControllerBase
 {
     /// <summary>A page of the overwrites on one resource, for every subject: roles first, then people. Pass the page's
     /// <c>next</c> as <c>after</c> for the next.</summary>
@@ -32,14 +32,14 @@ public sealed class PermissionOverwriteController(RoleCollection roles) : Contro
         [FromQuery] string resource, [FromBody] SaveOverwriteRequest request, CancellationToken ct)
     {
         if (Impersonating() is { } refused) return refused;
-        try { return Ok(await roles.Overwrite(resource, subjectKind, subjectId, request.Allow ?? [], request.Deny ?? [], request.ExpiresAt, ct)); }
+        try { return Ok(await administration.Overwrite(User, resource, subjectKind, subjectId, request.Allow ?? [], request.Deny ?? [], request.ExpiresAt, ct)); }
         catch (KeyNotFoundException) { return NotFound(); }
     }
 
     [HttpDelete("{subjectKind}/{subjectId}")]
     public async Task<IActionResult> Delete(OverwriteSubjectKind subjectKind, string subjectId, [FromQuery] string resource,
         CancellationToken ct)
-        => Impersonating() ?? (await roles.RemoveOverwrite(resource, subjectKind, subjectId, ct) ? NoContent() : (IActionResult)NotFound());
+        => Impersonating() ?? (await administration.RemoveOverwrite(User, resource, subjectKind, subjectId, ct) ? NoContent() : (IActionResult)NotFound());
 
     /// <summary>SEC-0007 D8: an overwrite write is refused while the caller impersonates.</summary>
     private ObjectResult? Impersonating() => ImpersonationGuard.IsBlocked(User, ImpersonationGuard.OverwriteManage)

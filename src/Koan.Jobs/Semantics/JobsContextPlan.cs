@@ -7,7 +7,7 @@ namespace Koan.Jobs.Semantics;
 
 /// <summary>Jobs-owned realization of hard context across durable submission and execution.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class JobsContextPlan(ScopeContextPlan context)
+public sealed class JobsContextPlan(ScopeContextPlan context, KoanContextCarrierRegistry carriers)
     : IScopeRealization
 {
     private static readonly ScopeRealizationDescriptor Realization = new(
@@ -24,6 +24,10 @@ public sealed class JobsContextPlan(ScopeContextPlan context)
         ]);
 
     public ScopeRealizationDescriptor ScopeRealization => Realization;
+
+    /// <summary>The caller's own captured context as a read scope, or null when the caller holds none (a host operator
+    /// reads across scopes). Captured the way a submission captures it, so a job's scope and its reader's agree.</summary>
+    internal string? ReadScope() => JobKeys.Scope(carriers.Capture());
 
     public IReadOnlyDictionary<string, string>? Capture(Type workType)
         => context.Capture(workType, Constants.Operations.Submit);

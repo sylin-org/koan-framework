@@ -217,8 +217,11 @@ internal sealed class JobCoordinator : IJobCoordinator
         var now = _clock.GetUtcNow();
         // The singleton is ephemeral — it must NOT be persisted into the consumer's entity collection. The orchestrator
         // creates a fresh instance via binding.NewSingleton at execution time (no store round-trip on the hot path).
-        var workItem = binding.NewSingleton(Constants.Work.SingletonId);
         var carrier = _contextPlan.Capture(binding.ClrType);
+        // Exclusivity is keyed by work id, so the singleton's id carries the captured context: one tenant's trigger
+        // never holds, coalesces onto, or is cancelled through another tenant's.
+        var singletonId = JobKeys.SingletonId(JobKeys.Scope(carrier));
+        var workItem = binding.NewSingleton(singletonId);
         var route = JobDataRoute.From(EntityContext.Current);
 
         var coalesceKey = JobCoalesce.FoldAmbient(binding.CoalesceKey(workItem, action), carrier, route);
@@ -226,7 +229,7 @@ internal sealed class JobCoordinator : IJobCoordinator
             return Handle(queued.Id);
 
         var gateKey = await ResolveGateKey(binding, workItem, ct);
-        var rec = JobRecordFactory.Create(binding, policy, workItem, Constants.Work.SingletonId, action, now, null, Correlation(), gateKey, carrier, route);
+        var rec = JobRecordFactory.Create(binding, policy, workItem, singletonId, action, now, null, Correlation(), gateKey, carrier, route);
         if (await _ledger.AppendCoalescing(rec, ct) is { } holder) return Handle(holder.Id);
 
         if (!EntityContext.InTransaction) _wake.Notify();
@@ -239,7 +242,7 @@ internal sealed class JobCoordinator : IJobCoordinator
     /// itself; a run that settled first has its successor queued for the second read.</summary>
     public async Task CancelWork(string workType, string workId, CancellationToken ct)
     {
-        var item = JobDataRoute.From(EntityContext.Current).Query(workType, workId);
+        var item = JobDataRoute.From(EntityContext.Current).Query(workType, workId) with { AmbientScope = _contextPlan.ReadScope() };
         var now = _clock.GetUtcNow();
         await CancelEach(item with { Status = JobStatus.Running }, now, ct);
         await CancelEach(item with { Status = JobStatus.Queued }, now, ct);
@@ -269,11 +272,14 @@ internal sealed class JobCoordinator : IJobCoordinator
     /// <summary>The status of the work item's newest job: one row read newest first (JOBS-0010).</summary>
     public async Task<JobStatus?> Status(string workType, string workId, CancellationToken ct)
     {
-        var newest = await _ledger.Query(JobDataRoute.From(EntityContext.Current).Query(workType, workId) with { Size = 1 }, ct);
+        var newest = await _ledger.Query(JobDataRoute.From(EntityContext.Current).Query(workType, workId) with { Size = 1, AmbientScope = _contextPlan.ReadScope() }, ct);
         return newest.Count == 0 ? null : newest[0].Status;
     }
 
-    public Task<IReadOnlyList<JobRecord>> Where(JobQuery query, CancellationToken ct) => _ledger.Query(query, ct);
+    /// <summary>A context-scoped caller reads only the jobs its own context submitted; a caller with no context (a host
+    /// operator) reads across scopes, and may narrow the query itself.</summary>
+    public Task<IReadOnlyList<JobRecord>> Where(JobQuery query, CancellationToken ct)
+        => _ledger.Query(_contextPlan.ReadScope() is { } scope ? query with { AmbientScope = scope } : query, ct);
 
     /// <summary>A handle that reads its job's outcome from the ledger and hears a settlement this process makes, so a job
     /// the ledger has since evicted or purged still reports the outcome it reached. An outcome nobody can read any more has

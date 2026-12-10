@@ -72,9 +72,9 @@ module builders). Concrete fixtures: `RedisFixture`, `PostgresFixture`, `MongoFi
 `InMemoryFixture`. Each exposes:
 
 - `string Engine` — the engine name (e.g. `redis`).
-- `bool IsAvailable` / `string? Reason` — set during init. If Docker is absent, misconfigured, or the
-  image pull fails, the fixture comes up **unavailable** with a `Reason` instead of throwing — specs
-  then `Assert.SkipWhen(!fixture.IsAvailable, fixture.Reason)`.
+- `bool IsAvailable` / `string? Reason` — set during init. The fixture is fail-closed: if Docker is
+  absent, misconfigured, or the image pull fails, that is a test failure, never a skip. A green run
+  never means a backing store was silently missing.
 - `string ConnectionString` — the live endpoint.
 - `IReadOnlyDictionary<string,string?> Settings` / `SettingsForBoot()` — canonical config keys to feed
   into `KoanIntegrationHost`.
@@ -87,7 +87,6 @@ public sealed class MyRedisSpec(RedisFixture redis, ITestOutputHelper output) : 
     [Fact]
     public async Task Roundtrips()
     {
-        Assert.SkipWhen(!redis.IsAvailable, redis.Reason ?? "Redis unavailable");
         var ct = TestContext.Current.CancellationToken;
 
         await using var host = await KoanIntegrationHost.Configure()
@@ -101,7 +100,7 @@ public sealed class MyRedisSpec(RedisFixture redis, ITestOutputHelper output) : 
 
 For data-adapter suites, derive from `KoanDataSpec<TFixture>` instead of hand-wiring the host:
 
-- `RequireBackingStore()` — `Assert.Skip`s when the fixture is unavailable.
+- `RequireBackingStore()` — throws `InvalidOperationException` when the fixture is unavailable (infrastructure failure is a test failure, not a skip).
 - `Boot()` — returns a `BoundHost` (an `await using` host booted with the fixture's settings via
   `KoanIntegrationHost` + `AddKoan()`).
 - `NewPartition(label)` + `Lease(partition)` — mint and enter a per-execution `EntityContext.Partition`
@@ -242,7 +241,7 @@ Without the integration tests, these would have shipped. With them, they're caug
    the host (or derive from `KoanDataSpec<TFixture>` and call `Boot()`). Do not hand-register
    module internals; that bypasses the compiled activation path production applications use.
 4. For adapters that need real infrastructure, take the matching `KoanContainerFixture` as an
-   `IClassFixture<T>` and gate the body with `Assert.SkipWhen(!fixture.IsAvailable, fixture.Reason)`.
+   `IClassFixture<T>`; an unavailable store fails the spec rather than skipping it.
    The container starts once per test class and is torn down on dispose.
 
 ### Exemptions

@@ -29,8 +29,9 @@ what you exposed.
 
 ## Standing constraints
 
-- Advertisement is enforcement: a caller's tool list contains only what its identity may use.
-  A forbidden Entity, operation, or field does not appear at all.
+- For declared access, advertisement is enforcement: a caller's tool list contains only what its identity may use.
+  A forbidden Entity, operation, or field does not appear at all. An Entity that declares no `[Access]` follows
+  `Koan:Web:Authorization:DefaultDecision` (default `Allow`), so its tools are advertised until that is `Forbid`.
 - `AllowMutations = false` removes mutation tools; it is a projection switch, not an
   authorization system - `[Access]` remains the authority.
 

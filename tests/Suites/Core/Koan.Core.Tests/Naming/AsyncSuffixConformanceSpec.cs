@@ -37,6 +37,7 @@ public sealed class AsyncSuffixConformanceSpec
             ["StoppedAsync"] = "IHostedLifecycleService",
             ["ExecuteAsync"] = "BackgroundService",
             ["CheckHealthAsync"] = "IHealthCheck",
+            ["HandleAsync"] = "IAuthorizationMiddlewareResultHandler",
             ["SendAsync"] = "HttpMessageHandler / DelegatingHandler",
             ["ReadAsync"] = "Stream / DbDataReader",
             ["ReadLineAsync"] = "TextReader",

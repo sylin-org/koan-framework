@@ -103,10 +103,10 @@ public sealed class GrantedScopeFixture : IAsyncLifetime, IKoanHostFixture
 public sealed class GrantedScopeSpec(GrantedScopeFixture host) : IClassFixture<GrantedScopeFixture>
 {
     /// <summary>The person approves a client through the code flow, for the application, whatever it asks.</summary>
-    private async Task<(HttpClient Browser, string Token)> Approved(string client, string scope, string? holding = null, string subject = "alice")
+    private async Task<(HttpClient Browser, string Token)> Approved(string client, string scope, string? holding = null, string subject = "alice", string[]? delegatedRoles = null)
     {
         const string redirect = "http://127.0.0.1:7841/cb";
-        await RegisterCodeClient(host.Services, client, redirect);
+        await RegisterCodeClient(host.Services, client, redirect, delegatedRoles: delegatedRoles);
         var (verifier, challenge) = Pkce();
         var browser = host.NewClient();
         var signIn = $"/test/signin?sub={subject}" + (holding is null ? "" : $"&scope={Uri.EscapeDataString(holding)}");
@@ -122,20 +122,31 @@ public sealed class GrantedScopeSpec(GrantedScopeFixture host) : IClassFixture<G
     private static string? ScopeOf(string token) => Read(token).Claims.SingleOrDefault(claim => claim.Type == "scope")?.Value;
 
     [Fact]
-    public async Task A_code_flow_token_is_judged_as_its_persons_cookie_and_a_scope_it_asked_for_opens_nothing()
+    public async Task A_code_flow_token_carries_no_role_of_its_person_unless_its_client_is_granted_it_and_a_scope_it_asked_for_opens_nothing()
     {
         var (browser, token) = await Approved("scope-walk", "notes.read");
         using var _ = browser;
 
         ScopeOf(token).Should().BeNull("the person holds no scope");
 
-        // The person is an admin: a role opens the same door to the token and to their cookie.
+        // The person is an admin and their cookie opens the role's door; a token issued to a client acting for them does not.
         (await browser.PostAsync("/test/scope/admin", null, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await host.Route(token, "/test/scope/admin")).Should().Be(HttpStatusCode.OK);
+        (await host.Route(token, "/test/scope/admin")).Should().Be(HttpStatusCode.Forbidden);
 
         // A scope is held by neither.
         (await browser.PostAsync("/test/scope/scoped", null, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await host.Route(token, "/test/scope/scoped")).Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_code_flow_token_carries_the_role_its_client_is_granted_that_the_person_holds()
+    {
+        var (browser, token) = await Approved("scope-role", "notes.read", delegatedRoles: ["admin", "auditor"]);
+        using var _ = browser;
+
+        (await host.Route(token, "/test/scope/admin")).Should().Be(HttpStatusCode.OK);
+        Read(token).Claims.Where(claim => claim.Type == "role" || claim.Type.EndsWith("/role")).Select(claim => claim.Value)
+            .Should().BeEquivalentTo(new[] { "admin" },"a role the client may carry but the person does not hold is never added");
     }
 
     /// <summary>D6: any signed-in person could approve their own consent for any scope, and the gate read it as held.</summary>

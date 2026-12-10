@@ -14,6 +14,14 @@ namespace Koan.Data.Connector.Redis.Tests.Specs;
 /// </summary>
 public sealed class RedisAutoDiscoverySpec
 {
+    private sealed class DevelopmentHost : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Development";
+        public string ApplicationName { get; set; } = "RedisAutoDiscoverySpec";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
     [Fact]
     public async Task Auto_probes_the_well_known_local_address()
     {
@@ -22,6 +30,8 @@ public sealed class RedisAutoDiscoverySpec
         var context = new DiscoveryContext
         {
             OrchestrationMode = OrchestrationMode.Standalone,
+            // The well-known local address is adopted without consent only outside Production; a host names its environment.
+            Environment = new DevelopmentHost(),
             HealthCheckTimeout = TimeSpan.FromSeconds(2)
         };
 

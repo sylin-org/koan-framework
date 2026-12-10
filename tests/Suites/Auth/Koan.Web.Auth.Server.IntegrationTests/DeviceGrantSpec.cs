@@ -147,7 +147,7 @@ public sealed class DeviceGrantSpec : IClassFixture<OAuthFlowFixture>
             approve.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             (await Error(approve)).Should().Be("unauthorized_client");
         }
-        (await DeviceCode.Get(deviceCode, Ct))!.Status.Should().Be(DeviceCode.StatusPending, "a refused approval decides nothing");
+        (await DeviceCode.Get(OAuthGrants.HashToken(deviceCode), Ct))!.Status.Should().Be(DeviceCode.StatusPending, "a refused approval decides nothing");
 
         using var poll = await Poll(browser, "device-revoked-pending", deviceCode);
         poll.StatusCode.Should().Be(HttpStatusCode.BadRequest);

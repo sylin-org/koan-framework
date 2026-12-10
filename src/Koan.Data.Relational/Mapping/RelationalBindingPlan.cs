@@ -731,8 +731,7 @@ public sealed class RelationalBoundModel<TEntity, TKey>
             if (prop is null ||
                 prop.GetMethod is null ||
                 prop.GetIndexParameters().Length > 0 ||
-                prop.GetCustomAttribute<NotMappedAttribute>(inherit: true) is not null ||
-                prop.GetCustomAttribute<IgnoreStorageAttribute>(inherit: true) is not null)
+                MemberFacts.Of(prop).IsIgnored)
                 return null;
             current = prop.PropertyType;
         }

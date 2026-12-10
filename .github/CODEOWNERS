@@ -1,0 +1,7 @@
+# Build, release and supply-chain surfaces require owner review.
+/.github/            @lbotinelly
+/scripts/            @lbotinelly
+/build/              @lbotinelly
+/Directory.*         @lbotinelly
+/global.json         @lbotinelly
+/SECURITY.md         @lbotinelly

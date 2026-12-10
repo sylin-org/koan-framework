@@ -7,7 +7,10 @@ using Koan.Core.Nodes;
 using Koan.Core.Routes;
 using Koan.Redis;
 using Koan.Redis.Options;
+using System.Net;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
@@ -37,6 +40,7 @@ internal sealed class RedisCommunicationAdapter : ICommunicationAdapter, IAdapte
     private readonly List<(ChannelMessageQueue Subscription, BoundedInbox Inbox)> _bound = [];
     private CommunicationNames? _names;
     private ISubscriber? _subscriber;
+    private int _advised;
 
     public RedisCommunicationAdapter(
         IOptions<RedisOptions> redis,
@@ -77,9 +81,35 @@ internal sealed class RedisCommunicationAdapter : ICommunicationAdapter, IAdapte
     public Task Open(CommunicationNames names, AdapterNode node, CancellationToken ct)
     {
         _names = names;
+        Advise(node.Route);
         // Resolved here, not injected: the backend's connections exist only once it has a route, which an elected node has.
         _subscriber = _services.GetRequiredService<IRedisConnectionProvider>().GetDefault().GetSubscriber();
         return Task.CompletedTask;
+    }
+
+    /// <summary>In Production, names the Redis endpoint host once when its connection is not TLS (<c>ssl=true</c>).</summary>
+    private void Advise(string? route)
+    {
+        if (string.IsNullOrWhiteSpace(route) || Interlocked.Exchange(ref _advised, 1) != 0) return;
+        ConfigurationOptions options;
+        try
+        {
+            options = ConfigurationOptions.Parse(route);
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException)
+        {
+            return;
+        }
+
+        var host = options.EndPoints.FirstOrDefault() switch
+        {
+            DnsEndPoint dns => dns.Host,
+            IPEndPoint ip => ip.Address.ToString(),
+            _ => "unknown"
+        };
+        BrokerTransportSecurity.Advise(
+            "Redis", host, options.Ssl,
+            _services.GetService<IHostEnvironment>(), _services.GetService<IConfiguration>(), _logger);
     }
 
     public async Task Bind(BoundQueue queue, DeliverySink sink, CancellationToken ct)

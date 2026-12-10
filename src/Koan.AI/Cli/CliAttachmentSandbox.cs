@@ -1,3 +1,5 @@
+using Koan.Core.Security;
+
 namespace Koan.AI.Cli;
 
 /// <summary>
@@ -20,8 +22,7 @@ public sealed class CliAttachmentSandbox : IDisposable
 
     public CliAttachmentSandbox(IReadOnlyList<AiAttachment>? attachments = null)
     {
-        SandboxDirectory = Path.Combine(Path.GetTempPath(), "koan-ai-cli-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(SandboxDirectory);
+        SandboxDirectory = PrivateTemp.Unique("koan-ai-cli");
 
         if (attachments is { Count: > 0 })
         {
@@ -48,7 +49,8 @@ public sealed class CliAttachmentSandbox : IDisposable
             var fileName = SanitizeFileName(attachment.FileName, attachment.MimeType, i + 1, usedNames);
             var fullPath = Path.Combine(SandboxDirectory, fileName);
 
-            File.WriteAllBytes(fullPath, attachment.Data);
+            using (var file = PrivateTemp.Create(fullPath, access: FileAccess.Write))
+                file.Write(attachment.Data);
             _files.Add(new CliSandboxedAttachment(
                 FullPath: fullPath,
                 FileName: fileName,

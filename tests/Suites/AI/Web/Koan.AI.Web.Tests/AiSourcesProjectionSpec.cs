@@ -73,9 +73,8 @@ public sealed class AiSourcesProjectionSpec
         described.GetProperty("transport").GetString().Should().Be("local");
         described.GetProperty("state").GetString().Should().Be("Ready");
         var route = described.GetProperty("routes").EnumerateArray().Should().ContainSingle().Subject;
-        route.EnumerateObject().Select(property => property.Name).Should().Equal(["route"],
-            "a source with one route is its node: the route carries no state of its own");
-        route.GetProperty("route").GetString().Should().Be(AiWebTestSources.MemberUrl("alpha"));
+        route.EnumerateObject().ToArray().Should().BeEmpty(
+            "a source with one route is its node: the route carries no state of its own, and never the URL it points at");
         Strings(described.GetProperty("capabilities")).Should().Contain([AiCapability.Chat, AiCapability.Embed]);
         described.GetProperty("baselinePriority").GetInt32().Should().Be(60);
         described.GetProperty("isSelected").GetBoolean().Should().BeTrue();

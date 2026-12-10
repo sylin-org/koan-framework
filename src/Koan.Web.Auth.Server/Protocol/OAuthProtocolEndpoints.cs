@@ -91,9 +91,10 @@ internal static class OAuthProtocolEndpoints
         if (options.RememberConsent && session is not null && Subject(session) is { } rememberedSub
             && await OAuthGrants.Remembers(rememberedSub, clientId, heldScopes, resource, now, ctx.RequestAborted))
         {
+            var rememberedCode = OpaqueToken.New();
             var remembered = new AuthorizationCode
             {
-                Id = OpaqueToken.New(),
+                Id = OAuthGrants.HashToken(rememberedCode),
                 ClientId = clientId,
                 RedirectUri = redirectUri,
                 CodeChallenge = challenge,
@@ -101,13 +102,14 @@ internal static class OAuthProtocolEndpoints
                 Subject = rememberedSub,
                 SubjectName = session.FindFirst(ClaimTypes.Name)?.Value ?? session.FindFirst(JwtRegisteredClaimNames.Name)?.Value,
                 SubjectEmail = session.FindFirst(ClaimTypes.Email)?.Value ?? session.FindFirst(JwtRegisteredClaimNames.Email)?.Value,
-                Roles = session.FindAll(ClaimTypes.Role).Select(c => c.Value).Distinct(StringComparer.Ordinal).ToList(),
+                Roles = client.RolesGrantedBy(RolesOf(session)),
                 GrantedScopes = heldScopes,
                 Remembered = true,
+                Ambient = ApprovingScope.Capture(ctx),
                 ExpiresUtc = now + options.AuthorizationCodeLifetime,
             };
             await remembered.Save(ctx.RequestAborted);
-            ctx.Response.Redirect(QueryHelpers.AddQueryString(redirectUri, BuildPairs(("code", remembered.Id), ("state", state))));
+            ctx.Response.Redirect(QueryHelpers.AddQueryString(redirectUri, BuildPairs(("code", rememberedCode), ("state", state))));
             return;
         }
 
@@ -124,6 +126,7 @@ internal static class OAuthProtocolEndpoints
             State = string.IsNullOrEmpty(state) ? null : state,
             Nonce = q["nonce"].ToString() is { Length: > 0 } n ? n : null,
             BrowserBinding = binding,
+            Ambient = ApprovingScope.Capture(ctx),
             Status = ConsentRequest.StatusPending,
             ExpiresUtc = now + options.ConsentRequestLifetime,
         };
@@ -176,14 +179,17 @@ internal static class OAuthProtocolEndpoints
         var consent = await ConsentRequest.Get(rid, ctx.RequestAborted);
         if (consent is not null)
         {
-            if (consent.IsExpired(now) || !consent.IsPending) { await JsonError(ctx, StatusCodes.Status404NotFound, "invalid_request", "Unknown or expired request."); return; }
+            if (consent.IsExpired(now) || !consent.IsPending || !ApprovingScope.Matches(ctx, consent.Ambient)) { await JsonError(ctx, StatusCodes.Status404NotFound, "invalid_request", "Unknown or expired request."); return; }
             if (!VerifyBinding(ctx, rid, consent)) { await JsonError(ctx, StatusCodes.Status403Forbidden, "invalid_request", "This request was not initiated by this browser."); return; }
+            // SEC-0033: the client is read again when the person decides, so one that lost the code grant mints no code.
+            if (await OAuthClient.Allowing(consent.ClientId, OAuthGrantTypes.AuthorizationCode, now, ctx.RequestAborted) is not { } consentClient) { await ClientRefused(ctx); return; }
             if (await RequireSession(ctx) is not { } consenting) return;
             var (sub, person) = consenting;
 
+            var rawCode = OpaqueToken.New();
             var code = new AuthorizationCode
             {
-                Id = OpaqueToken.New(),
+                Id = OAuthGrants.HashToken(rawCode),
                 ClientId = consent.ClientId,
                 RedirectUri = consent.RedirectUri,
                 CodeChallenge = consent.CodeChallenge,
@@ -191,8 +197,9 @@ internal static class OAuthProtocolEndpoints
                 Subject = sub,
                 SubjectName = person.FindFirst(ClaimTypes.Name)?.Value ?? person.FindFirst(JwtRegisteredClaimNames.Name)?.Value,
                 SubjectEmail = person.FindFirst(ClaimTypes.Email)?.Value ?? person.FindFirst(JwtRegisteredClaimNames.Email)?.Value,
-                Roles = person.FindAll(ClaimTypes.Role).Select(c => c.Value).Distinct(StringComparer.Ordinal).ToList(),
+                Roles = consentClient.RolesGrantedBy(RolesOf(person)),
                 GrantedScopes = Granted(consent.Scope, person),
+                Ambient = consent.Ambient,
                 ExpiresUtc = now + options.AuthorizationCodeLifetime,
             };
             await code.Save(ctx.RequestAborted);
@@ -200,17 +207,17 @@ internal static class OAuthProtocolEndpoints
             await consent.Save(ctx.RequestAborted);
             ClearBinding(ctx, rid);
 
-            await WriteRedirectResult(ctx, QueryHelpers.AddQueryString(consent.RedirectUri, BuildPairs(("code", code.Id), ("state", consent.State))));
+            await WriteRedirectResult(ctx, QueryHelpers.AddQueryString(consent.RedirectUri, BuildPairs(("code", rawCode), ("state", consent.State))));
             return;
         }
 
         // Device flow (user_code). No browser binding (the verifying browser is NOT the device) — the auth session
         // is the authority; rate-limited against user_code brute force (D8).
         if (!await RateLimitUserCode(ctx, options, now)) return;
-        var device = await ConsentPage.FindPendingDevice(rid, now, ctx.RequestAborted);
+        var device = await ConsentPage.FindPendingDevice(ctx, rid, now, ctx.RequestAborted);
         if (device is null) { await JsonError(ctx, StatusCodes.Status404NotFound, "invalid_request", "Unknown or expired request."); return; }
         // SEC-0024: the client must still be allowed the device grant when the person decides, not only when it asked.
-        if (!await OAuthClient.Allows(device.ClientId, OAuthGrantTypes.DeviceCode, now, ctx.RequestAborted)) { await DeviceGrantRefused(ctx); return; }
+        if (await OAuthClient.Allowing(device.ClientId, OAuthGrantTypes.DeviceCode, now, ctx.RequestAborted) is not { } deviceClient) { await DeviceGrantRefused(ctx); return; }
         if (await RequireSession(ctx) is not { } signedIn) return;
         var (subject, approver) = signedIn;
 
@@ -218,7 +225,7 @@ internal static class OAuthProtocolEndpoints
         device.Subject = subject;
         device.SubjectName = approver.FindFirst(ClaimTypes.Name)?.Value ?? approver.FindFirst(JwtRegisteredClaimNames.Name)?.Value;
         device.SubjectEmail = approver.FindFirst(ClaimTypes.Email)?.Value ?? approver.FindFirst(JwtRegisteredClaimNames.Email)?.Value;
-        device.Roles = approver.FindAll(ClaimTypes.Role).Select(c => c.Value).Distinct(StringComparer.Ordinal).ToList();
+        device.Roles = deviceClient.RolesGrantedBy(RolesOf(approver));
         device.GrantedScopes = Granted(device.Scope, approver);
         await device.Save(ctx.RequestAborted);
 
@@ -249,7 +256,7 @@ internal static class OAuthProtocolEndpoints
         }
 
         if (!await RateLimitUserCode(ctx, options, now)) return;
-        var device = await ConsentPage.FindPendingDevice(rid, now, ctx.RequestAborted);
+        var device = await ConsentPage.FindPendingDevice(ctx, rid, now, ctx.RequestAborted);
         if (device is null) { await JsonError(ctx, StatusCodes.Status404NotFound, "invalid_request", "Unknown or expired request."); return; }
         // SEC-0028: a person decides a device request either way, so every outcome the done page reads names them.
         if (await RequireSession(ctx) is not { } denying) return;
@@ -279,7 +286,7 @@ internal static class OAuthProtocolEndpoints
         var now = ctx.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
         var codeValue = form["code"].ToString();
-        var code = string.IsNullOrEmpty(codeValue) ? null : await AuthorizationCode.Get(codeValue, ctx.RequestAborted);
+        var code = string.IsNullOrEmpty(codeValue) ? null : await AuthorizationCode.Get(OAuthGrants.HashToken(codeValue), ctx.RequestAborted);
         if (code is null)
         {
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "Unknown authorization code.");
@@ -301,7 +308,17 @@ internal static class OAuthProtocolEndpoints
             return;
         }
 
-        if (await Current(ctx, new GrantedIdentity(code.Subject, code.SubjectName, code.SubjectEmail, code.Roles, code.GrantedScopes)) is not { } id) return;
+        // SEC-0033: a code is redeemed in the ambient (tenant) it was approved in, so it mints no grant anywhere else.
+        if (!ApprovingScope.Matches(ctx, code.Ambient))
+        {
+            await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "Authorization code does not match this redemption.");
+            return;
+        }
+        // The client is read again before the code is spent: one removed, expired, or no longer allowed the code grant
+        // redeems nothing it was issued earlier.
+        if (!await OAuthClient.Allows(code.ClientId, OAuthGrantTypes.AuthorizationCode, now, ctx.RequestAborted)) { await ClientRefused(ctx); return; }
+
+        if (await Current(ctx, code.ClientId, new GrantedIdentity(code.Subject, code.SubjectName, code.SubjectEmail, code.Roles, code.GrantedScopes)) is not { } id) return;
 
         // D4 single-use — atomic claim: delete-by-id is atomic on every adapter, so exactly one of any concurrent
         // redemptions wins (no read-check-write double-spend). The loser sees the row already gone.
@@ -321,14 +338,16 @@ internal static class OAuthProtocolEndpoints
         var now = ctx.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
         var deviceCodeValue = form["device_code"].ToString();
-        var device = string.IsNullOrEmpty(deviceCodeValue) ? null : await DeviceCode.Get(deviceCodeValue, ctx.RequestAborted);
+        var device = string.IsNullOrEmpty(deviceCodeValue) ? null : await DeviceCode.Get(OAuthGrants.HashToken(deviceCodeValue), ctx.RequestAborted);
         if (device is null)
         {
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "Unknown device_code.");
             return;
         }
-        // RFC 8628 §3.4 — the token request must present the same client_id as the device authorization request.
-        if (!string.Equals(form["client_id"].ToString(), device.ClientId, StringComparison.Ordinal))
+        // RFC 8628 §3.4 — the token request must present the same client_id as the device authorization request, and
+        // (SEC-0033) arrive in the ambient (tenant) the request was made in.
+        if (!string.Equals(form["client_id"].ToString(), device.ClientId, StringComparison.Ordinal)
+            || !ApprovingScope.Matches(ctx, device.Ambient))
         {
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "client_id does not match the device authorization.");
             return;
@@ -370,7 +389,7 @@ internal static class OAuthProtocolEndpoints
                 return;
         }
 
-        if (await Current(ctx, new GrantedIdentity(device.Subject ?? "", device.SubjectName, device.SubjectEmail, device.Roles, device.GrantedScopes)) is not { } id) return;
+        if (await Current(ctx, device.ClientId, new GrantedIdentity(device.Subject ?? "", device.SubjectName, device.SubjectEmail, device.Roles, device.GrantedScopes)) is not { } id) return;
 
         // Single-use — atomic claim (delete-by-id), so concurrent polls of an approved device can't double-issue.
         if (!await device.Remove(ctx.RequestAborted))
@@ -401,8 +420,7 @@ internal static class OAuthProtocolEndpoints
         // OAuth 2.1 §4.3.1 — a replayed (already-rotated) token is reuse: revoke the whole family + the grant.
         if (rt.Rotated)
         {
-            await OAuthGrants.RevokeFamily(rt.FamilyId, ctx.RequestAborted);
-            await OAuthGrants.RevokeGrant(rt.GrantId, ctx.RequestAborted);
+            await RevokeReplayed(ctx, rt);
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "Refresh token reuse detected; the session has been revoked.");
             return;
         }
@@ -411,17 +429,22 @@ internal static class OAuthProtocolEndpoints
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "Refresh token has expired.");
             return;
         }
-        // No client substitution; the backing grant must still be live (revocation fails closed).
+        // No client substitution; the family refreshes only in the ambient (tenant) it was approved in; the backing grant
+        // must still be live (revocation fails closed).
         if (!string.Equals(form["client_id"].ToString(), rt.ClientId, StringComparison.Ordinal)
+            || !ApprovingScope.Matches(ctx, rt.Ambient)
             || !await OAuthGrants.GrantLive(rt.GrantId, now, ctx.RequestAborted))
         {
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "The grant is no longer valid.");
             return;
         }
+        // SEC-0033: the client is read again before the token is spent, so removing or expiring it ends its families at
+        // their next refresh. A refresh is allowed to a client that may use a grant that issues one.
+        if (!await OAuthClient.IssuesRefresh(rt.ClientId, now, ctx.RequestAborted)) { await ClientRefused(ctx); return; }
 
         // Before rotation: a refused token is not spent, so an agent refused while its person is timed out resumes when the
         // time-out ends, and a store that cannot answer costs the client nothing.
-        if (await Current(ctx, new GrantedIdentity(rt.Subject, rt.SubjectName, rt.SubjectEmail, rt.Roles, rt.GrantedScopes)) is not { } id) return;
+        if (await Current(ctx, rt.ClientId, new GrantedIdentity(rt.Subject, rt.SubjectName, rt.SubjectEmail, rt.Roles, rt.GrantedScopes)) is not { } id) return;
 
         // OAuth 2.1 §4.3.1 — atomic rotation: replace only if still unrotated on a fresh copy so the in-memory store
         // snapshot is never aliased before the conditional replace evaluates.
@@ -437,13 +460,13 @@ internal static class OAuthProtocolEndpoints
             Roles = [.. rt.Roles],
             GrantedScopes = [.. rt.GrantedScopes],
             GrantId = rt.GrantId,
+            Ambient = rt.Ambient,
             Rotated = true,
             ExpiresUtc = rt.ExpiresUtc,
         };
         if (!await rotated.ReplaceIf(stored => !stored.Rotated, ct: ctx.RequestAborted))
         {
-            await OAuthGrants.RevokeFamily(rt.FamilyId, ctx.RequestAborted);
-            await OAuthGrants.RevokeGrant(rt.GrantId, ctx.RequestAborted);
+            await RevokeReplayed(ctx, rt);
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant",
                 "Refresh token reuse detected; the session has been revoked.");
             return;
@@ -474,7 +497,7 @@ internal static class OAuthProtocolEndpoints
     /// subject who may not act gets no token: writes <c>invalid_grant</c> and answers null. The reason stays the
     /// application's; a client learns only that the grant no longer works.
     /// </summary>
-    private static async Task<GrantedIdentity?> Current(HttpContext ctx, GrantedIdentity captured)
+    private static async Task<GrantedIdentity?> Current(HttpContext ctx, string clientId, GrantedIdentity captured)
     {
         var standing = await ctx.RequestServices.GetRequiredService<SubjectStandings>().Of(captured.Subject, ctx.RequestAborted);
         if (standing is null) return captured;
@@ -484,12 +507,20 @@ internal static class OAuthProtocolEndpoints
             return null;
         }
 
-        return captured with
+        // A delegated token carries, of the roles its person holds now, only those the client is registered to carry: a role
+        // they lost is gone, one they gained arrives only when the client names it, and a client that names none carries none.
+        var current = captured.Roles;
+        if (standing.Roles is { } roles)
         {
-            Name = standing.Name ?? captured.Name,
-            Roles = standing.Roles is { } roles ? [.. roles.Order(StringComparer.Ordinal)] : captured.Roles,
-        };
+            var client = await OAuthClient.Get(clientId, ctx.RequestAborted);
+            current = client is null ? [] : [.. client.RolesGrantedBy(roles).Order(StringComparer.Ordinal)];
+        }
+
+        return captured with { Name = standing.Name ?? captured.Name, Roles = current };
     }
+
+    private static IEnumerable<string> RolesOf(ClaimsPrincipal person)
+        => person.FindAll(ClaimTypes.Role).Select(c => c.Value);
 
     private static async Task IssueTokens(HttpContext ctx, AuthServerOptions options, GrantedIdentity id,
         string clientId, string resource, string familyId, string grantId, DateTimeOffset now)
@@ -532,6 +563,7 @@ internal static class OAuthProtocolEndpoints
                 Roles = id.Roles,
                 GrantedScopes = id.Scopes,
                 GrantId = grantId,
+                Ambient = ApprovingScope.Capture(ctx),
                 ExpiresUtc = now + options.RefreshTokenLifetime,
             };
             await refresh.Save(ctx.RequestAborted);
@@ -599,6 +631,8 @@ internal static class OAuthProtocolEndpoints
             scopes,
             resource = pending.Resource,
             user_code = pending.UserCode,
+            // A device request is not the person's browser: when it was made and from where is how they recognise it.
+            requested = pending.UserCode is null ? null : new { at = pending.RequestedUtc, address = pending.RequesterAddress },
             user = new { loggedIn = await Session(ctx) is not null },
             providers,
         }, cancellationToken: ctx.RequestAborted);
@@ -613,6 +647,20 @@ internal static class OAuthProtocolEndpoints
 
     private static Task TooManyAttempts(HttpContext ctx)
         => JsonError(ctx, StatusCodes.Status429TooManyRequests, "slow_down", "Too many verification attempts.");
+
+    /// <summary>
+    /// Reuse revokes the whole family, and the grant behind it where it lives: the grant is the ambient's (tenant's) row, so
+    /// it is removed inside the ambient the family was approved in, whichever request replayed the token (SEC-0033).
+    /// </summary>
+    private static async Task RevokeReplayed(HttpContext ctx, RefreshToken replayed)
+    {
+        await OAuthGrants.RevokeFamily(replayed.FamilyId, ctx.RequestAborted);
+        using (ApprovingScope.Enter(ctx, replayed.Ambient))
+            await OAuthGrants.RevokeGrant(replayed.GrantId, ctx.RequestAborted);
+    }
+
+    private static Task ClientRefused(HttpContext ctx)
+        => JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_client", "Unknown client, or one no longer allowed this grant.");
 
     private static Task DeviceGrantRefused(HttpContext ctx)
         => JsonError(ctx, StatusCodes.Status400BadRequest, "unauthorized_client", DeviceGrantRefusal);

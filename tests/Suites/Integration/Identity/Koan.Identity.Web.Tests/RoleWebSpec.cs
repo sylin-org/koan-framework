@@ -27,6 +27,7 @@ public sealed class RoleWebSpec
         try
         {
             using var host = await Start(database);
+            await Administer(host, "operator:web");
             using var client = host.GetTestClient();
             client.BaseAddress = new Uri("http://localhost");
             (await client.GetAsync("/api/identity/roles/descriptor")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -76,6 +77,7 @@ public sealed class RoleWebSpec
         try
         {
             using var host = await Start(database, new() { ["Koan:Identity:Roles:MaxRolesPerPerson"] = "1" });
+            await Administer(host, "operator:web");
             using var client = host.GetTestClient();
             client.BaseAddress = new Uri("http://localhost");
             Authorize(client, "operator:web", true);
@@ -99,6 +101,7 @@ public sealed class RoleWebSpec
         {
             // A configuration still naming a removed bound starts and bounds nothing.
             using var host = await Start(database, new() { ["Koan:Identity:Roles:MaxOverwritesPerSubject"] = "1" });
+            await Administer(host, "operator:web");
             using var client = host.GetTestClient();
             client.BaseAddress = new Uri("http://localhost");
             const string resource = "tangent/the workshop";
@@ -140,6 +143,76 @@ public sealed class RoleWebSpec
             (await client.GetStringAsync($"/api/identity/overwrites{query}")).Should().NotContain("person:web");
         }
         finally { if (File.Exists(database)) File.Delete(database); }
+    }
+
+    [Fact]
+    public async Task The_operator_plane_enforces_the_role_hierarchy_in_every_route()
+    {
+        var database = Path.Combine(Path.GetTempPath(), $"koan-role-hierarchy-web-{Guid.CreateVersion7():n}.db");
+        try
+        {
+            using var host = await Start(database);
+            var roles = host.Services.GetRequiredService<RoleCollection>();
+            await roles.Define("role:low", "Low", ["global:post"]);
+            await roles.Define("role:lead", "Lead", ["global:post"]);
+            await roles.Define("role:boss", "Boss", ["global:post"]);
+            await roles.Add("role:lead", "operator:lead");
+            await roles.Add("role:low", "person:newbie");
+            await roles.Add("role:lead", "person:peer");
+            await roles.Add("role:boss", "person:boss");
+            using var client = host.GetTestClient();
+            client.BaseAddress = new Uri("http://localhost");
+            Authorize(client, "operator:lead", true);
+
+            // Roles: only below the caller's highest, and only for people whose roles are below it too.
+            (await client.PutAsync("/api/identity/roles/role:low/members/person:other", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            var own = await client.PutAsync("/api/identity/roles/role:lead/members/person:other", null);
+            own.StatusCode.Should().Be(HttpStatusCode.Forbidden, "nobody manages their own highest role");
+            (await own.Content.ReadAsStringAsync()).Should().Contain("not below your highest role");
+            (await client.PutAsync("/api/identity/roles/role:boss/members/person:other", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PutAsync("/api/identity/roles/role:low/members/person:peer", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden, "the person holds a role the caller does not manage");
+            (await client.PutAsync("/api/identity/roles/role:low/members/person:boss", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.DeleteAsync("/api/identity/roles/role:boss/members/person:boss")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.DeleteAsync("/api/identity/roles/role:low/members/person:newbie")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var grant = new { name = "Boss", permissions = new[] { RoleTokens.Administrator } };
+            (await client.PutAsJsonAsync("/api/identity/roles/role:boss", grant)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            using (var patch = new HttpRequestMessage(HttpMethod.Patch, "/api/identity/roles/role:lead") { Content = JsonContent.Create(grant) })
+                (await client.SendAsync(patch)).StatusCode.Should().Be(HttpStatusCode.Forbidden, "nobody manages their own highest role");
+            (await client.DeleteAsync("/api/identity/roles/role:boss")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PutAsJsonAsync("/api/identity/roles/role:made", new { name = "Made", permissions = new[] { "global:post" } }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+            (await roles.Get("role:made"))!.Position.Should().BeLessThan((await roles.Get("role:lead"))!.Position, "a role the caller defines is placed below their highest");
+
+            // Access: the same rule on the person-centred grant and revoke.
+            (await client.PostAsJsonAsync("/api/identity/admin/identities/person:other/access/roles", new { roleKey = "role:boss" }))
+                .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.DeleteAsync("/api/identity/admin/identities/person:boss/access/roles/role:boss")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PostAsJsonAsync("/api/identity/admin/identities/person:other/access/roles", new { roleKey = "role:made" }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            // Overwrites: a role or a person the caller manages.
+            const string query = "?resource=tangent%2Fhierarchy";
+            var allow = new { allow = new[] { "global:post" } };
+            (await client.PutAsJsonAsync($"/api/identity/overwrites/role/role:boss{query}", allow)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PutAsJsonAsync($"/api/identity/overwrites/person/person:boss{query}", allow)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PutAsJsonAsync($"/api/identity/overwrites/role/role:made{query}", allow)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await client.DeleteAsync($"/api/identity/overwrites/role/role:boss{query}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.DeleteAsync($"/api/identity/overwrites/role/role:made{query}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            // An operator who holds no ranked role manages nothing.
+            Authorize(client, "operator:flat", true);
+            (await client.PutAsync("/api/identity/roles/role:low/members/person:other", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PutAsJsonAsync("/api/identity/roles/role:flat", new { name = "Flat", permissions = Array.Empty<string>() }))
+                .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+        finally { if (File.Exists(database)) File.Delete(database); }
+    }
+
+    private static async Task Administer(IHost host, string person)
+    {
+        var roles = host.Services.GetRequiredService<RoleCollection>();
+        await roles.Define("role:seed-administrator", "Seed administrator", [RoleTokens.Administrator]);
+        await roles.Add("role:seed-administrator", person);
     }
 
     private static async Task<IHost> Start(string database, Dictionary<string, string?>? settings = null)

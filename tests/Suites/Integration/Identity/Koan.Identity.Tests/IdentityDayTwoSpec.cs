@@ -186,7 +186,7 @@ public sealed class IdentityDayTwoSpec
         var access = new IdentityAccessController(
             scope.ServiceProvider.GetRequiredService<Koan.Identity.Access.EffectiveAccessResolver>(),
             scope.ServiceProvider.GetRequiredService<Koan.Identity.Access.AccessExplainer>(),
-            _fx.Services.GetRequiredService<Koan.Identity.Roles.RoleCollection>());
+            _fx.Services.GetRequiredService<Koan.Identity.Roles.RoleAdministration>());
         access.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = impersonatingOperator } };
         ((await access.Grant("anyone", new IdentityAccessController.GrantRequest("koan:admin"), default)).Result as ObjectResult)?.StatusCode.Should().Be(403, "role grant is guarded while impersonating");
     }
@@ -204,6 +204,8 @@ public sealed class IdentityDayTwoSpec
         await roles.Add($"role:parity-reader:{suffix}", target);
         await roles.Define($"role:parity-operator:{suffix}", "Operator", ["global:operate"]);
         await roles.Add($"role:parity-operator:{suffix}", actor);
+        // An impersonation session is valid only while its operator still holds the operator role.
+        await new IdentityRoleTestClient(roles).Grant(actor, IdentityRoles.Operator);
         try
         {
             // The implicit roles exist with permissions: their permissions reach the bag, never a role claim.
@@ -238,6 +240,7 @@ public sealed class IdentityDayTwoSpec
         }
         finally
         {
+            await roles.Remove(IdentityRoles.Operator, actor);
             await roles.Delete(RoleTokens.Everyone);
             await roles.Delete(RoleTokens.Authenticated);
         }
@@ -254,12 +257,16 @@ public sealed class IdentityDayTwoSpec
         var impersonating = WithRole(ImpersonationClaims.BuildImpersonatedIdentity($"guard-target:{suffix}", $"guard-op:{suffix}"), IdentityRoles.Operator);
         var operatorPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, $"guard-op:{suffix}"), new Claim(ClaimTypes.Role, IdentityRoles.Operator)], "test"));
-        RoleManagementController RoleRoutes(ClaimsPrincipal user) => WithUser(new RoleManagementController(roles, options), user);
-        PermissionOverwriteController OverwriteRoutes(ClaimsPrincipal user) => WithUser(new PermissionOverwriteController(roles), user);
+        var administration = _fx.Services.GetRequiredService<RoleAdministration>();
+        // The operator plane enforces the role hierarchy, so the operator administers through a server role.
+        await roles.Define($"role:guard-admin:{suffix}", "Guard administrator", [RoleTokens.Administrator]);
+        await roles.Add($"role:guard-admin:{suffix}", $"guard-op:{suffix}");
+        RoleManagementController RoleRoutes(ClaimsPrincipal user) => WithUser(new RoleManagementController(roles, administration, options), user);
+        PermissionOverwriteController OverwriteRoutes(ClaimsPrincipal user) => WithUser(new PermissionOverwriteController(roles, administration), user);
         using var scope = _fx.Services.CreateScope();
         IdentityAccessController AccessRoutes(ClaimsPrincipal user) => WithUser(new IdentityAccessController(
             scope.ServiceProvider.GetRequiredService<EffectiveAccessResolver>(),
-            scope.ServiceProvider.GetRequiredService<AccessExplainer>(), roles), user);
+            scope.ServiceProvider.GetRequiredService<AccessExplainer>(), administration), user);
         var save = new RoleManagementController.SaveRoleRequest("Guarded", ["global:post"]);
         var deny = new PermissionOverwriteController.SaveOverwriteRequest(null, ["global:post"]);
 

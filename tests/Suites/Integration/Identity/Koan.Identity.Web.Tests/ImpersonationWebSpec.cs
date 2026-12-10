@@ -127,7 +127,8 @@ public sealed class ImpersonationWebSpec
             using (var restoredAdminReq = WithCookie(HttpMethod.Get, "/api/identity/admin/identities", restoredOpCookie))
                 (await client.SendAsync(restoredAdminReq)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // If the operator is stripped of IdentityRoles.Operator while impersonating, Stop forbids (403) and revokes the session.
+            // If the operator is stripped of IdentityRoles.Operator while impersonating, the cookie is rejected on the very next
+            // request (the actor's standing is re-read per request), so Stop is never reached and the session is dead.
             string secondImpersonationCookie;
             using (var secondStartReq = WithCookie(HttpMethod.Post, $"/api/identity/admin/impersonation/{grantId}/start", restoredOpCookie))
             {
@@ -139,7 +140,7 @@ public sealed class ImpersonationWebSpec
             await roles.Remove(IdentityRoles.Operator, opId);
 
             using (var strippedStopReq = WithCookie(HttpMethod.Post, "/api/identity/admin/impersonation/stop", secondImpersonationCookie))
-                (await client.SendAsync(strippedStopReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+                (await client.SendAsync(strippedStopReq)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
             using (var strippedReplayReq = WithCookie(HttpMethod.Get, "/api/identity/me", secondImpersonationCookie))
                 (await client.SendAsync(strippedReplayReq)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);

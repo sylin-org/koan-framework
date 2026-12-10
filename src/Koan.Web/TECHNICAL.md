@@ -414,6 +414,38 @@ delete takes the method its `_method` names. `EntityEndpointService.Hold` answer
 with `Answers.NeverRan`, the `Retry-After` set on the request context's headers, which REST copies to the response and the MCP edge
 carries.
 
+## Closed by default for framework and exempt Entities
+
+`AccessGateCache.Compile(Type)` is the one place an Entity's gate is decided, and every projection reads it through
+`IAccessGateCache.GetOrCompile` and `IEntityGate.Admit` (REST, MCP, SSE, analytics, audit, media, exposure facts). Its last
+rung is `AccessGate.Open`, except for an Entity `AccessGateCache.ClosedUnlessDeclared` names: `IAmbientExempt` (inherited) or
+`[FrameworkEntity]` on the type or any base type. It reads the type, never the descriptor: `EntityPolicy.IsFramework` is the
+type's own declaration (the storage shield is not inherited, DATA-0183), and a descriptor the data layer refuses to build
+must not turn a framework Entity open. Such an Entity with no `EntityAccess<T>`
+realization, no `[Access]` and no floor attribute of its own compiles to `AccessGate.Closed`: every action, including one no
+entry names (`AccessGate.Otherwise`), is `ActionGate.Closed`, a single `AccessBag.Never` no principal satisfies. The evaluator
+forbids it with `AccessGateEvaluator.ClosedReason`, `Describe` states it as `ExposureGate.Closed`, and
+`EntityFloorAuthorizationProvider` does not consult `AgentGrant`s for it. A controller's bare `[Authorize]` (SEC-0043 floor) is
+not a declaration for these Entities. Nothing is checked at the registration seams (SEC-0046).
+
+`AccessGateRegistrar.Validate(EntityAccessRegistry)` refuses the host when a concrete Entity's `[Access]`, declared or
+inherited, names `owner` and the registry holds no realization for it; the failure joins the aggregated boot exception.
+
+## One gate per Entity family (SEC-0047)
+
+`AccessGateCache.DeclarationOwner(Type)` names whose declarations decide a type's gate: the Entity family root
+(`EntityDescriptor.RootType`), else the type itself (a non-Entity, an open generic, or a descriptor the data layer refuses).
+The compile reads each type's own declaration from that owner up its base chain (`inherit: false`): its `[Access]` for the
+actions it names over its own lowered floor sugar (`[AllowAnonymous]`, `[Authorize]`, `[RequireScope]`) for the rest. The
+types' declarations combine per action with the cache's `Both()`: strictest wins, so neither a derived `[Access]` nor a derived
+`[AllowAnonymous]` opens what its base closed (`Both()` of an anyone bag and a requirement is the requirement). Within one type
+`[AllowAnonymous]` still takes ASP.NET's precedence over that type's `[Authorize]`. A controller's bare `[Authorize]` fills only
+the actions no type in the chain names. A variant's gate is therefore its root's; a type below its root that declares `[Access]`, `[Authorize]`,
+`[AllowAnonymous]` or `[RequireScope]` of its own is refused with an `AccessGateException` naming the root, which
+`AccessGateRegistrar.Validate` aggregates at boot (it now discovers `[AllowAnonymous]` on an Entity as well). A variant that
+needs a different coarse gate states it in an `EntityAccess<TVariant>` realization, which keeps its precedence.
+`[Mcp]` exposure is not changed by this rule.
+
 ## Property access admission
 
 `AccessGateCache` compiles property read/write/all using the existing parser. `remove` and row
@@ -505,3 +537,19 @@ values return through the guarded serializer; retained unprepared governed exten
 EntityController.DefaultCollectionView belongs only to collection initialization when the caller omits
 a nonempty view. EntitySummaryController supplies summary before shared hooks. Explicit view=full,
 keyed/model responses and their headers retain the existing full behavior.
+
+## Wire writes and the trust Data leaves to code
+
+Two decisions Data leaves to trusted in-process code are made at the shared entity endpoint, so HTTP, MCP and every
+other projection of it inherit them:
+
+- **Restoring a soft-deleted row needs Remove.** A write (`Upsert`, `UpsertMany`) whose identity has no visible row but
+  does have a `[SoftDelete]` row hidden under it (`SoftDeleted.Find`, Koan.Data.SoftDelete) would clear `__deleted`.
+  The caller is admitted only when also admitted for the remove action on that row (its remove bound included); a
+  caller with only write gets the remove gate's refusal, a row outside its remove bound reads as absent. In-process
+  `Restore()` and `Save()` are unchanged. Koan.Web references Koan.Data.SoftDelete for this one question.
+- **A body's `__koan_type` is a write of that variant.** The discriminator picks the variant a wire body
+  materializes as. A body naming no discriminator, or the route's own type, follows the route's gate. A body naming
+  another type is admitted only when the `IAuthorize` ladder admits the caller to write that variant type; otherwise it
+  is refused with that decision before anything is stored. The check covers `Upsert` and `UpsertMany`; patch already
+  protects the discriminator.

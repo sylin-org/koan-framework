@@ -40,7 +40,9 @@ Static assets live below `/mcp/explorer/`. The base follows `Koan:Mcp:HttpRoute`
 
 ## Production posture
 
-Explorer defaults off in production and containers. Enable it deliberately and choose at least one access-map gate:
+Explorer defaults on in Development only; every other environment (Staging, Production, containers) leaves it off
+until `Koan:Mcp:Explorer:Enabled` is `true`. Disabled, the console HTML, `map.json`, assets and try-it all answer 404.
+Enable it deliberately and choose at least one access-map gate:
 
 ```json
 {
@@ -56,7 +58,9 @@ Explorer defaults off in production and containers. Enable it deliberately and c
 ```
 
 `AdminScope` is the scope-based alternative to `AdminRole`. The caller-specific map remains safe for anonymous
-description; try-it requires an authenticated caller. The privileged access map is Development-only unless one of
+description; try-it requires an authenticated caller and the same Host and Origin guard as the MCP transport (the
+application's own address, a loopback name, or an origin listed in `Koan:Mcp:AllowedOrigins`; otherwise 403
+`origin_not_allowed`). The privileged access map is Development-only unless one of
 the configured admin gates succeeds, and returns 404 otherwise.
 
 ## Guarantees and boundaries

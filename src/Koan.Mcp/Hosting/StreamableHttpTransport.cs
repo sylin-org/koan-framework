@@ -1,12 +1,16 @@
 using System;
+using System.Buffers;
 using System.IO;
+using System.Net;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using Koan.Core;
 using Koan.Mcp.Execution;
+using Koan.Mcp.Infrastructure;
 using Koan.Mcp.Options;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
@@ -38,6 +42,7 @@ public sealed class StreamableHttpTransport
     private readonly McpRpcDispatcher _dispatcher;
     private readonly IOptionsMonitor<McpServerOptions> _options;
     private readonly ILogger<StreamableHttpTransport> _logger;
+    private readonly SemaphoreSlim? _gate;
 
     public StreamableHttpTransport(
         McpServer server,
@@ -49,6 +54,9 @@ public sealed class StreamableHttpTransport
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        // The limiter is sized once, when the singleton transport is built; the timeout is read per call.
+        var concurrent = options.CurrentValue.MaxConcurrentCalls;
+        _gate = concurrent > 0 ? new SemaphoreSlim(concurrent, concurrent) : null;
     }
 
     /// <summary>
@@ -89,7 +97,13 @@ public sealed class StreamableHttpTransport
         }
 
         // 2025-06-18 removed batching: the body is a single JSON-RPC message.
-        var (parsed, payload) = await ReadJsonBody(context);
+        var (parsed, payload, tooLarge) = await ReadJsonBody(context, options);
+        if (tooLarge)
+        {
+            await Refuse(context, StatusCodes.Status413PayloadTooLarge, ServerError,
+                $"A JSON-RPC message is at most {options.MaxRequestBodyBytes} bytes ({ConfigurationConstants.FullKey(ConfigurationConstants.Keys.MaxRequestBodyBytes)}).");
+            return;
+        }
         if (!parsed)
         {
             await Refuse(context, StatusCodes.Status400BadRequest, ParseError, "The body is not valid JSON.");
@@ -115,7 +129,35 @@ public sealed class StreamableHttpTransport
             return;
         }
 
-        var response = await _dispatcher.Dispatch(envelope, RequestPrincipal(context), _server.CreateHandler(), context.RequestAborted);
+        // Dispatch is bounded by wall clock and, when configured, by how many run at once.
+        if (_gate is not null && !await _gate.WaitAsync(0, context.RequestAborted))
+        {
+            context.Response.Headers.RetryAfter = "1";
+            await Refuse(context, StatusCodes.Status429TooManyRequests, ServerError,
+                $"At most {options.MaxConcurrentCalls} calls run at once ({ConfigurationConstants.FullKey(ConfigurationConstants.Keys.MaxConcurrentCalls)}).");
+            return;
+        }
+
+        JsonObject? response;
+        try
+        {
+            using var bound = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            if (options.CallTimeoutSeconds > 0) bound.CancelAfter(TimeSpan.FromSeconds(options.CallTimeoutSeconds));
+            try
+            {
+                response = await _dispatcher.Dispatch(envelope, RequestPrincipal(context), _server.CreateHandler(), bound.Token);
+            }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                await Refuse(context, StatusCodes.Status504GatewayTimeout, ServerError,
+                    $"The call ran past {options.CallTimeoutSeconds} seconds ({ConfigurationConstants.FullKey(ConfigurationConstants.Keys.CallTimeoutSeconds)}).");
+                return;
+            }
+        }
+        finally
+        {
+            _gate?.Release();
+        }
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsync(response is null ? string.Empty : McpJson.ToCompactJson(response), context.RequestAborted);
@@ -136,7 +178,7 @@ public sealed class StreamableHttpTransport
         if (!OriginAllowed(context, options))
         {
             await Refuse(context, StatusCodes.Status403Forbidden, ServerError,
-                "The request's Origin is not this application's.");
+                "The request's Host or Origin is not this application's.");
             return;
         }
 
@@ -181,7 +223,7 @@ public sealed class StreamableHttpTransport
         if (!OriginAllowed(context, options))
         {
             await Refuse(context, StatusCodes.Status403Forbidden, ServerError,
-                "The request's Origin is not this application's.");
+                "The request's Host or Origin is not this application's.");
             return false;
         }
 
@@ -189,22 +231,58 @@ public sealed class StreamableHttpTransport
     }
 
     /// <summary>
-    /// AI-0042 — the DNS-rebinding guard the specification asks for: a browser always sends <c>Origin</c>, and a page's own origin
-    /// is the base URL in force (<see cref="KoanWebBaseUrl.Current"/>), or one <c>Koan:Mcp:AllowedOrigins</c> names. Before the
-    /// application has an address, the request's own is all there is. A request with no <c>Origin</c> is not a browser's, so it is
-    /// not that threat, and passes.
+    /// AI-0042 — the DNS-rebinding guard the specification asks for, in two parts that neither lets the request vouch for itself.
+    /// The <c>Host</c> must be one the application is known by: its base URL's host (<see cref="KoanWebBaseUrl.Current"/>) or a
+    /// loopback name. A browser that a rebound name has pointed here sends that name as both <c>Host</c> and <c>Origin</c>, so
+    /// equality of the two proves nothing. Where nothing names the application, <see cref="KoanWebBaseUrl.DerivesFromRequests"/> is the
+    /// one decision (ARCH-0128): Production refuses a host it was not told, every lower environment says so once and goes on.
+    /// A browser also always sends <c>Origin</c> on a post, which must be the base URL's, or one <c>Koan:Mcp:AllowedOrigins</c> names.
+    /// A request with no <c>Origin</c> is not a browser's cross-site post, and passes the second part.
     /// </summary>
-    private static bool OriginAllowed(HttpContext context, McpServerOptions options)
+    public static bool OriginAllowed(HttpContext context, McpServerOptions options)
     {
+        var baseUrl = context.RequestServices.GetService<KoanWebBaseUrl>();
+        var named = baseUrl?.Current;
+        if (!HostAllowed(context, options, baseUrl, named)) return false;
+
         var origin = context.Request.Headers.Origin.ToString();
         if (string.IsNullOrEmpty(origin)) return true;
-        if (options.AllowedOrigins.Length > 0)
-            return options.AllowedOrigins.Any(o => string.Equals(o.TrimEnd('/'), origin, StringComparison.OrdinalIgnoreCase));
-        var baseUrl = context.RequestServices.GetService<KoanWebBaseUrl>();
-        var own = baseUrl?.Current ?? $"{context.Request.Scheme}://{context.Request.Host}";
-        return Uri.TryCreate(own, UriKind.Absolute, out var application) && Uri.TryCreate(origin, UriKind.Absolute, out var sent)
+        if (options.AllowedOrigins.Length > 0
+            && options.AllowedOrigins.Any(o => string.Equals(o.TrimEnd('/'), origin, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (options.AllowedOrigins.Length > 0 && named is null) return false;
+
+        // Reaching here with nothing named means the host check let the request's own address stand for the application's.
+        var own = named ?? KoanWebBaseUrlOrigin(context, baseUrl);
+        return own is not null && Uri.TryCreate(own, UriKind.Absolute, out var application) && Uri.TryCreate(origin, UriKind.Absolute, out var sent)
                && string.Equals(application.GetLeftPart(UriPartial.Authority), sent.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
     }
+
+    private static string? KoanWebBaseUrlOrigin(HttpContext context, KoanWebBaseUrl? baseUrl)
+        => baseUrl is null ? $"{context.Request.Scheme}://{context.Request.Host}" : baseUrl.DerivesFromRequests ? baseUrl.Resolve(context.Request) : null;
+
+    private static bool HostAllowed(HttpContext context, McpServerOptions options, KoanWebBaseUrl? baseUrl, string? named)
+    {
+        var host = context.Request.Host;
+        if (!host.HasValue || IsLoopbackHost(host.Host)) return true;
+        // An origin the application declared it serves is also a host it is known by.
+        if (options.AllowedOrigins.Any(o => Uri.TryCreate(o.Trim(), UriKind.Absolute, out var declared)
+                                            && string.Equals(declared.Host, host.Host, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (named is not null)
+            return Uri.TryCreate(named, UriKind.Absolute, out var application)
+                   && string.Equals(application.Host, host.Host, StringComparison.OrdinalIgnoreCase);
+        // Nothing names the application: derive from the request only where the environment lets Koan (and say so once).
+        if (baseUrl is null) return true;
+        if (!baseUrl.DerivesFromRequests) return false;
+        baseUrl.Resolve(context.Request);
+        return true;
+    }
+
+    private static bool IsLoopbackHost(string host)
+        => string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+           || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+           || (IPAddress.TryParse(host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address));
 
     private static bool ValidateProtocolVersion(HttpContext context, out string error)
     {
@@ -263,25 +341,37 @@ public sealed class StreamableHttpTransport
         return false;
     }
 
-    private async Task<(bool Parsed, JsonNode? Node)> ReadJsonBody(HttpContext context)
+    /// <summary>
+    /// Reads the body once, into one buffer that never grows past <see cref="McpServerOptions.MaxRequestBodyBytes"/>, and parses that
+    /// buffer once into a <see cref="JsonNode"/>. A declared length over the cap is refused before a byte is read.
+    /// </summary>
+    private async Task<(bool Parsed, JsonNode? Node, bool TooLarge)> ReadJsonBody(HttpContext context, McpServerOptions options)
     {
+        var cap = options.MaxRequestBodyBytes;
+        if (cap > 0 && context.Request.ContentLength > cap) return (false, null, true);
         try
         {
-            using var doc = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
-            var node = doc.RootElement.ValueKind == JsonValueKind.Null
-                ? null
-                : JsonNode.Parse(doc.RootElement.GetRawText());
-            return (true, node);
+            var buffer = new ArrayBufferWriter<byte>();
+            var body = context.Request.Body;
+            while (true)
+            {
+                var memory = buffer.GetMemory(8192);
+                var read = await body.ReadAsync(memory, context.RequestAborted);
+                if (read == 0) break;
+                buffer.Advance(read);
+                if (cap > 0 && buffer.WrittenCount > cap) return (false, null, true);
+            }
+            return (true, JsonNode.Parse(buffer.WrittenSpan), false);
         }
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Invalid JSON submitted to the MCP Streamable HTTP endpoint.");
-            return (false, null);
+            return (false, null, false);
         }
         catch (IOException ex)
         {
             _logger.LogWarning(ex, "I/O failure reading the MCP Streamable HTTP POST body.");
-            return (false, null);
+            return (false, null, false);
         }
     }
 

@@ -151,8 +151,7 @@ public static partial class KoanEnv
             Container: Flag(read(Infrastructure.Constants.Configuration.Env.DotnetRunningInContainer)) || kubernetesHost || compose,
             Ci: Flag(read(Infrastructure.Constants.Configuration.Env.Ci)) || Present(read(Infrastructure.Constants.Configuration.Env.TfBuild)),
             Aspire: Present(read(Infrastructure.Constants.Configuration.Env.AspireResourceName))
-                || Present(read(Infrastructure.Constants.Configuration.Env.AspireUrls))
-                || Present(read(Infrastructure.Constants.Configuration.Otel.Exporter.Otlp.Endpoint)),
+                || Present(read(Infrastructure.Constants.Configuration.Env.AspireUrls)),
             Compose: compose,
             Kubernetes: kubernetesHost || Present(read(Infrastructure.Constants.Configuration.Env.KubernetesServicePort)));
     }

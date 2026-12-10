@@ -5,8 +5,8 @@ using Koan.Data.Core.Model;
 namespace Koan.Web.Auth.Server.Protocol;
 
 /// <summary>
-/// SEC-0006 D8 — a pending Device Authorization Grant (RFC 8628). The row id is the ≥128-bit opaque
-/// <c>device_code</c> (the device polls with it; <b>never logged</b>); <see cref="UserCode"/> is the short
+/// SEC-0006 D8 — a pending Device Authorization Grant (RFC 8628). The row id is the hash of the ≥128-bit opaque
+/// <c>device_code</c> (<see cref="OAuthGrants.HashToken"/>; the device polls with the raw value, which is <b>never stored or logged</b>); <see cref="UserCode"/> is the short
 /// human-typed code (stored normalized, rate-limited verification). On a separate device the user enters the
 /// code and approves, which captures the consented subject identity (the device-poll has no session to read).
 /// </summary>
@@ -21,6 +21,14 @@ public sealed class DeviceCode : Entity, IAmbientExempt
     public string Scope { get; set; } = "";
     public string Resource { get; set; } = "";
 
+    /// <summary>When the device made its request: the token endpoint's clock. The consent page shows it so the person
+    /// can tell a request they just made from one they did not. Default for a row written before it was recorded.</summary>
+    public DateTimeOffset? RequestedUtc { get; set; }
+
+    /// <summary>The address the device request came from, as this host saw it (the connection's, which the host's
+    /// forwarded-header handling replaces behind a proxy); null when unknown. Shown on the consent page.</summary>
+    public string? RequesterAddress { get; set; }
+
     /// <summary>pending | approved | denied.</summary>
     public string Status { get; set; } = StatusPending;
 
@@ -30,6 +38,10 @@ public sealed class DeviceCode : Entity, IAmbientExempt
     public string? SubjectEmail { get; set; }
     public List<string> Roles { get; set; } = new();
     public List<string> GrantedScopes { get; set; } = new();
+
+    /// <summary>The ambient (tenant, say) this was approved in, as the host's context carriers captured it. A redemption
+    /// must run in the same one (SEC-0033); null when no carrier contributed.</summary>
+    public Dictionary<string, string>? Ambient { get; set; }
 
     public int IntervalSeconds { get; set; } = 5;
     public DateTimeOffset ExpiresUtc { get; set; }

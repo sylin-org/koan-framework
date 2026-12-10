@@ -20,7 +20,11 @@ being read. Nested same-type or cross-type scopes unwind independently.
 
 `.HardDelete()` combines a target-scoped `OperationOverrideBypass` with the same type-targeted recycle-bin scope. The
 operation bypasses only SoftDelete's delete override for that exact Entity ID; normal read filters remain in force.
-`.Restore()` performs a normal save, which clears the operation-sourced managed deletion value.
+`.Restore()` performs a normal save, which clears the operation-sourced managed deletion value. In-process restore is
+trusted. The wire is not: `SoftDeleted.Find<TEntity, TKey>(id)` reports the hidden row stored under an identity (the
+caller's own read scope applies), and the Koan.Web write path (which MCP shares) asks it before a write whose identity
+has no visible row, admitting the write only when the caller is also admitted to remove that row. The package keeps no
+Web dependency; Koan.Web references this package for that one question.
 
 ## Failure and composition boundaries
 

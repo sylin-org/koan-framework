@@ -11,7 +11,9 @@ namespace Koan.Data.Abstractions;
 /// <para>The query text belongs to the caller: application code, never request text. The HTTP controller forwards
 /// <c>?q=</c> here only when it declared <c>AllowRawQuery</c>, and the MCP edge never does (WEB-0074). SQLite and
 /// PostgreSQL confine the text to a single read-only statement, CockroachDB to a single statement (its read-only mode
-/// refuses DML, not DDL); the other relational adapters run it as written.</para>
+/// refuses DML, not DDL). Every other relational adapter validates the text before running it: a dialect with a
+/// read-only transaction fence gets a single statement (and balanced parentheses for a predicate fragment); a dialect
+/// without one must pass the read-only batch fence check instead.</para>
 /// </summary>
 public interface IRawQueryRepository<TEntity, TKey>
     where TEntity : IEntity<TKey>

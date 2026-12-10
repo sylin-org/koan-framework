@@ -44,15 +44,29 @@ and broadcasts are context-free and therefore retain the unverified floor.
 
 Communication earns `Authenticated` itself; an adapter never declares it. With a mesh key
 (`Koan:Communication:MeshKey`, a `Secret` resolved by Core's `CredentialResolver`), every route whose
-adapter declares `Unverified` carries each encoded envelope inside a frame: a version byte and the
-envelope's HMAC-SHA256. Ingress verifies the frame in fixed time before decoding: a valid frame restores
+adapter declares `Unverified` carries each encoded envelope inside a frame: a version byte (2), the
+HMAC-SHA256, an 8-byte send time, a 16-byte random nonce, then the envelope; the MAC covers the send time and
+nonce as well as the envelope. Ingress verifies the frame in fixed time before decoding: a valid frame restores
 context as `Authenticated`, and a missing or invalid one is `IngressRejected`, which the adapter settles as
-a dead letter at once. A signed publication counts its frame against the adapter's declared payload limit. Outside
+a dead letter at once. Ingress also refuses a frame whose send time is further than
+`Koan:Communication:MeshTolerance` (default 5 minutes) from the host's `TimeProvider` clock, in either direction, and a
+nonce it has already seen for the same binding inside that window; the seen-set lives twice the tolerance and holds at
+most 100,000 nonces, the oldest forgotten first. Fan-out of one publication to several bindings is not a replay, and a
+delivery that failed forgets its nonce so the broker's redelivery is accepted. Hosts of one mesh need clocks within the
+tolerance. A signed frame of the earlier layout (version 1, no send time or nonce) is refused in Production and
+accepted, with one warning, below it, so a mesh upgrades host by host
+(`communication.unstamped-frames` `KoanMagic`). A signed publication counts its frame against the adapter's declared
+payload limit. Outside
 Production, with no key configured, the layer uses one published development key, declared as the
 `communication.mesh-dev-key` `KoanMagic` and warned once at boot; every host of a mesh must hold the same
 key, so it cannot be generated per process. In Production with no key nothing is signed, those adapters
 stay `Unverified`, and a lane whose composed context requires `Authenticated` cannot elect them; the boot
-log says so once. The key's value appears in no log or fact. The wire envelope is schema 3.
+log says so once. A Production host with no key that would still carry a lane (the context-free framework signals and
+broadcasts) on an `Unverified` cross-process adapter refuses to start, because that lane would travel unsigned
+(`communication.unsigned-mesh` `KoanMagic`); `Koan:Communication:AllowUnsignedMesh=true` (or
+`Koan:AllowMagicInProduction`) consents, and the host then warns once. A host whose lanes are all in-process is
+unaffected. Broker connectors that connect without TLS in Production warn once naming the endpoint host
+(`BrokerTransportSecurity`); they do not refuse. The key's value appears in no log or fact. The wire envelope is schema 3.
 `InProcessCommunicationRuntime` implements the same
 `ICommunicationAdapter` seam as external connectors and remains the minimum-priority built-in floor.
 Direct application reference provenance admits external candidates. A layered candidate may also participate when
@@ -132,7 +146,8 @@ fixed-shape hints and drops the newest when full.
 
 External adapters bind the same stable target declarations and return host-owned wire bytes to the
 same ingress. For every target group, ingress creates a scope, pushes it as the current `AppHost`,
-restores carriers at the route's trust (the adapter's declared provenance, lifted by a verified signature), deserializes fresh Entity state and
+admits the carried bag through `KoanContextCarrierRegistry.Admit` when the route's trust is below host-trusted
+(a carried tenant must exist on this host; ARCH-0156), restores carriers at the route's trust (the adapter's declared provenance, lifted by a verified signature), deserializes fresh Entity state and
 Event details, evaluates `Where`, and invokes the typed handler under `HandlerTimeout`: the handler's
 token is cancelled when the timeout passes, and a handler that ends because of it is a failed delivery.
 Dispatch returns when the handler returns, so an adapter that awaits it before taking a binding's next

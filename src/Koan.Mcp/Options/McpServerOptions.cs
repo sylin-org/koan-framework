@@ -31,6 +31,25 @@ public sealed class McpServerOptions
     public string HttpRoute { get; set; } = "/mcp";
 
     /// <summary>
+    /// The most bytes one Streamable HTTP POST body may carry; a larger one is answered <c>413</c> before it is parsed. The body is
+    /// read once into one buffer of at most this size, so it is also the most memory one request holds. Zero or less removes the
+    /// cap, leaving the host's own limit. Pair <c>/mcp</c> with the application's rate limiter: Koan.Mcp keeps none of its own.
+    /// </summary>
+    public long MaxRequestBodyBytes { get; set; } = 1024 * 1024;
+
+    /// <summary>
+    /// The most seconds one Streamable HTTP call may run before it is answered <c>504</c> and its work cancelled. Zero or less
+    /// leaves only the client's own disconnect as the bound.
+    /// </summary>
+    public int CallTimeoutSeconds { get; set; } = 120;
+
+    /// <summary>
+    /// The most Streamable HTTP calls dispatched at once; one over is answered <c>429</c>. Zero or less, the default, sets no
+    /// limit of Koan's own (pair <c>/mcp</c> with the application's rate limiter). Read once, when the transport is built.
+    /// </summary>
+    public int MaxConcurrentCalls { get; set; }
+
+    /// <summary>
     /// SEC-0039 — closes the HTTP door to anyone the application's own authentication did not find, who is then answered
     /// as that authentication answers anybody signed out. False, the default: the edge has no authentication of its own,
     /// and a caller with no credential is a visitor whom each tool's gate judges, as each route's does.

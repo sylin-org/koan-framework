@@ -41,7 +41,7 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var controllerPrefixes = DiscoverControllerRoutes(endpoints.ServiceProvider);
+        var controllerPrefixes = DiscoverControllerRoutes(endpoints.ServiceProvider, out var controllers);
         var entityTypes = DiscoverStreamedEntityTypes(controllerPrefixes.Keys);
         if (entityTypes.Count == 0)
         {
@@ -72,13 +72,48 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
 
             var handlerType = typeof(EntityStreamHandler<>).MakeGenericType(entityType);
             var handler = (IEntityStreamHandler)ActivatorUtilities.CreateInstance(endpoints.ServiceProvider, handlerType);
-            endpoints.MapGet(route, handler.Handle);
+            var mapped = endpoints.MapGet(route, handler.Handle);
+            if (controllers.TryGetValue(entityType, out var controller))
+            {
+                ApplyControllerAuthorization(mapped, controller);
+            }
         }
     }
 
-    private static Dictionary<Type, string> DiscoverControllerRoutes(IServiceProvider services)
+    /// <summary>
+    /// The stream is a minimal-API endpoint outside the MVC filter pipeline, so the entity controller's ASP.NET authorization
+    /// declaration (<c>[Authorize]</c> policies and roles, <c>[AllowAnonymous]</c>) is copied onto it as endpoint metadata,
+    /// where the host's authorization middleware enforces it before the handler runs.
+    /// </summary>
+    private static void ApplyControllerAuthorization(IEndpointConventionBuilder endpoint, Type controller)
+    {
+        if (controller.GetCustomAttributes(inherit: true).OfType<Microsoft.AspNetCore.Authorization.IAllowAnonymous>().Any())
+        {
+            endpoint.Add(static builder => builder.Metadata.Add(new Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute()));
+            return;
+        }
+
+        var authorize = controller.GetCustomAttributes(inherit: true)
+            .OfType<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+            .ToArray();
+        if (authorize.Length == 0)
+        {
+            return;
+        }
+
+        endpoint.Add(builder =>
+        {
+            foreach (var data in authorize)
+            {
+                builder.Metadata.Add(data);
+            }
+        });
+    }
+
+    private static Dictionary<Type, string> DiscoverControllerRoutes(IServiceProvider services, out Dictionary<Type, Type> controllers)
     {
         var result = new Dictionary<Type, string>();
+        controllers = new Dictionary<Type, Type>();
         var provider = services.GetService<IActionDescriptorCollectionProvider>();
         if (provider is null)
         {
@@ -93,6 +128,8 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
             {
                 continue;
             }
+
+            controllers.TryAdd(entityType, controllerType);
 
             var prefix = ResolveControllerPrefix(action, controllerType);
             if (!string.IsNullOrWhiteSpace(prefix))
@@ -334,10 +371,23 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
                     continue;
                 }
 
-                // A removal that carries no row can only be judged by the bound alone: it reaches every reader when there is none.
-                var reached = change.Entity is TEntity typedEntity
-                    ? await admitted.Reaches(typedEntity, ct).ConfigureAwait(false)
-                    : change.Entity is null && admitted.Rows is null;
+                // A removal that carries no row cannot be tested against a row filter, so it reaches only a reader whose read
+                // scope is open and holds no filter at all (request-option hooks such as tenant narrowing included); any
+                // narrowing withholds it.
+                bool reached;
+                if (change.Entity is TEntity typedEntity)
+                {
+                    reached = await admitted.Reaches(typedEntity, ct).ConfigureAwait(false);
+                }
+                else if (change.Entity is null)
+                {
+                    var readScope = await admitted.ReadScope().ConfigureAwait(false);
+                    reached = readScope.Open && readScope.Filter is null && admitted.Rows is null;
+                }
+                else
+                {
+                    reached = false;
+                }
                 if (!reached)
                 {
                     continue;

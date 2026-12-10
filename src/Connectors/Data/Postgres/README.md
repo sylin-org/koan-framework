@@ -29,7 +29,9 @@ dotnet add package Sylin.Koan.Data.Connector.Postgres
 ## Minimal setup
 
 - Keep the application's ordinary `services.AddKoan()` bootstrap.
-- For autonomous local discovery, run a reachable PostgreSQL service and omit explicit configuration.
+- For autonomous local discovery, run a reachable PostgreSQL service and omit explicit configuration. The default
+  `postgres` credential applies only to a discovered loopback or container-local candidate, never over an explicit
+  connection string; in Production it needs `Koan:Discovery:AllowLocalInProduction=true`.
 - Otherwise set `ConnectionStrings:Postgres` or `Koan:Data:Postgres:ConnectionString`; keep secrets
   outside source control.
 

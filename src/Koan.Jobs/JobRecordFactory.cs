@@ -34,6 +34,7 @@ internal static class JobRecordFactory
             CorrelationId = correlationId,
             // Defensive copy: at chain-advance the parent's bag is passed in — the successor must not alias it.
             AmbientCarrier = ambientCarrier is null ? null : new Dictionary<string, string>(ambientCarrier),
+            AmbientScope = JobKeys.Scope(ambientCarrier),
         };
         rec.Transitions.Add(new JobTransition { At = now, From = JobStatus.Created, To = JobStatus.Queued, Note = "submitted" });
         return rec;

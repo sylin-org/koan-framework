@@ -50,6 +50,22 @@ internal sealed class DefaultMatchingContributor<TModel> : ICanonPipelineContrib
         var aggregationKey = BuildMatchKey(context.Entity);
         var indexLookup = await LoadIndexes(context, aggregationKey, cancellationToken);
 
+        if (_metadata.HoldOnUnion)
+        {
+            var existingIds = indexLookup.Values
+                .Where(static index => !string.IsNullOrWhiteSpace(index?.CanonicalId))
+                .Select(static index => index!.CanonicalId!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(static id => id, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            if (existingIds.Length > 1)
+            {
+                return context.Hold(
+                    $"identity-union held for review: match keys resolve to {existingIds.Length} existing canonical records ({string.Join(", ", existingIds)}).");
+            }
+        }
+
         var canonicalId = await EnsureCanonicalId(context, indexLookup, cancellationToken);
         var attributes = BuildIndexAttributes(context, arrivalToken);
 

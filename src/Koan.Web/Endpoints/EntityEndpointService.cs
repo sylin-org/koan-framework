@@ -42,14 +42,15 @@ internal sealed class EntityEndpointService<TEntity> : IEntityEndpointService<TE
         IEntityHookPipeline<TEntity> hookPipeline,
         IAuthorize? authorize = null,
         IAccessGateCache? gateCache = null,
-        ILogger<EntityEndpointService<TEntity>>? logger = null)
+        ILogger<EntityEndpointService<TEntity>>? logger = null,
+        IHiddenRowProbe? hiddenRows = null)
     {
         ArgumentNullException.ThrowIfNull(dataService);
         ArgumentNullException.ThrowIfNull(hookPipeline);
         // ARCH-0150: the key-typed service closes inside the Entity's own generated operations (EntityOperations.Accept), so a
         // value-type key (Entity<Guid>, Entity<long>) has native code under NativeAOT; no MakeGenericType over the key.
         _inner = EntityOperations.For(typeof(TEntity)).Accept(
-            new TypedServiceFactory(dataService, hookPipeline, authorize, gateCache, logger));
+            new TypedServiceFactory(dataService, hookPipeline, authorize, gateCache, logger, hiddenRows));
     }
 
     /// <summary>Builds <see cref="TypedEntityEndpointService{TEntity, TKey}"/> with the Entity's key type as a static type argument.</summary>
@@ -58,7 +59,8 @@ internal sealed class EntityEndpointService<TEntity> : IEntityEndpointService<TE
         IEntityHookPipeline<TEntity> hookPipeline,
         IAuthorize? authorize,
         IAccessGateCache? gateCache,
-        ILogger? logger) : IEntityKeyVisitor<IEntityEndpointService<TEntity>>
+        ILogger? logger,
+        IHiddenRowProbe? hiddenRows) : IEntityKeyVisitor<IEntityEndpointService<TEntity>>
     {
         public IEntityEndpointService<TEntity> Visit<TShaped, TKey>()
             where TShaped : class, IEntity<TKey>
@@ -69,7 +71,8 @@ internal sealed class EntityEndpointService<TEntity> : IEntityEndpointService<TE
                 (IEntityHookPipeline<TShaped>)(object)hookPipeline,
                 authorize,
                 gateCache,
-                logger);
+                logger,
+                hiddenRows);
     }
 
     public async Task<EntityCollectionResult<TEntity>> GetCollection(EntityCollectionRequest request)
@@ -155,6 +158,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         private readonly IAuthorize? _authorize;
         private readonly IAccessGateCache? _gateCache;
         private readonly ILogger? _logger;
+        private readonly IHiddenRowProbe? _hiddenRows;
 
         // SEC-0005: an [Audit] entity writes one AgentAction per successful MUTATION (write/remove) through the normal
         // entity path; reads are never audited. Computed once per closed generic. A bulk op records one row (EntityId="").
@@ -165,13 +169,15 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             IEntityHookPipeline<TEntity> hookPipeline,
             IAuthorize? authorize = null,
             IAccessGateCache? gateCache = null,
-            ILogger? logger = null)
+            ILogger? logger = null,
+            IHiddenRowProbe? hiddenRows = null)
         {
             _dataService = dataService ?? throw new ArgumentNullException(nameof(dataService));
             _hookPipeline = hookPipeline ?? throw new ArgumentNullException(nameof(hookPipeline));
             _authorize = authorize;
             _gateCache = gateCache;
             _logger = logger;
+            _hiddenRows = hiddenRows;
         }
 
         private static TKey CoerceKey(object id)
@@ -268,6 +274,38 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             {
                 if (fields.HasServerOwned) fields.DemandServerOwned(candidate, stored);
             });
+
+        // A body's __koan_type picks the variant the wire row materializes as. The route's own type, or no discriminator, is
+        // the route's gate (already decided); any other type is a write of that variant, so the caller must be admitted to write it.
+        private async Task<AuthorizeDecision?> VariantRefusal(EntityRequestContext context, IEnumerable<TEntity> models)
+        {
+            Type? checkedType = null;
+            foreach (var model in models)
+            {
+                var named = model.GetType();
+                if (named == typeof(TEntity) || named == checkedType) continue;
+                if (await EntityAuthorization.Decide(_authorize, context.User, EntityAuthorizeActions.Write, named,
+                        context.CancellationToken).ConfigureAwait(false) is { } refused)
+                    return refused;
+                checkedType = named;
+            }
+            return null;
+        }
+
+        // Restoring a soft-deleted row is a removal-grade act: a wire write that would make a hidden row live again needs the
+        // Remove permission on that row, not only Write. Null when the write restores nothing; otherwise the refusal.
+        private async Task<(AuthorizeDecision? Denied, bool Absent)> RestoreRefusal(EntityRequestContext context, TKey id)
+        {
+            if (_hiddenRows is null || !EntityDescriptor.For<TEntity>().IsSoftDelete) return (null, false);
+            if (await _hiddenRows.Find<TEntity, TKey>(id, context.CancellationToken).ConfigureAwait(false) is not { } hidden)
+                return (null, false);
+            var removal = await Judge(context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
+            if (removal.Decision is { } denied) return (denied, false);
+            var admitted = removal.Admitted!;
+            return await admitted.Within(hidden, admitted.RemoveBound, context.CancellationToken).ConfigureAwait(false)
+                ? (null, false)
+                : (null, true);
+        }
 
         private static async Task<bool> HasServerOwned(EntityRequestContext context)
         {
@@ -381,7 +419,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var coarseWrite = !readOnly && await CoarseAllows(context, EntityAuthorizeActions.Write).ConfigureAwait(false);
             var coarseRemove = !readOnly && await CoarseAllows(context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
 
-            var gate = _gateCache?.GetOrCompile(typeof(TEntity)) ?? AccessGate.Open;
+            var gate = _gateCache?.GetOrCompile(typeof(TEntity)) ?? AccessGateCache.Compile(typeof(TEntity));
             // The row bounds are the read admission's; the coarse verbs above were each decided by the gate.
             var admitted = (await Judge(context, EntityAuthorizeActions.Read).ConfigureAwait(false)).Admitted;
             var accessor = admitted?.Accessor;
@@ -882,6 +920,8 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var admitted = admission.Admitted!;
             if (await AdmitFields(context, fields => Admit(fields, request.Writes)) is { } fieldDenied)
                 return new EntityModelResult<TEntity>(context, null, null, fieldDenied);
+            if (await VariantRefusal(context, [request.Model]).ConfigureAwait(false) is { } variantDenied)
+                return ModelDenied(context, variantDenied);
             await AnnotateAccess(context).ConfigureAwait(false);
             using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
             var repo = _dataService.GetRepository<TEntity, TKey>();
@@ -916,6 +956,15 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (before is not null && !request.Insert
                     && !await WithinReadFloor(admitted, before, context.CancellationToken).ConfigureAwait(false))
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+
+                // A write whose identity is a soft-deleted row would make it live again: that needs the Remove permission too.
+                if (before is null && id is not null && !EqualityComparer<TKey>.Default.Equals(id, default!))
+                {
+                    var restore = await RestoreRefusal(context, id).ConfigureAwait(false);
+                    if (restore.Denied is { } restoreDenied) return Ended(ModelDenied(context, restoreDenied));
+                    if (restore.Absent)
+                        return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+                }
 
                 // SEC-0044: a declared insert is a create, so it sends back no stored value.
                 if (await AdmitServerOwned(context, request.Model, request.Insert ? null : before).ConfigureAwait(false) is { } owned)
@@ -1015,11 +1064,28 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 return new EntityEndpointResult(context, null, Answers.Refused(context.User, Reason.Invalid("Null items are not allowed.")));
             }
 
+            if (await VariantRefusal(context, list).ConfigureAwait(false) is { } variantDenied)
+                return Denied(context, variantDenied);
+
             using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
 
             var reconcileOwned = await HasServerOwned(context).ConfigureAwait(false);
             return await WriteBatch(context, "upsertMany", async () =>
             {
+                // A batch item whose identity is a soft-deleted row would make it live again: that needs the Remove permission too.
+                if (EntityDescriptor.For<TEntity>().IsSoftDelete)
+                {
+                    foreach (var model in list)
+                    {
+                        var id = GetTypedId(model);
+                        if (id is null || EqualityComparer<TKey>.Default.Equals(id, default!)) continue;
+                        var restore = await RestoreRefusal(context, id).ConfigureAwait(false);
+                        if (restore.Denied is { } restoreDenied) return Ended(Denied(context, restoreDenied));
+                        if (restore.Absent)
+                            return Ended(new EntityEndpointResult(context, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+                    }
+                }
+
                 // SEC-0043 §3: a batch that would replace a row the caller cannot read is refused whole, before any item is weighed.
                 if (admitted.ReadFloor is not null)
                 {
@@ -2184,6 +2250,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 // The provider's own text query is the one read Koan cannot window; the window the provider did not take is
                 // taken here, where the raw branch is, and nowhere else.
                 var items = raw.Items;
+                // The absolute cap holds here as on the governed path: what the provider returned is what was materialized.
+                if (absoluteMaxRecords > 0 && items.Count > absoluteMaxRecords)
+                    return new RepositoryQueryResult([], Math.Max(total, items.Count), true);
                 if (!raw.WindowApplied && query.HasPagination)
                     items = items.Skip(Math.Max(query.EffectivePage() - 1, 0) * query.EffectivePageSize()).Take(query.EffectivePageSize()).ToList();
                 return new RepositoryQueryResult(items, total, false);

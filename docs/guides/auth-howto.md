@@ -147,6 +147,8 @@ in Koan that is a connector reference plus configuration, not application bootst
 
 **OAuth (Google, Microsoft, GitHub, …):**
 
+> Never commit a real `ClientSecret`. Supply it from the environment (`Koan__Web__Auth__Providers__google__ClientSecret`), user-secrets in development, or a secret provider.
+
 ```xml
 <PackageReference Include="Sylin.Koan.Web.Auth.Connector.Google" />
 ```
@@ -164,15 +166,11 @@ Complete configuration makes Google eligible; `/.well-known/auth/providers` list
 supported for generic OAuth2/OIDC. SAML is not supported. See [Authentication Setup](authentication-setup.md).
 
 The **TestProvider** you logged in with at §0 is a referenced, self-hosted protocol simulator. It is available
-zero-config in Development; to expose it in a controlled non-production test environment, opt in explicitly:
-
-```json
-{ "Koan": { "Web": { "Auth": { "TestProvider": { "Enabled": true } } } } }
-```
+zero-config in Development and exists nowhere else: no configuration enables it in Staging, Test, CI or Production.
 
 > **Mentor note.** Two dev paths, two jobs. The TestProvider walks the real challenge → callback → cookie flow. The
-> `?_as=` override is transient and no-click. `?_as=` is structurally Development-only; the Test connector is inactive
-> outside Development unless explicitly enabled, and should never be enabled in production.
+> `?_as=` override is transient and no-click. Both are structurally Development-only, and `?_as=` is honoured only for
+> a request from a loopback address.
 
 ---
 

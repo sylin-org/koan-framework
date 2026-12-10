@@ -95,3 +95,10 @@ stream beyond `Hub:InAll` (512) is refused by `Open` returning null, and `Hub:Qu
   what is queued in this process.
 
 See [TECHNICAL.md](TECHNICAL.md) for projection and execution ownership.
+
+## Entity change streams
+
+A `[StreamChanges]` entity's stream copies its `EntityController<T>`'s `[Authorize]` / `[AllowAnonymous]` declaration onto the
+endpoint, so the host's authorization middleware answers before the entity gate does. An anonymous reader is keyed by
+`Connection.RemoteIpAddress`: behind a reverse proxy, configure ASP.NET forwarded-header handling so that address is the
+client's; without it every anonymous reader shares one key and the `Hub:PerReader` cap.

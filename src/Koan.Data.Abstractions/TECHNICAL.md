@@ -110,6 +110,29 @@ validation:
   `MaximumValueLength` with control characters escaped in the constructor. `ToString()` is not overridden, and the
   inner exception never carries the value.
 
+## Member access metadata (SEC-0047)
+
+- `MemberFacts` is the one fold of a member's access declarations: its `FieldPolicy` (`[Privileged]`, `[Classified]`
+  and its forms, `[ServerOwned]`), whether it is unstored (`[NotMapped]`, `[IgnoreStorage]`), left out of embedding
+  text (`IEmbeddingIgnoreAttribute`), or opted back in to an agent input (`IAllowClassifiedAiAttribute`, which Koan.AI's
+  `[AllowClassifiedAi]` implements). Strictest wins: privileged when any declaration says so, encrypted at rest when any
+  is a `ClassifiedAttribute`, and the most restrictive `WirePolicy` (`Authorized` < `ServerOwned` < `Redact` <
+  `WriteOnly`); the category is the nearest classification's.
+- `MemberFacts.Of(MemberInfo)` reads `Attribute.GetCustomAttributes(member, inherit: true)`, which walks a property's
+  override chain; `MemberInfo.IsDefined` and `PropertyInfo.GetCustomAttributes` do not, so no reader asks them for
+  access metadata. `MemberFacts.Of(IEnumerable<Attribute>)` is the pure fold the Entity descriptor applies to its
+  generated or reflected declarations. `FieldPolicy.Resolve(member)` is its policy.
+- A member that hides (`new`) a public base property of the same name keeps that property's sensitivity:
+  `MemberFacts.HiddenDeclarations(member)` walks the base types for it (skipping the override chain, which is the same
+  member), and `MemberFacts.Of(declarations, hidden)` folds only the hidden `PrivilegedAttribute` forms and
+  `[ServerOwned]`. Whether the new member is stored, embedded or opted in to AI stays its own declaration.
+  `MemberFacts.Of(MemberInfo)` applies both; the Entity descriptor receives the hidden declarations from the reflective
+  build or the generated registration.
+- `[Privileged]`, `[Classified]` and each sugar form (`[Pii]`, `[Phi]`, `[Pci]`, `[Secret]`) are multi-use and declare
+  their own `AttributeUsage`, so an override that restates one does not hide what its base declared, for the runtime
+  and for the generator alike. Encryption at rest is what a `ClassifiedAttribute` is; `PrivilegedAttribute` has no
+  `EncryptAtRest` to override.
+
 ## Source Integration and neutral records
 
 - A named source resolves an exact `IDataSourceIntegrationFactory`; source-only use never enters the Entity provider

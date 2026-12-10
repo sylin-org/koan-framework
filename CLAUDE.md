@@ -42,7 +42,7 @@ public class TodosController : EntityController<Todo>;
   zero-key subscription CLIs (`claude`, `codex`, `agy` / `gemini`), and Cloud HTTP (`OpenAI`,
   `Anthropic`, `Gemini`), recording step telemetry in `AiReceipt`.
 - `[Mcp("...")]` projects Entities, domain-verb Entity methods, `AiPlaybook`, and `AiAgent` through
-  the same `[Access]`, `[CurrentTenant]`, and `[Classified]` rules as HTTP.
+  the same `[Access]`, automatic scope-dimension isolation, and `[Classified]` rules as HTTP.
 - A functional assembly normally owns one domain-named `KoanModule`. Identity derives from standard
   package/assembly identity; do not invent a second Koan ID.
 - Contracts consumed across modules live in isolated Core, Abstractions, or Contracts assemblies

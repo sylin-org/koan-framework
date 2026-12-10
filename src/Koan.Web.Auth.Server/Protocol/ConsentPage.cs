@@ -27,7 +27,6 @@ public static class ConsentPage
     private const int MaximumIdLength = 128;
     private const int MaximumOutcomeLength = 2048;
     private const string UserCodeAllowance = "usercode:";
-    private const string UnknownAddress = "unknown";
 
     /// <summary>
     /// The request waiting under <paramref name="id"/>: a code-flow <c>rid</c>, or a Device-flow user code in any case,
@@ -45,7 +44,7 @@ public static class ConsentPage
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
 
         var consent = await ConsentRequest.Get(id, ct);
-        if (consent is not null && consent.IsPending && !consent.IsExpired(now))
+        if (consent is not null && consent.IsPending && !consent.IsExpired(now) && ApprovingScope.Matches(context, consent.Ambient))
         {
             var pending = await Pending(context, consent.Id, consent.ClientId, consent.Scope, consent.Resource,
                 userCode: null, consent.RedirectUri, ct);
@@ -53,14 +52,15 @@ public static class ConsentPage
         }
 
         if (!TryAcquireUserCode(context, options, now)) return new(null, Throttled: true);
-        var device = await FindPendingDevice(id, now, ct);
+        var device = await FindPendingDevice(context, id, now, ct);
         if (device is null) return new(null, Throttled: false);
         // SEC-0024: the client's permission is read again here, so a request made before it lost the device grant never
         // puts its name in front of the person.
         if (!await OAuthClient.Allows(device.ClientId, OAuthGrantTypes.DeviceCode, now, ct))
             return new(null, Throttled: false) { ClientNotAllowed = true };
         return new(await Pending(context, device.UserCode, device.ClientId, device.Scope, device.Resource,
-            UserCode.Format(device.UserCode), redirectUri: null, ct), Throttled: false);
+            UserCode.Format(device.UserCode), redirectUri: null, ct) with { RequestedUtc = device.RequestedUtc, RequesterAddress = device.RequesterAddress },
+            Throttled: false);
     }
 
     /// <summary>
@@ -106,17 +106,18 @@ public static class ConsentPage
     internal static bool TryAcquireUserCode(HttpContext context, AuthServerOptions options, DateTimeOffset now)
     {
         var limiter = context.RequestServices.GetRequiredService<FixedWindowRateLimiter>();
-        var address = context.Connection.RemoteIpAddress?.ToString() ?? UnknownAddress;
+        var address = FixedWindowRateLimiter.SourceKey(context.Connection.RemoteIpAddress);
         return limiter.TryAcquire(UserCodeAllowance + address, options.UserCodeVerificationRateLimitPerMinute, TimeSpan.FromMinutes(1), now);
     }
 
-    /// <summary>The pending, unexpired device request a typed user code names, normalised as it is stored.</summary>
-    internal static async Task<DeviceCode?> FindPendingDevice(string userCodeInput, DateTimeOffset now, CancellationToken ct)
+    /// <summary>The pending, unexpired device request a typed user code names, normalised as it is stored, that was made in
+    /// the ambient (tenant) this request runs in (SEC-0033).</summary>
+    internal static async Task<DeviceCode?> FindPendingDevice(HttpContext context, string userCodeInput, DateTimeOffset now, CancellationToken ct)
     {
         var normalized = UserCode.Normalize(userCodeInput);
         if (normalized.Length == 0) return null;
         var matches = await DeviceCode.Query(d => d.UserCode == normalized, ct);
-        return matches.FirstOrDefault(d => d.IsPending && !d.IsExpired(now));
+        return matches.FirstOrDefault(d => d.IsPending && !d.IsExpired(now) && ApprovingScope.Matches(context, d.Ambient));
     }
 
     private static async Task<PendingConsent> Pending(HttpContext context, string id, string clientId, string scope,

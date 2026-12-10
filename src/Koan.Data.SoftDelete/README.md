@@ -45,6 +45,10 @@ controller, option, or manual registration is required.
   Nested scopes compose and unwind with the async flow.
 - Load a deleted row inside `WithDeleted()`, then call `.Restore()` to make it visible. Call `.HardDelete()` to purge
   a visible or already deleted row physically.
+- In-process `Restore()` and `Save()` are trusted code and stay unchanged. A write that arrives over HTTP or MCP and
+  would make a soft-deleted row live again (a `PUT`, a `POST` with the row's id, or a bulk item) is admitted only when
+  the caller is also admitted to remove that row; a caller with only write is refused. `SoftDeleted.Find<T, TKey>(id)`
+  is the question Koan.Web asks.
 - Read scopes, including tenancy and request-contributed filters, still apply. A recycle-bin scope is not an
   authorization bypass.
 - `Copy`, `Move` and `Mirror` read what the caller sees, so soft-deleted rows travel only inside `WithDeleted()`, and

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Koan.Core.Json;
+using Koan.Core.Security;
 
 namespace Koan.Data.Core.Transfers;
 
@@ -17,15 +18,9 @@ internal sealed class TransferJournal<T> : IAsyncDisposable
 
     public TransferJournal()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"koan-transfer-{Guid.CreateVersion7():n}.tmp");
-        _stream = new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.None,
-            BufferSize = 16 * 1024,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose
-        });
+        // The spool holds plaintext entity rows: owner-only, never the shared temp's default mode.
+        var path = Path.Combine(PrivateTemp.Shared(), $"koan-transfer-{Guid.CreateVersion7():n}.tmp");
+        _stream = PrivateTemp.Create(path, FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose);
     }
 
     public async ValueTask Append(T value, CancellationToken ct)

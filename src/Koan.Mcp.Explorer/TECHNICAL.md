@@ -20,6 +20,10 @@ prefix. It normalizes separators, rejects `..`, and maps a bounded content-type 
 
 ## Failure and security boundaries
 
+`McpExplorerEnabledFilter.IsEnabled` is the one enablement decision (`Enabled ?? Development`); the controller filter
+and `McpConsoleRenderer` both ask it. try-it calls `StreamableHttpTransport.OriginAllowed`, the core transport's one Host/Origin (DNS-rebinding) rule, and
+answers 403 `origin_not_allowed` on failure.
+
 Malformed try-it bodies return 400, anonymous execution returns 401, and governed denial stays an explicit execution
 failure/short-circuit. The privileged map returns 404 when its Development/admin decision fails. Explorer adds no
 CSRF, rate-limit, proxy-header, or network-origin policy; applications exposing it remotely must compose those at the

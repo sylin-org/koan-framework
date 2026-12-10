@@ -26,4 +26,7 @@ The node's route and credential are the backend's (`RedisAdapter.Declare`), and 
 
 ## Trust
 
-Redis gives no ingress trust (`Unverified`). With a mesh key, Koan's signature earns `Authenticated`.
+Redis gives no ingress trust (`Unverified`). With a mesh key, Koan's signature earns `Authenticated`, and its send
+time and nonce refuse a stale or replayed broadcast. In Production, a connection without `ssl=true` logs one warning
+naming the Redis host; the connector still connects. With no mesh key a Production host refuses to start while this
+connector carries broadcasts, unless `Koan:Communication:AllowUnsignedMesh=true`.

@@ -43,9 +43,22 @@ public sealed record KoanExposure(string Surface, string Address, string? Entity
 public sealed class KoanExposureRecord
 {
     private volatile IReadOnlyList<KoanExposure> _entries = [];
+    private volatile bool _failed;
 
     /// <summary>Every exposure of this host, ordered by surface, address and action; empty before start.</summary>
     public IReadOnlyList<KoanExposure> Entries => _entries;
 
-    internal void Set(IReadOnlyList<KoanExposure>? entries) => _entries = entries ?? [];
+    /// <summary>
+    /// Whether the composition tried to resolve the exposure and could not. The exposure is then unknown, which is not the
+    /// same as resolved and empty: such a host may expose anything.
+    /// </summary>
+    public bool Failed => _failed;
+
+    internal void Set(IReadOnlyList<KoanExposure>? entries)
+    {
+        _entries = entries ?? [];
+        _failed = false;
+    }
+
+    internal void Fail() => _failed = true;
 }

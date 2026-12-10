@@ -6,7 +6,7 @@ namespace Koan.Security.Trust.Dev;
 
 /// <summary>
 /// Builds the explicit Development persona selected by <c>?_as=</c>. The default is anonymous; a real authenticated
-/// principal is never replaced. Web Auth contributes the returned principal through Koan's ordered Web context.
+/// principal is never replaced; a request from a non-loopback address is treated as if the parameter were absent. Web Auth contributes the returned principal through Koan's ordered Web context.
 /// </summary>
 public static class DevIdentity
 {
@@ -17,6 +17,7 @@ public static class DevIdentity
         ArgumentNullException.ThrowIfNull(options);
 
         if (!options.Enabled || context.User?.Identity?.IsAuthenticated == true) return null;
+        if (!FromLoopback(context)) return null;
 
         var subject = context.Request.Query[Constants.DevIdentity.SubjectQuery].ToString();
         if (string.IsNullOrWhiteSpace(subject)
@@ -35,5 +36,18 @@ public static class DevIdentity
         };
         foreach (var role in roles) claims.Add(new Claim(ClaimTypes.Role, role));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: Constants.DevIdentity.AuthenticationType));
+    }
+
+    /// <summary>
+    /// A persona is honoured only for a request from this machine. The address is the connection's remote address, the
+    /// one Koan.Web reads (forwarded headers, when the host trusts a proxy, rewrite it); a connection with no address
+    /// (an in-process test host) is local.
+    /// </summary>
+    private static bool FromLoopback(HttpContext context)
+    {
+        var remote = context.Connection.RemoteIpAddress;
+        if (remote is null) return true;
+        if (remote.IsIPv4MappedToIPv6) remote = remote.MapToIPv4();
+        return System.Net.IPAddress.IsLoopback(remote);
     }
 }

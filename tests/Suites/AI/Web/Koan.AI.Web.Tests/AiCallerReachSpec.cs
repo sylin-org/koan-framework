@@ -1,9 +1,11 @@
 using System.Net;
 using AwesomeAssertions;
 using Koan.AI.Contracts;
+using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Web.Tests.Support;
 using Koan.Core;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -27,7 +29,7 @@ public sealed class AiCallerReachSpec
     {
         var agent = HostAgent(consent: false);
         var model = new StubAiAdapter("model", priority: 10);
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, agent, model);
+        await using var host = await agent.Start(model);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -43,7 +45,7 @@ public sealed class AiCallerReachSpec
     public async Task A_caller_prompt_is_refused_naming_the_consent_setting_when_only_a_host_agent_serves_chat()
     {
         var agent = HostAgent(consent: false);
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, agent);
+        await using var host = await agent.Start();
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -59,7 +61,7 @@ public sealed class AiCallerReachSpec
     public async Task A_streamed_caller_prompt_is_refused_before_the_stream_opens_when_only_a_host_agent_serves_chat()
     {
         var agent = HostAgent(consent: false);
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, agent);
+        await using var host = await agent.Start();
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -76,7 +78,7 @@ public sealed class AiCallerReachSpec
     {
         var agent = HostAgent(consent: true);
         var model = new StubAiAdapter("model", priority: 10);
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, agent, model);
+        await using var host = await agent.Start(model);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -92,7 +94,7 @@ public sealed class AiCallerReachSpec
     {
         var agent = HostAgent(consent: false);
         var model = new StubAiAdapter("model", priority: 10);
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, agent, model);
+        await using var host = await agent.Start(model);
         var ct = TestContext.Current.CancellationToken;
 
         var answer = await host.Services.GetRequiredService<IAiPipeline>().Prompt(new AiChatRequest
@@ -110,7 +112,7 @@ public sealed class AiCallerReachSpec
     {
         var agent = HostAgent(consent: false);
         var model = new StubAiAdapter("model", priority: 10);
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, agent, model);
+        await using var host = await agent.Start(model);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -134,7 +136,7 @@ public sealed class AiCallerReachSpec
     {
         var agent = HostAgent(consent: false);
         var model = new StubAiAdapter("model", priority: 10);
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, agent, model);
+        await using var host = await agent.Start(model);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -153,10 +155,34 @@ public sealed class AiCallerReachSpec
         model.ChatRequests.Should().BeEmpty("a hint that names a source is never weakened to another");
     }
 
-    private static StubAiAdapter HostAgent(bool consent)
-        => new("agent", priority: 90, reach: AiReach.HostAgent, callerPrompts: new KoanMagic(
-            Capability: "a remote caller's prompt to the agent stub",
-            Risk: "the stub stands for a program that can act on this host.",
-            Remedy: $"set {Setting}=true",
-            Consent: consent));
+    private static ConfiguredAgent HostAgent(bool consent) => new(consent);
+
+    /// <summary>
+    /// A host agent whose consent is read from the host's configuration at <see cref="Setting"/>, the way a connector's
+    /// options bind <c>AllowCallerPrompts</c>: the spec sets the key on the host (or leaves it unset) and the consent
+    /// reaches the profile through the configuration, not through a pre-built <see cref="KoanMagic"/>.
+    /// </summary>
+    private sealed class ConfiguredAgent(bool consent)
+    {
+        private StubAiAdapter? _stub;
+
+        public IReadOnlyList<AiChatRequest> ChatRequests => _stub?.ChatRequests ?? [];
+
+        public IReadOnlyList<AiChatRequest> StreamRequests => _stub?.StreamRequests ?? [];
+
+        public Task<AiWebTestHost> Start(params IAiProvider[] others)
+            => AiWebTestHost.Start(
+                AiWebTestHost.Test,
+                others,
+                services => services.AddSingleton<IAiProvider>(sp =>
+                {
+                    var allowed = sp.GetRequiredService<IConfiguration>().GetValue<bool>(Setting);
+                    return _stub = new StubAiAdapter("agent", priority: 90, reach: AiReach.HostAgent, callerPrompts: new KoanMagic(
+                        Capability: "a remote caller's prompt to the agent stub",
+                        Risk: "the stub stands for a program that can act on this host.",
+                        Remedy: $"set {Setting}=true",
+                        Consent: allowed));
+                }),
+                consent ? new Dictionary<string, string?> { [Setting] = "true" } : null);
+    }
 }

@@ -104,20 +104,21 @@ public sealed class AiSourceRecordSpec
         var a = new Counting("a", priority: 60);
         var b = new Counting("b", priority: 40);
         await using var host = await Start([a, b]);
-        var graph = host.GetRequiredService<AdapterGraph>();
         var nodeA = Node(host, "a");
         var nodeB = Node(host, "b");
         nodeA.Required.Should().BeTrue("compose elected a for chat");
         nodeB.Required.Should().BeFalse();
         nodeB.Status.Serves.Should().BeTrue("b is ready too");
-        var readyBefore = graph.IsReady;
+        // The graph's own readiness also covers referenced connectors' nodes that settle in the background, so the
+        // spec compares only the nodes it started and settled.
+        var stateBefore = (nodeA.Status.State, nodeB.Status.State);
 
         Ai.Sources.Select("b", "Chat");
 
         (await Ai.Chat("hello", Ct)).Should().Be("b");
         nodeA.Required.Should().BeTrue("a node's Required is compose's, never changed at runtime");
         nodeB.Required.Should().BeFalse();
-        graph.IsReady.Should().Be(readyBefore);
+        (nodeA.Status.State, nodeB.Status.State).Should().Be(stateBefore);
     }
 
     [Fact]

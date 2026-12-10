@@ -28,8 +28,19 @@ public sealed partial class EntityDescriptor
             if (!member.Policy.MayLeave(egress)) return member.Name;
         foreach (var nested in NestedMembers)
             if (!nested.Policy.MayLeave(egress)) return nested.Path;
+        foreach (var (path, policy) in UnreachableNested)
+            if (!policy.MayLeave(egress)) return path;
         return null;
     }
+
+    /// <summary>
+    /// The privileged, not encrypted, members nested where no path can express them (a dictionary value, nested
+    /// collections, no setter, a recursive owner, past the depth bound), with their declared policy. They are not in
+    /// <see cref="NestedMembers"/>, so <see cref="Withholds"/> reads them here: a value that cannot be reached to transform
+    /// is withheld from every egress its declaration closes, never silently let through. One past the depth bound or in a
+    /// recursive type is recorded as write-only, the strictest posture a plain privileged member can hold.
+    /// </summary>
+    internal IReadOnlyList<(string Path, FieldPolicy Policy)> UnreachableNested { get; }
 
     /// <summary>The members, top-level and nested, whose declaration demands encryption at rest, by name or path.</summary>
     internal IEnumerable<string> EncryptedAtRest()
@@ -42,9 +53,13 @@ public sealed partial class EntityDescriptor
 
     // Nested types have no generated member table: the generator emits the Entity's own members only. Their
     // declarations are read here, once per Entity type, from the members' CLR types.
-    private static IReadOnlyList<EntityMemberPath> FoldNestedMembers(Type entityType, IReadOnlyList<EntityMember> members)
+    private static IReadOnlyList<EntityMemberPath> FoldNestedMembers(
+        Type entityType,
+        IReadOnlyList<EntityMember> members,
+        out IReadOnlyList<(string Path, FieldPolicy Policy)> unreachable)
     {
         List<EntityMemberPath>? found = null;
+        List<(string Path, FieldPolicy Policy)>? blocked = null;
         foreach (var member in members)
         {
             if (member.Policy.IsPrivileged || member.Has(EntityMemberFlags.Identity)) continue;
@@ -57,9 +72,10 @@ public sealed partial class EntityDescriptor
                 : owned.IsValueType ? $"its owner '{owned.Name}' is a value type"
                 : null;
             var visiting = new HashSet<Type> { entityType, owned };
-            Fold(entityType, member, elements, owned, [], path, columnPath, why, visiting, 1, ref found);
+            Fold(entityType, member, elements, owned, [], path, columnPath, why, visiting, 1, ref found, ref blocked);
         }
 
+        unreachable = blocked is null ? Array.Empty<(string, FieldPolicy)>() : blocked.AsReadOnly();
         return found is null ? Array.Empty<EntityMemberPath>() : found.AsReadOnly();
     }
 
@@ -74,7 +90,8 @@ public sealed partial class EntityDescriptor
         string? unreachable,
         HashSet<Type> visiting,
         int depth,
-        ref List<EntityMemberPath>? found)
+        ref List<EntityMemberPath>? found,
+        ref List<(string Path, FieldPolicy Policy)>? blocked)
     {
         foreach (var property in Readable(ownerType))
         {
@@ -95,6 +112,8 @@ public sealed partial class EntityDescriptor
                 if (unreachable is null)
                     (found ??= []).Add(new EntityMemberPath(
                         root, rootElements, through.ToArray(), property, policy, memberPath, $"{columnPath}.{property.Name}"));
+                else
+                    (blocked ??= []).Add((memberPath, policy));
                 continue;
             }
 
@@ -110,6 +129,7 @@ public sealed partial class EntityDescriptor
                     throw Unreachable(entityType, $"{memberPath}.*", depth >= NestedDepthLimit
                         ? $"it is nested deeper than {NestedDepthLimit} owned objects"
                         : $"it is held in a recursive type ('{owned.Name}')");
+                (blocked ??= []).Add(($"{memberPath}.*", new FieldPolicy(true, false, WirePolicy.WriteOnly, null)));
                 continue;
             }
 
@@ -122,7 +142,7 @@ public sealed partial class EntityDescriptor
             through.Add((property, elements));
             var suffix = elements ? "[]" : "";
             Fold(entityType, root, rootElements, owned, through, memberPath + suffix, $"{columnPath}.{property.Name}{suffix}",
-                why, visiting, depth + 1, ref found);
+                why, visiting, depth + 1, ref found, ref blocked);
             through.RemoveAt(through.Count - 1);
             visiting.Remove(owned);
         }

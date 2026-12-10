@@ -328,6 +328,7 @@ public sealed class MediaPipeline : IMediaPipeline
 
         var (targetW, targetH) = ResolveRasterizeTarget(plan, probe);
         MediaDecoder.EnsureOutputFits(_limits, targetW, targetH);
+        MediaDecoder.EnsureEdgeFits(_limits, targetW, targetH);
         var pngBytes = SvgRasterizer.RenderToPng(svgBytes, targetW, targetH);
 
         // Strip the implicit Rasterize step before re-entering the raster
@@ -364,6 +365,13 @@ public sealed class MediaPipeline : IMediaPipeline
                 var w = Convert.ToInt32(rawW, System.Globalization.CultureInfo.InvariantCulture);
                 var h = Convert.ToInt32(rawH, System.Globalization.CultureInfo.InvariantCulture);
                 if (w > 0 && h > 0) return (w, h);
+                // One edge named: the other follows the document's aspect ratio, so both are known (and
+                // limited) before Skia allocates, instead of the intrinsic size standing in for the target.
+                if (svgProbe.Width > 0 && svgProbe.Height > 0)
+                {
+                    if (w > 0) return (w, (int)Math.Clamp(Math.Round(w * (double)svgProbe.Height / svgProbe.Width), 1, int.MaxValue));
+                    if (h > 0) return ((int)Math.Clamp(Math.Round(h * (double)svgProbe.Width / svgProbe.Height), 1, int.MaxValue), h);
+                }
             }
         }
         // No implicit Rasterize — the recipe has no terminal raster encoder

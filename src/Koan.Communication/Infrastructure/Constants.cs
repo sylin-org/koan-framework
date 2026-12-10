@@ -13,6 +13,8 @@ internal static class Constants
         public const string FrameworkBroadcastsProvider = Section + ":FrameworkBroadcastsProvider";
         public const string Channels = Section + ":Channels";
         public const string MeshKey = Section + ":MeshKey";
+        public const string MeshTolerance = Section + ":MeshTolerance";
+        public const string AllowUnsignedMesh = Section + ":AllowUnsignedMesh";
     }
 
     internal static class Mesh
@@ -25,6 +27,12 @@ internal static class Constants
         public const string DevelopmentKeyCapability = "communication.mesh-dev-key";
         public const string DevelopmentKeySource = "development key";
         public const string NoKeySource = "none";
+        public const string UnsignedMeshCapability = "communication.unsigned-mesh";
+        public const string UnstampedFramesCapability = "communication.unstamped-frames";
+        public const string PlaintextBrokerCapability = "communication.plaintext-broker";
+
+        /// <summary>The most envelope nonces one host remembers at once; the oldest is forgotten first.</summary>
+        public const int SeenNonceCapacity = 100_000;
     }
 
     /// <summary>Each elected adapter's node in the host's graph.</summary>

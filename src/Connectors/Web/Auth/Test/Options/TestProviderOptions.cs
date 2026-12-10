@@ -3,9 +3,6 @@ namespace Koan.Web.Auth.Connector.Test.Options;
 public sealed class TestProviderOptions
 {
     public const string SectionPath = "Koan:Web:Auth:TestProvider";
-    // Opt-in outside Development, where the simulator is on by default; Production also needs the magic unlocked
-    // (TestProviderGate).
-    public bool Enabled { get; init; } = false;
     public string ClientId { get; init; } = "test-client";
     public string ClientSecret { get; init; } = "test-secret";
     public string[] AllowedRedirectUris { get; init; } = [];

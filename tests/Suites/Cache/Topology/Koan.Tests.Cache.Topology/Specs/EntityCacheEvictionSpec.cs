@@ -41,7 +41,7 @@ public sealed class EntityCacheEvictionSpec
             eviction.SourceCompleted.Should().BeTrue();
         }
 
-        writer.Keys.Should().Equal(new CacheKey("custom:Note:captured:n1"));
+        writer.Keys.Should().Equal(new CacheKey($"custom:{CacheKey.EscapeSegment(typeof(Note).FullName!)}:captured:n1"));
         writer.Partitions.Should().Equal("captured");
         EntityContext.Current.Should().BeNull();
     }
@@ -222,6 +222,32 @@ public sealed class EntityCacheEvictionSpec
         resolution.IsReadScoped(ReadScopeInput.Now(typeof(Note))).Should().BeFalse();
         resolution.TryBuildKey(null, "one", captured, "route", out var key).Should().BeTrue();
         key.ToString().Should().Contain(":scoped:one");
+    }
+
+    [Fact]
+    public void Key_built_by_CacheKey_For_is_the_key_the_read_path_builds_for_separator_bearing_values()
+    {
+        var plan = new EntityCachePlan(
+            new StubPolicyRegistry([Policy("{TypeName}:{Partition}:{Id}", typeof(Note))]),
+            new NoFieldTransforms(),
+            Array.Empty<IReadFilterContributor>());
+        var resolution = plan.TryResolve(typeof(Note));
+        resolution.Should().NotBeNull();
+
+        // A partition name cannot carry the separator (EntityContext refuses it), so the separator rides in the id.
+        using var scope = EntityContext.Partition("a.b");
+        var captured = EntityContext.Current;
+        resolution!.TryBuildKey(null, "x::tenant=T1:100%", captured, null, out var readKey).Should().BeTrue();
+
+        readKey.Should().Be(CacheKey.For(typeof(Note), "x::tenant=T1:100%", "a.b"));
+    }
+
+    [Fact]
+    public void Separator_bearing_partition_and_id_do_not_collide()
+    {
+        CacheKey.For<Note>("c", "a:b").Should().NotBe(CacheKey.For<Note>("b:c", "a"));
+        CacheKey.For<Note>("x::tenant=T1").Should().NotBe(CacheKey.For<Note>("x"));
+        CacheKey.For<Note>("x::tenant=T1").Value.Should().NotContain("::");
     }
 
     private static EntityCacheEvictionCoordinator Coordinator(

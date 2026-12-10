@@ -1,17 +1,22 @@
+using System.Net;
+using System.Reflection;
 using Koan.Core;
+using Koan.Core.Services;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Routes;
 using Koan.Data.Connector.Postgres.Infrastructure;
 using Koan.Data.Relational.Npgsql;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Connector.Postgres.Discovery;
 
-internal sealed class PostgresDiscoveryAdapter(
+internal class PostgresDiscoveryAdapter(
     IConfiguration configuration,
-    ILogger<PostgresDiscoveryAdapter> logger) : ServiceDiscoveryAdapterBase(configuration, logger)
+    ILogger<PostgresDiscoveryAdapter> logger,
+    IHostEnvironment? environment = null) : ServiceDiscoveryAdapterBase(configuration, logger)
 {
     private static readonly PostgresProvider ProbeDialect = new();
 
@@ -33,12 +38,18 @@ internal sealed class PostgresDiscoveryAdapter(
             builder.Database = Value(parameters, "database") ??
                                _configuration[Constants.Configuration.Database] ??
                                EmptyAs(builder.Database, "Koan");
+
+            // The operator's own connection string keeps its credentials; the default postgres account is a
+            // development convenience for a candidate discovered as a local container, and in Production only
+            // with consent. Credentials the application configured apply to any candidate.
+            var explicitConfig = string.Equals(baseUrl, ReadExplicitConfiguration(), StringComparison.Ordinal);
+            var emulator = !explicitConfig && IsLocalHost(builder.Host) && AdmitEmulatorDefaults();
             builder.Username = Value(parameters, "username") ??
                                _configuration[Constants.Configuration.Username] ??
-                               EmptyAs(builder.Username, "postgres");
+                               (emulator ? EmptyAs(builder.Username, "postgres") : builder.Username);
             builder.Password = Value(parameters, "password") ??
                                _configuration[Constants.Configuration.Password] ??
-                               EmptyAs(builder.Password, "postgres");
+                               (emulator ? EmptyAs(builder.Password, "postgres") : builder.Password);
             return builder.ConnectionString;
         }
         catch (Exception error)
@@ -46,6 +57,38 @@ internal sealed class PostgresDiscoveryAdapter(
             ReportNormalizationFailure(baseUrl, error);
             return baseUrl;
         }
+    }
+
+    private int _announced;
+
+    // One decision per host: Production refuses without consent, other environments warn once.
+    private bool AdmitEmulatorDefaults()
+    {
+        var magic = new KoanMagic(
+            Capability: "PostgreSQL emulator defaults (postgres account and password)",
+            Risk: "a discovered PostgreSQL server would receive a published default credential.",
+            Remedy: "configure the PostgreSQL connection string explicitly",
+            Consent: Koan.Core.Configuration.Read(_configuration, Koan.Core.Infrastructure.Constants.Configuration.Discovery.AllowLocalInProduction, false));
+        var allowMagic = Koan.Core.Configuration.Read(_configuration, Koan.Core.Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false);
+        return Interlocked.Exchange(ref _announced, 1) == 0
+            ? KoanEnv.Gate.Announce(magic, _logger, environment, allowMagic)
+            : KoanEnv.Gate.Allows(magic, environment, allowMagic);
+    }
+
+    // Loopback, the Docker host gateway, or (inside a container) the compose service name; every host listed.
+    private static bool IsLocalHost(string? hosts)
+    {
+        var list = (hosts ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return list.Length > 0 && list.All(static host =>
+        {
+            if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(host, "host.docker.internal", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (IPAddress.TryParse(host.Trim('[', ']'), out var address)) return IPAddress.IsLoopback(address);
+            var service = typeof(PostgresProvider).GetCustomAttribute<KoanServiceAttribute>()?.Host;
+            return KoanEnv.InContainer && !string.IsNullOrEmpty(service)
+                   && string.Equals(host, service, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     /// <summary>Shares the server-reach maintenance probe with PostgreSQL's D9 source node (R31).</summary>

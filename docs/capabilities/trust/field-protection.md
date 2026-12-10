@@ -44,6 +44,10 @@ Mark internal fields `[Privileged]` (plaintext and SQL-queryable), personal or r
 | `[Pii]` / `[Phi]` / `[Pci]` / `[Classified("...")]` | `true` (AES-256-GCM envelope; writable `string` only) | `Authorized` | stripped / excluded | excluded unless `[AllowClassifiedAi]` |
 | `[Secret]` | `true` (AES-256-GCM envelope; writable `string` only) | `WriteOnly` (accepted on write; **never** echoed on REST, filter, sort, or JSON Patch copy/move/test) | stripped / excluded | **forbidden unconditionally** (`KOAN012`, `FieldPolicy.IsNeverForAi`) |
 
+`EncryptAtRest` is the resolved `FieldPolicy`'s, true when the member carries any `[Classified]` form. Declarations on a
+property and on each property it overrides all count and the strictest wins, so an override never loosens what its base
+declared, and a member that hides (`new`) a sensitive base member of the same name keeps its sensitivity ([SEC-0047](../../decisions/SEC-0047-access-metadata-is-inherited-strictest-wins.md)).
+
 Compile-time analyzers `KOAN002`, `KOAN004`, `KOAN006`, `KOAN012`, and `KOAN013` catch non-string `[Classified]` properties, `[Timestamp]`/`[Parent]` combinations, unopted AI prompt/embedding leaks, and conflicting sensitivity/exclusion attributes before startup.
 
 ## Declare field policies on an Entity

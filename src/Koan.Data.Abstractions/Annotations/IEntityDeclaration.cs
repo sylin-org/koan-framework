@@ -33,6 +33,15 @@ public interface IEmbeddingIgnoreAttribute : IEntityDeclaration
 }
 
 /// <summary>
+/// Marks a member attribute that opts a privileged member back in to an agent input (Koan.AI's
+/// <c>[AllowClassifiedAi]</c>), never past a write-only one. Read by <see cref="MemberFacts"/> without naming the
+/// attribute assembly.
+/// </summary>
+public interface IAllowClassifiedAiAttribute
+{
+}
+
+/// <summary>
 /// Marks a type attribute that names a vector adapter provider. Exposed through the descriptor's compiled
 /// declarations and folded by the vector pillar's facet, so Core never names the vector abstractions assembly.
 /// </summary>

@@ -238,7 +238,7 @@ internal sealed class JobOrchestrator
         try { workItem = await binding.Load(rec.WorkId, workerCt); }
         catch (Exception ex) { await SettleFailure(rec, run, binding, policy, ex); return null; }
         // Type-level triggers (Trigger) use an ephemeral singleton that is never persisted; re-create it here.
-        workItem ??= rec.WorkId == Infrastructure.Constants.Work.SingletonId ? binding.NewSingleton(rec.WorkId) : null;
+        workItem ??= JobKeys.IsSingletonId(rec.WorkId) ? binding.NewSingleton(rec.WorkId) : null;
         if (workItem is null) { await SettleFailure(rec, run, binding, policy, new InvalidOperationException($"Work-item {rec.WorkType}/{rec.WorkId} not found.")); return null; }
         Notify(rec.WorkType, JobEventKind.Claimed, workItem, rec);
 
@@ -520,7 +520,7 @@ internal sealed class JobOrchestrator
         {
             var written = await EndClaim(rec, run, now, row =>
             {
-                row.LastError = ex.Message;
+                row.LastError = JobFailureText.Of(ex);
                 row.LastSettledAt = now;
                 row.VisibleAt = now + RetryDelay(rec.Attempt);
                 SetStatus(row, JobStatus.Queued, now, $"retry {rec.Attempt}/{policy.MaxAttempts}: {ex.GetType().Name}");
@@ -536,16 +536,16 @@ internal sealed class JobOrchestrator
             successorId = await AppendSuccessor(rec, binding, wi, next, now);
         var failed = await EndClaim(rec, run, now, row =>
         {
-            row.LastError = ex.Message;
+            row.LastError = JobFailureText.Of(ex);
             row.LastSettledAt = now;
             row.DeadReason = DeadReason.Poison.ToString();
             row.ExpireAt = ExpiryAt(_options.FailedAfter, now);
-            SetStatus(row, JobStatus.Failed, now, $"failed after {policy.MaxAttempts} attempts: {ex.Message}");
+            SetStatus(row, JobStatus.Failed, now, $"failed after {policy.MaxAttempts} attempts: {JobFailureText.Of(ex)}");
         });
         if (failed is null) return;
         await StopSuccessorIfCancelled(successorId, failed, now);
         _metrics.Record(rec.WorkType, JobStatus.Failed, now);
-        Notify(rec.WorkType, JobEventKind.Failed, null, failed, ex.Message);
+        Notify(rec.WorkType, JobEventKind.Failed, null, failed, JobFailureText.Of(ex));
     }
 
     /// <summary>The captured Koan context could not be restored (unknown axis, invalid format/version, or insufficient
@@ -556,15 +556,15 @@ internal sealed class JobOrchestrator
         var now = _clock.GetUtcNow();
         var written = await EndClaim(rec, run, now, row =>
         {
-            row.LastError = ex.Message;
+            row.LastError = JobFailureText.Of(ex);
             row.LastSettledAt = now;
             row.DeadReason = DeadReason.CarrierRestoreFailed.ToString();
             row.ExpireAt = ExpiryAt(_options.FailedAfter, now);
-            SetStatus(row, JobStatus.Dead, now, $"ambient carrier restore failed: {ex.Message}");
+            SetStatus(row, JobStatus.Dead, now, $"ambient carrier restore failed: {JobFailureText.Of(ex)}");
         });
         if (written is null) return;
         _metrics.Record(rec.WorkType, JobStatus.Dead, now);
-        Notify(rec.WorkType, JobEventKind.DeadLettered, null, written, ex.Message);
+        Notify(rec.WorkType, JobEventKind.DeadLettered, null, written, JobFailureText.Of(ex));
     }
 
     private async Task SettleUnregisteredWorkType(JobRecord rec)

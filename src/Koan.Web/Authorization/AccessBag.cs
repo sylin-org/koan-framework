@@ -20,4 +20,13 @@ public sealed record AccessBag(
     /// <summary>The <c>anyone</c> token — an unconditional allow bag (no auth implied).</summary>
     public static readonly AccessBag AnyoneBag =
         new(Array.Empty<string>(), Array.Empty<Grant>(), RequiresOwner: false, Anyone: true, Authenticated: false);
+
+    /// <summary>SEC-0046 — the bag no principal satisfies: it names no condition, and the evaluator never lets a bag
+    /// without a condition allow. No token claim and no <c>AgentGrant</c> can satisfy it.</summary>
+    public static readonly AccessBag Never =
+        new(Array.Empty<string>(), Array.Empty<Grant>(), RequiresOwner: false, Anyone: false, Authenticated: false);
+
+    /// <summary>True when the bag names no condition at all, so nothing can satisfy it.</summary>
+    public bool IsUnsatisfiable
+        => !Anyone && !Authenticated && !RequiresOwner && IsRolesAnyOf.Count == 0 && HasAllOf.Count == 0;
 }

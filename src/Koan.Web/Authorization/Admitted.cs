@@ -176,11 +176,32 @@ public sealed class Admitted<TEntity>
         if (services.GetService<IEntitySearchProvider>() is { } lexical && lexical.CanSearch(typeof(TEntity))
             && EntityDescriptor.For(typeof(TEntity)).Search is not null)
         {
+            // A snippet is text of a searched member; it leaves only when the caller may read every member searched, since the
+            // provider does not say which member matched.
+            var snippetsReadable = SearchedMembersReadable();
             foreach (var hit in await lexical.Search(typeof(TEntity), text, topK, minScore, scope.Filter, partition, ct).ConfigureAwait(false))
                 if (hit.Entity is TEntity row && await Within(row, scope.Filter, ct).ConfigureAwait(false))
-                    visible.Add(hit);
+                    visible.Add(snippetsReadable ? hit : new EntitySearchHit(row, hit.Score));
         }
         return visible;
+    }
+
+    private bool SearchedMembersReadable()
+    {
+        var fields = EntityDescriptor.For(typeof(TEntity)).Search?.Fields;
+        if (fields is null) return true;
+        var access = Fields;
+        try
+        {
+            foreach (var field in fields)
+                if (!access.CanRead(field.Property)) return false;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>

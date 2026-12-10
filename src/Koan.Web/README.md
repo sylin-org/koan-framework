@@ -223,6 +223,18 @@ encryptor adds one through ASP.NET's `IDataProtectionBuilder`.
   person again.
 - Contributed predicates are request-lifetime read visibility. They do not authorize writes, secure raw storage/SQL,
   or travel into durable jobs; those boundaries must establish or re-resolve their own application authority.
+- An Entity a Koan package owns (`[FrameworkEntity]`) or one exempt from every ambient axis (`IAmbientExempt`) is closed
+  on every projection until access is declared for it (SEC-0046): REST answers 403, MCP refuses the tool, the change
+  stream, analytics and media refuse it, and the exposure facts state its gate as `closed`. A controller's bare
+  `[Authorize]` does not open it, and no `AgentGrant` does. To serve one, write its `EntityAccess<T>` realization; its
+  gates (or none, for open) then decide as they do for any Entity.
+- An Entity whose `[Access]` names `owner` needs an `EntityAccess<T>` realization that says who owns a row; without one
+  the host stops at start and names the Entity (SEC-0046).
+- An access declaration on a base type and one on the type deriving from it both hold, per action, whether either is
+  `[Access]` or `[Authorize]`/`[AllowAnonymous]`/`[RequireScope]`, so a derived declaration (an `[AllowAnonymous]`
+  included) never opens what its base closed. An Entity family has one gate, its root's: a variant that declares `[Access]`,
+  `[Authorize]`, `[AllowAnonymous]` or `[RequireScope]` of its own stops the host at start and names the root. A variant
+  that needs a stricter gate states it in an `EntityAccess<TVariant>` realization (SEC-0047).
 
 ## An entity write commits as one
 

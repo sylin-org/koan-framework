@@ -11,7 +11,8 @@ public static class ExposureGate
     /// <summary>What a route that ASP.NET's own <c>[Authorize]</c> judges, and no gate of Koan's, is stated as.</summary>
     public const string Authenticated = "authenticated";
 
-    /// <summary>What an Entity action no declaration judges is stated as when the host's default decision forbids it.</summary>
+    /// <summary>What an Entity action no declaration judges is stated as when the host's default decision forbids it, and what
+    /// <see cref="ActionGate.Closed"/> describes itself as (SEC-0046).</summary>
     public const string Closed = "closed";
 
     /// <summary>

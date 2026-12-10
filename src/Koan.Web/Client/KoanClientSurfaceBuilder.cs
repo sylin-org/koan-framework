@@ -1479,8 +1479,7 @@ public sealed class KoanClientSurfaceBuilder(
                 .ToArray();
 
         private static bool IsOmittedEverywhere(PropertyInfo prop, FieldPolicy policy)
-            => prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-               || prop.IsDefined(typeof(NotMappedAttribute), inherit: true)
+            => MemberFacts.Of(prop).IsIgnored
                || (policy.IsPrivileged && policy.Wire == WirePolicy.Redact);
 
         private static bool IsTimestampProperty(PropertyInfo prop)

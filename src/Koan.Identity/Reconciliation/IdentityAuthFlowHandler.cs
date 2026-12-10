@@ -102,9 +102,25 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
                 ctx.Inner.RejectPrincipal();
                 return;
             }
+
+            // The session is stamped to the target, so the operator's own standing is not read anywhere else: suspending
+            // them or removing the operator role must end it on the next request, as it does for their own sessions.
+            if (actor is not null && !await ActorHoldsStanding(ctx, actor, ct).ConfigureAwait(false))
+            {
+                ctx.Inner.RejectPrincipal();
+                return;
+            }
         }
 
         await ProjectRoles(ctx, principal, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> ActorHoldsStanding(AuthValidatePrincipalContext ctx, string actor, CancellationToken ct)
+    {
+        if (await Identity.Get(actor, ct).ConfigureAwait(false) is not { IsActive: true }) return false;
+        if (ctx.Services.GetService<RoleCollection>() is not { } roles) return false;
+        var bag = await roles.Bag(actor, true, ct).ConfigureAwait(false);
+        return bag.InRole(IdentityRoles.Operator);
     }
 
     /// <summary>

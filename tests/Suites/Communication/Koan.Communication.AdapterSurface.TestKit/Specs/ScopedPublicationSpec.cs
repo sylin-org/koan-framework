@@ -76,6 +76,7 @@ public abstract partial class CommunicationAdapterConformance
         RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
+        await CommunicationHosting.EnsureTenant("tenant-a", ct);
         using (EntityContext.Transaction("two tenants"))
         {
             using (Tenant.Use("tenant-a")) await new EventHandlerFixtures.TenantEventOrder().Events.Raise<EventHandlerFixtures.TenantEvent>(ct);
@@ -95,6 +96,7 @@ public abstract partial class CommunicationAdapterConformance
         RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
 
+        await CommunicationHosting.EnsureTenant("tenant-a", ct);
         using (EntityContext.Transaction("two tenants"))
         {
             using (Tenant.Use("tenant-a")) await new TransportReceiverFixtures.TenantOrder().Transport.Send(ct);

@@ -7,6 +7,8 @@ using Koan.Web.Attributes;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 
 namespace Koan.Data.Analytics.Web.Controllers;
@@ -72,9 +74,17 @@ public sealed class AnalyticsCatalogController : ControllerBase
         if (error is not null)
             return BadRequest(new { Error = "invalid-parameters", Message = error });
 
+        // A declared CapRowsAt bound is a ceiling a caller may only tighten, never widen or disable. A question that
+        // declares none (RowCap 0) has the configured option ceiling, which a caller may also only tighten.
+        var optionCeiling = Math.Min(
+            HttpContext.RequestServices.GetRequiredService<IOptions<AnalyticsOptions>>().Value.RowCap,
+            global::Koan.Data.Analytics.Infrastructure.Constants.MaximumRowCap);
+        var ceiling = question.RowCap > 0 ? question.RowCap : optionCeiling;
+        var effectiveCap = rowCap is > 0 ? Math.Min(rowCap.Value, ceiling) : question.RowCap;
+
         var answer = await question.Execute(
             HttpContext.RequestServices,
-            rowCap ?? question.RowCap,
+            effectiveCap,
             bound ?? new Dictionary<string, object?>(StringComparer.Ordinal),
             scopeFilter is null ? null : new AnalyticsAskOptions { Filter = scopeFilter },
             cancellationToken);

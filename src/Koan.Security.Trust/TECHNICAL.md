@@ -60,7 +60,9 @@ unauthenticated outside an active request.
 
 `DevIdentity.Resolve` is a pure parser for `_as` and `_roles`. Trust owns the parser, options, and constants; Web
 Auth's ordered Development-only context contributor decides when it may affect a request. An existing authenticated
-principal is never overwritten.
+principal is never overwritten. The parser also honours a persona only when the connection's remote address is
+loopback (`HttpContext.Connection.RemoteIpAddress`, the address Koan.Web reads; a connection without an address, as in
+an in-process test host, counts as local); a request from any other address is treated as if `_as` were absent.
 
 ## Configuration
 

@@ -43,6 +43,15 @@ internal static class MediaDecoder
         if (megapixels > cap) throw new MediaSourceLimitException("maxOutputMegapixels", megapixels, cap);
     }
 
+    /// <summary>Refuse, before anything is allocated, a render whose width or height passes the edge limit.</summary>
+    public static void EnsureEdgeFits(MediaPipelineLimits limits, int width, int height)
+    {
+        var cap = limits.MaxOutputEdge;
+        if (cap <= 0) return;
+        var edge = Math.Max(width, height);
+        if (edge > cap) throw new MediaSourceLimitException("maxOutputEdge", edge, cap);
+    }
+
     /// <summary>Buffer the whole source, refusing it as soon as it passes the byte limit.</summary>
     public static async Task<byte[]> ReadSource(Stream source, MediaPipelineLimits limits, CancellationToken ct)
     {

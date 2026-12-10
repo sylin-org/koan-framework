@@ -54,6 +54,10 @@ and policy behavior and persists through the selected Koan Data provider.
   state and some indexes durable; audit is skipped. An audit failure occurs after canonical state and
   indexes are durable. Canon reports the failed checkpoint and does not claim rollback or blind-retry
   safety.
+- An arrival whose match keys resolve to two or more existing canonical records unions them by
+  default (smallest id wins, the rest are superseded). Declare `[Canon(HoldOnUnion = true)]` on a model
+  to hold such an arrival for review instead (Matching phase, `HoldReason.Refused`, recoverable through
+  the hold gateway); both records stay unchanged. Arrivals matching zero or one record are unaffected.
 - Canon is in-process. It does not provide distributed locking, transport delivery, durable replay, or
   automatic recovery.
 - `ICanonPersistence` and `ICanonAuditSink` are the replacement seams. A custom persistence owns

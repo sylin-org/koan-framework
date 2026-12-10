@@ -67,3 +67,8 @@ reports the configured default-provider posture and connector modules report the
 A vector store cannot join `EntityContext.Hold`, so `VectorPipeline` refuses every vector write while a hold is open: the write would
 run at once and survive the hold's rollback. Reads go on, and writes after the hold has committed go ahead
 ([DATA-0166](../../docs/decisions/DATA-0166-a-scope-can-hold-a-native-transaction-from-its-start.md)).
+
+## Member access metadata
+
+`VectorMetadataMaterializer` leaves out a member `MemberFacts.Of(member)` marks unstored or not indexable (SEC-0047),
+across the member and every property it overrides.

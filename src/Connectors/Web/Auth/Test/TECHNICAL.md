@@ -7,9 +7,9 @@ The module registers two immutable automatic provider definitions, available whe
 - `test-oidc`: OIDC, priority `26`, relative authority `/.testoauth`;
 - `test`: OAuth2, priority `25`, local authorize/token/userinfo endpoints.
 
-Development activates them by default. Staging, Test and CI need `Koan:Web:Auth:TestProvider:Enabled=true`;
-Production needs that and `Koan:AllowMagicInProduction=true` (the gate's `KoanMagic`), and warns at boot. When the gate
-is closed, a convention takes the simulator's controllers out of the application, so its routes answer 404 from
+Only Development activates them (`KoanEnv.Gate.DevelopmentOnly`); no configuration enables the simulator in any other
+environment, and the `Koan:Web:Auth:TestProvider:Enabled` key no longer exists. When the gate is closed, a convention
+takes the simulator's controllers out of the application, so its routes answer 404 from
 routing. Web Auth still owns eligibility,
 default election, scheme seeding, discovery, and evidence.
 
@@ -40,7 +40,7 @@ and the OAuth handler's userinfo call with the provider's opaque bearer complete
 
 Configuration section: `Koan:Web:Auth:TestProvider`.
 
-- `Enabled`, `ClientId`, `ClientSecret`, `AllowedRedirectUris`;
+- `ClientId`, `ClientSecret`, `AllowedRedirectUris`;
 - persona caps and defaults;
 - optional JWT access-token settings;
 - optional client-credentials clients and allowed scopes.

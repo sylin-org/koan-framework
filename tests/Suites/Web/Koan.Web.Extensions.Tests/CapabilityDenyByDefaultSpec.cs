@@ -50,12 +50,13 @@ public sealed class CapabilityDenyByDefaultSpec
     }
 
     [Fact]
-    public async Task The_refusal_names_the_action_the_entity_and_what_to_map()
+    public async Task The_refusal_names_the_action_and_the_entity_and_keeps_the_mapping_hint_in_the_log()
     {
         var list = await _fx.Client.SendAsync(SignedIn(HttpMethod.Get, "/api/audited-widgets/one/audit"));
 
         var body = await list.Content.ReadAsStringAsync();
-        body.Should().Contain("Audit.List").And.Contain("AuditedWidget").And.Contain("caps.Defaults.Audit.List");
+        body.Should().Contain("Audit.List").And.Contain("AuditedWidget");
+        body.Should().NotContain("caps.Defaults", "the configuration hint goes to the log, not to the caller");
         body.Should().NotContain("AuditedWidgetAuditController", "the entity under the controller is what a policy maps");
     }
 

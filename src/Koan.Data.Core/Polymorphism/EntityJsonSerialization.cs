@@ -474,9 +474,7 @@ public static class EntityJsonSerialization
                 continue;
             }
 
-            if (prop.AttributeProvider is MemberInfo member &&
-                (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-                 member.IsDefined(typeof(NotMappedAttribute), inherit: true)))
+            if (prop.AttributeProvider is MemberInfo member && MemberFacts.Of(member).IsIgnored)
             {
                 prop.ShouldSerialize = static (_, _) => false;
                 prop.Get = null;

@@ -31,6 +31,10 @@ public sealed class RefreshToken : Entity, IAmbientExempt
     /// <summary>The backing revocable grant (SEC-0005 AgentGrant id). Gone ⇒ the refresh fails closed.</summary>
     public string GrantId { get; set; } = "";
 
+    /// <summary>The ambient (tenant, say) this was approved in, as the host's context carriers captured it. A redemption
+    /// must run in the same one (SEC-0033); null when no carrier contributed.</summary>
+    public Dictionary<string, string>? Ambient { get; set; }
+
     /// <summary>True once redeemed — a second redemption is reuse and revokes the family.</summary>
     public bool Rotated { get; set; }
 

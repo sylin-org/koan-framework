@@ -17,16 +17,20 @@ namespace Koan.Web.Authorization;
 /// <see cref="AccessGateException"/> so a developer sees all bad gates in a single boot rather than one-at-a-time
 /// on first request. A typo can therefore never reach production as a silently-open or silently-denied gate.
 /// SEC-0012: an entity's <c>[Authorize]</c> / <c>[RequireScope]</c> floor is compiled here too, so a requirement the
-/// gate cannot express stops boot instead of failing each request.
+/// gate cannot express stops boot instead of failing each request. SEC-0047: an access declaration below its Entity
+/// family root is refused with the rest, since the family's gate is its root's.
 /// </summary>
 internal static class AccessGateRegistrar
 {
     /// <summary>Compiles every declaration, and returns the entities whose controller's bare <c>[Authorize]</c> is lowered into their gate
-    /// as "authenticated" (SEC-0043): the gate cache applies it to every action the entity does not declare.</summary>
-    public static IReadOnlySet<Type> Validate() => Validate(AssemblyCache.Instance.GetAllAssemblies());
+    /// as "authenticated" (SEC-0043): the gate cache applies it to every action the entity does not declare. SEC-0046: an Entity whose
+    /// <c>[Access]</c> names <c>owner</c> needs an <see cref="EntityAccess{TEntity}"/> realization in <paramref name="realizations"/>.</summary>
+    public static IReadOnlySet<Type> Validate(EntityAccessRegistry realizations)
+        => Validate(AssemblyCache.Instance.GetAllAssemblies(), realizations);
 
-    internal static IReadOnlySet<Type> Validate(IEnumerable<Assembly> assemblies)
+    internal static IReadOnlySet<Type> Validate(IEnumerable<Assembly> assemblies, EntityAccessRegistry? realizations = null)
     {
+        realizations ??= EntityAccessRegistry.FromImplementors([]);
         var failures = new List<string>();
         var floors = new HashSet<Type>();
         var types = LoadTypes(assemblies).ToArray();
@@ -66,6 +70,11 @@ internal static class AccessGateRegistrar
             {
                 failures.Add(ex.Message);
             }
+        }
+
+        foreach (var entity in types)
+        {
+            if (OwnerWithoutRealization(entity, realizations) is { } refusal) failures.Add(refusal);
         }
 
         if (failures.Count == 0) return floors;
@@ -142,9 +151,37 @@ internal static class AccessGateRegistrar
         }
     }
 
-    // An Entity carrying the floor sugar the gate lowers. Controllers carry [Authorize] too; ASP.NET enforces theirs.
+    // SEC-0046: `owner` binds a row only through the realization's Owner predicate. Without a realization the gate could only
+    // degrade it to "authenticated" and advertise every row as the caller's, so the declaration is refused instead. A concrete
+    // Entity is checked whether it declares [Access] or inherits it; a malformed declaration is reported where it is declared.
+    private static string? OwnerWithoutRealization(Type type, EntityAccessRegistry realizations)
+    {
+        if (type.IsAbstract || type.ContainsGenericParameters || !typeof(IEntity).IsAssignableFrom(type)) return null;
+        if (type.GetCustomAttribute<AccessAttribute>(inherit: true) is null || realizations.For(type) is not null) return null;
+
+        AccessGate gate;
+        try
+        {
+            gate = AccessGateCache.Compile(type);
+        }
+        catch (AccessGateException)
+        {
+            return null;
+        }
+
+        return AccessGateCache.DeclaresOwner(gate)
+            ? $"[Access] on {type.Name} names 'owner', but no EntityAccess<{type.Name}> realization says which rows a caller owns, " +
+              $"so 'owner' would admit every signed-in caller to every row. Declare a realization that overrides Owner " +
+              $"(for example protected override Expression<Func<{type.Name}, bool>> Owner => o => o.OwnerId == CurrentUserId), " +
+              "or replace 'owner' with a role, scope or claim."
+            : null;
+    }
+
+    // An Entity carrying the floor sugar the gate lowers. Controllers carry [Authorize] too; ASP.NET enforces theirs. Compiling
+    // it refuses one declared below its family root (SEC-0047), so [AllowAnonymous] is discovered as well.
     private static bool DeclaresEntityFloor(Type type)
         => (type.IsDefined(typeof(AuthorizeAttribute), inherit: false)
+            || type.IsDefined(typeof(AllowAnonymousAttribute), inherit: false)
             || type.IsDefined(typeof(RequireScopeAttribute), inherit: false))
            && type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEntity<>));
 }

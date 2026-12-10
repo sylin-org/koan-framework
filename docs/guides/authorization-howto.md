@@ -25,7 +25,7 @@ The everyday path. One model authorizes an `Entity` identically on REST **and** 
 
 | You write | You get |
 |---|---|
-| nothing | open (allow-by-default) — "just works" |
+| nothing | open (allow-by-default) — "just works"; a `[FrameworkEntity]` or `IAmbientExempt` entity is closed instead until an `EntityAccess<T>` declares it ([SEC-0046](../decisions/SEC-0046-framework-and-exempt-entities-are-closed-until-declared.md)) |
 | `[Access(...)]` on the entity | a coarse per-action RBAC **gate** |
 | an `EntityAccess<T>` realization (`Owner` + `Constrain`) | fine-grained, resource-aware **rows** (+ create-stamp, mass-delete bound) |
 
@@ -40,6 +40,8 @@ using Koan.Web.Authorization;  // Access attribute
 [Access(read: "anyone", write: "authenticated", remove: "is:admin")]
 public class Ledger : Entity { public string Entry { get; set; } = ""; }
 ```
+
+An access declaration on a base type and one on the type deriving from it both hold, per action, whether either is `[Access]` or floor sugar: strictest wins, so a derived `[Access]` or `[AllowAnonymous]` never opens what its base's `[Access]` or `[Authorize]` closed. Precedence between `[Access]` and the floor sugar, and `[AllowAnonymous]` over `[Authorize]`, applies only within the one type that declares both. An Entity family has one gate, its root's; a variant that declares `[Access]`, `[Authorize]`, `[AllowAnonymous]` or `[RequireScope]` of its own stops the host at boot. A variant that needs a stricter coarse gate states it in an `EntityAccess<TVariant>` realization ([SEC-0047](../decisions/SEC-0047-access-metadata-is-inherited-strictest-wins.md)).
 
 **Constrain** — *which rows, per action* (the query transform: the rule that authorizes one row IS the filter that scopes the collection). Declare `Owner` once; the same `Constrain` filters the list, 404s an out-of-scope fetch, bounds a mass delete, and **stamps** the owner on create (server-truth — a forged owner id cannot escalate).
 
@@ -80,6 +82,8 @@ Root property-level sensitivity on the entity itself ([SEC-0041](../decisions/SE
 | `[Privileged]` | No (plaintext, SQL-indexable) | `Authorized` (governed by endpoint + property `[Access]`) | Stripped / excluded (unless `[AllowClassifiedAi]` for AI) |
 | `[Pii]` / `[Phi]` / `[Pci]` | Yes (AES-256-GCM) | `Authorized` (governed by endpoint + property `[Access]`) | Stripped / excluded (unless `[AllowClassifiedAi]` for AI) |
 | `[Secret]` | Yes (AES-256-GCM) | `WriteOnly` (accepted on input, **never** echoed on REST output, filter, sort, or JSON Patch `copy`/`move`/`test`) | Unconditionally excluded |
+
+An override keeps every declaration of the property it overrides, and a restated one never loosens it: the strictest sensitivity and `WirePolicy` across the chain apply (SEC-0047). A member that hides (`new`) a sensitive base member of the same name keeps that member's sensitivity too.
 
 The rest of this guide is the **seam beneath** the entity model — use it for custom (non-entity) actions, the generic capability gates, and adding your own provider rung.
 
@@ -134,7 +138,7 @@ on `EntityController<T>` (`POST {id}/{verb}`), which authorizes through the shar
 services.AddKoanAuthorization(configureCapabilities: caps =>
 {
     caps.Defaults.Audit.Snapshot = "can-snapshot";                    // map an audit action to an ASP.NET policy
-    caps.Entities["Article"] = new CapabilityPolicy                     // per-entity override
+    caps.Entities[typeof(Article).FullName!] = new CapabilityPolicy     // per-entity override, keyed by the full type name
     {
         Audit = { List = "is-auditor" }
     };

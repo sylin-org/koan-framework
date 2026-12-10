@@ -27,14 +27,14 @@ public enum WirePolicy
 /// <summary>
 /// Declares a FACT: this property holds sensitive data that must be excluded from ambient/broadcast
 /// surfaces (SSE, MCP, vector metadata, AI prompts/embeddings, Canon footprints) unless explicitly
-/// opted in, while remaining plaintext in storage unless annotated with <see cref="ClassifiedAttribute"/>.
+/// opted in, while remaining plaintext in storage unless annotated with <see cref="ClassifiedAttribute"/>. Encryption at
+/// rest is what a <see cref="ClassifiedAttribute"/> is, never a setting a subclass overrides (SEC-0047). Every
+/// declaration on the member and on each property it overrides counts, strictest wins (<see cref="MemberFacts"/>): the
+/// attribute is multi-use so an override that restates it does not hide its base's declaration.
 /// </summary>
-[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property, AllowMultiple = true, Inherited = true)]
 public class PrivilegedAttribute : Attribute, IEntityDeclaration
 {
-    /// <summary>True when storage must encrypt this property at rest (<see cref="ClassifiedAttribute"/>).</summary>
-    public virtual bool EncryptAtRest => false;
-
     /// <summary>Wire visibility posture on REST endpoints.</summary>
     public WirePolicy Wire { get; init; } = WirePolicy.Authorized;
 }
@@ -88,32 +88,9 @@ public readonly record struct FieldPolicy(
     };
 
     /// <summary>
-    /// Resolves the effective <see cref="FieldPolicy"/> for <paramref name="member"/> from its attributes. An Entity
-    /// member's policy is folded once on the descriptor (Koan.Data.Core's <c>EntityMember.Policy</c>); this reads a member
-    /// that is not one.
+    /// The effective <see cref="FieldPolicy"/> of <paramref name="member"/>: <see cref="MemberFacts.Of(MemberInfo)"/>'s
+    /// policy, folded across the member and every property it overrides (SEC-0047). An Entity member's policy is folded
+    /// once on the descriptor (Koan.Data.Core's <c>EntityMember.Policy</c>) by the same fold; this reads a member that is not one.
     /// </summary>
-    public static FieldPolicy Resolve(MemberInfo member)
-    {
-        ArgumentNullException.ThrowIfNull(member);
-        return Of(
-            member.GetCustomAttribute<PrivilegedAttribute>(inherit: true),
-            member.GetCustomAttribute<ServerOwnedAttribute>(inherit: true));
-    }
-
-    /// <summary>The policy a <see cref="PrivilegedAttribute"/> declares; <see cref="Open"/> when there is none.</summary>
-    public static FieldPolicy Of(PrivilegedAttribute? attribute) => Of(attribute, serverOwned: null);
-
-    /// <summary>
-    /// The policy a <see cref="PrivilegedAttribute"/> and a <see cref="ServerOwnedAttribute"/> declare together;
-    /// <see cref="Open"/> when there is neither. A server-owned member with no sensitivity is read like
-    /// <see cref="WirePolicy.Authorized"/>.
-    /// </summary>
-    public static FieldPolicy Of(PrivilegedAttribute? attribute, ServerOwnedAttribute? serverOwned)
-    {
-        if (attribute is null)
-            return serverOwned is null ? Open : new FieldPolicy(false, false, WirePolicy.ServerOwned, null, IsServerOwned: true);
-        var category = attribute is ClassifiedAttribute classified ? classified.Category : (ClassificationCategory?)null;
-        return new FieldPolicy(true, attribute.EncryptAtRest, attribute.Wire, category,
-            IsServerOwned: serverOwned is not null || attribute.Wire == WirePolicy.ServerOwned);
-    }
+    public static FieldPolicy Resolve(MemberInfo member) => MemberFacts.Of(member).Policy;
 }

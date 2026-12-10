@@ -256,6 +256,8 @@ internal sealed class AppRuntime : IAppRuntime
         }
         catch (Exception ex)
         {
+            // ARCH-0155: an exposure that could not be resolved is unknown, not empty; the start check decides on that.
+            _sp.GetService<Composition.KoanExposureRecord>()?.Fail();
             return new CompositionReport(
                 null,
                 [CollectionFailure(

@@ -20,7 +20,7 @@ public sealed class FilterParseOptions
 /// <c>Not(AnyOf)</c>, <c>$between</c> → <c>AllOf(Gte, Lte)</c>, wildcards → StartsWith/EndsWith/Contains).
 ///
 /// Fails loud: malformed JSON, an unknown operator, a non-array <c>$in</c>, or <c>$size</c>
-/// on a scalar field throws <see cref="FilterParseException"/>; an unknown field throws
+/// on a scalar field, or a range operator (<c>$gt/$gte/$lt/$lte/$between</c>) on a collection field, throws <see cref="FilterParseException"/>; an unknown field throws
 /// <see cref="InvalidFilterFieldException"/>. Both map to <c>400</c> in the web layer.
 /// </summary>
 public static class JsonFilterParser
@@ -126,10 +126,10 @@ public static class JsonFilterParser
         {
             case "$eq": return coll ? Leaf(path, FilterOperator.Has, Scalar(value, field.ComparableType), ic) : Leaf(path, FilterOperator.Eq, Scalar(value, field.ComparableType), ic);
             case "$ne": return coll ? new Not(Leaf(path, FilterOperator.Has, Scalar(value, field.ComparableType), ic)) : Leaf(path, FilterOperator.Ne, Scalar(value, field.ComparableType), ic);
-            case "$gt": return Leaf(path, FilterOperator.Gt, Scalar(value, field.ComparableType), ic);
-            case "$gte": return Leaf(path, FilterOperator.Gte, Scalar(value, field.ComparableType), ic);
-            case "$lt": return Leaf(path, FilterOperator.Lt, Scalar(value, field.ComparableType), ic);
-            case "$lte": return Leaf(path, FilterOperator.Lte, Scalar(value, field.ComparableType), ic);
+            case "$gt": RequireOrdered(coll, op, path); return Leaf(path, FilterOperator.Gt, Scalar(value, field.ComparableType), ic);
+            case "$gte": RequireOrdered(coll, op, path); return Leaf(path, FilterOperator.Gte, Scalar(value, field.ComparableType), ic);
+            case "$lt": RequireOrdered(coll, op, path); return Leaf(path, FilterOperator.Lt, Scalar(value, field.ComparableType), ic);
+            case "$lte": RequireOrdered(coll, op, path); return Leaf(path, FilterOperator.Lte, Scalar(value, field.ComparableType), ic);
             case "$in": return Leaf(path, coll ? FilterOperator.HasAny : FilterOperator.In, SetVal(value, op, field.ComparableType), ic);
             case "$nin": return Leaf(path, coll ? FilterOperator.HasNone : FilterOperator.Nin, SetVal(value, op, field.ComparableType), ic);
             case "$all":
@@ -137,10 +137,11 @@ public static class JsonFilterParser
                 return Leaf(path, FilterOperator.HasAll, SetVal(value, op, field.ComparableType), ic);
             case "$size":
                 if (!coll) throw new FilterParseException($"'$size' requires a collection field ('{path}').");
-                return Leaf(path, FilterOperator.Size, Scalar(value), ic);
+                return Leaf(path, FilterOperator.Size, Scalar(value, typeof(long)), ic);
             case "$exists":
                 return Leaf(path, FilterOperator.Exists, FilterValue.Of(value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : true), ic);
             case "$between":
+                RequireOrdered(coll, op, path);
                 if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
                     throw new FilterParseException($"'$between' requires a 2-element array ('{path}').");
                 return new AllOf(new Filter[]
@@ -160,6 +161,14 @@ public static class JsonFilterParser
             default:
                 throw new FilterParseException($"Unknown filter operator '{op}' on field '{path}'.");
         }
+    }
+
+    /// <summary>A range comparison orders one value; a collection field has no order, so the corrective names the element operators.</summary>
+    private static void RequireOrdered(bool collection, string op, FieldPath path)
+    {
+        if (collection)
+            throw new FilterParseException(
+                $"'{op}' is not valid on the collection field '{path}'; use '$eq', '$in', '$all' or '$size' to match its elements.");
     }
 
     private static bool MergeOptions(JsonElement obj, bool parent)
@@ -182,12 +191,39 @@ public static class JsonFilterParser
 
     private static FieldFilter Leaf(FieldPath path, FilterOperator op, FilterValue value, bool ic) => new(path, op, value, ic);
 
-    private static FilterValue Scalar(JsonElement t, Type? targetType = null) => FilterValue.Of(JsonToClr(t, targetType));
+    private static FilterValue Scalar(JsonElement t, Type? targetType = null) => FilterValue.Of(Operand(t, targetType));
 
     private static FilterValue SetVal(JsonElement t, string op, Type? targetType = null)
         => t.ValueKind == JsonValueKind.Array
-            ? FilterValue.Many(t.EnumerateArray().Select(item => JsonToClr(item, targetType)).ToList())
+            ? FilterValue.Many(t.EnumerateArray().Select(item => Operand(item, targetType)).ToList())
             : throw new FilterParseException($"'{op}' requires an array.");
+
+    /// <summary>An operand read for a field; a value an enum field cannot take is refused here, never later at evaluation.</summary>
+    private static object? Operand(JsonElement e, Type? targetType)
+    {
+        var raw = JsonToClr(e, targetType);
+        // An array or object is never one value of a typed scalar field (a string field compares its text).
+        if (e.ValueKind is JsonValueKind.Array or JsonValueKind.Object)
+        {
+            var scalar = targetType is null ? typeof(long) : Nullable.GetUnderlyingType(targetType) ?? targetType;
+            if (scalar != typeof(string) && scalar != typeof(object))
+                throw new FilterParseException($"A {e.ValueKind.ToString().ToLowerInvariant()} is not a value of {scalar.Name}.");
+        }
+        if (raw is not null && targetType is not null && IsCoercedAtEvaluation(Nullable.GetUnderlyingType(targetType) ?? targetType))
+        {
+            try { FilterValueConverter.Convert(raw, targetType); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                throw new FilterParseException($"'{(raw is string s && s.Length <= 64 ? s : "the value")}' is not a value of {(Nullable.GetUnderlyingType(targetType) ?? targetType).Name}.", ex);
+            }
+        }
+        return raw;
+    }
+
+    /// <summary>The leaf types whose operand the evaluator coerces with <see cref="FilterValueConverter"/>: a value that cannot be coerced is refused at parse.</summary>
+    private static bool IsCoercedAtEvaluation(Type type)
+        => type.IsEnum || type.IsPrimitive && type != typeof(char) || type == typeof(decimal) || type == typeof(Guid)
+           || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan);
 
     private static JsonElement AsObject(JsonElement t, string op)
         => t.ValueKind == JsonValueKind.Object ? t : throw new FilterParseException($"'{op}' operands must be objects.");

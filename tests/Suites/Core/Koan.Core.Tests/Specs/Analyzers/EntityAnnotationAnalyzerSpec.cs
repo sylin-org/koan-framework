@@ -382,7 +382,6 @@ public sealed class EntityAnnotationAnalyzerSpec
             [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
             public class PrivilegedAttribute : Attribute
             {
-                public virtual bool EncryptAtRest => false;
                 public WirePolicy Wire { get; init; } = WirePolicy.Authorized;
             }
 
@@ -390,7 +389,6 @@ public sealed class EntityAnnotationAnalyzerSpec
             public class ClassifiedAttribute : PrivilegedAttribute
             {
                 public ClassifiedAttribute(string category = "pii") { }
-                public override bool EncryptAtRest => true;
             }
 
             public sealed class PiiAttribute : ClassifiedAttribute { }

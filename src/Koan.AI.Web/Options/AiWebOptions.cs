@@ -35,4 +35,26 @@ public sealed class AiWebOptions
 
     /// <summary>Maximum allowed upload size in bytes for <c>POST /ai/ocr</c>. Defaults to 10 MiB.</summary>
     public long MaxOcrFileBytes { get; set; } = 10 * 1024 * 1024;
+
+    /// <summary>
+    /// Upper bound on <c>MaxOutputTokens</c> for <c>POST /ai/chat</c> and <c>/ai/chat/stream</c>. A request that omits it or
+    /// asks for more runs with this value. Defaults to 8192; <c>0</c> removes the bound.
+    /// </summary>
+    public int MaxOutputTokens { get; set; } = 8192;
+
+    /// <summary>
+    /// Maximum characters of message text in one chat request, or of all inputs in one embeddings request; a larger
+    /// request answers <c>413</c>. Defaults to 200000; <c>0</c> removes the bound.
+    /// </summary>
+    public int MaxInputCharacters { get; set; } = 200_000;
+
+    /// <summary>Maximum inputs in one embeddings request; a larger request answers <c>413</c>. Defaults to 256; <c>0</c> removes the bound.</summary>
+    public int MaxEmbeddingInputs { get; set; } = 256;
+
+    /// <summary>
+    /// Explicit Production consent to let an HTTP caller choose the source (<c>route</c>) and pass vendor option fields
+    /// (unknown members of <c>options</c>). Outside Production both are honored with a one-time notice; in Production
+    /// without this consent both are ignored and election chooses the source.
+    /// </summary>
+    public bool AllowCallerRoutingInProduction { get; set; }
 }

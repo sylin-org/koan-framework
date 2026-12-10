@@ -97,8 +97,10 @@ var editable = page.Items.Where(role => bag.Manages(role));     // pure, over th
 
 An actor manages a role below their highest, and that role's members, and moves it only to a position below their
 highest; a bag whose roles grant `global:administrator` manages every role and moves it anywhere; nobody manages their
-own highest role, and nobody moves `everyone`. `Manages` answers the hierarchy; whether the actor may manage roles at
-all is the application's own permission, checked beside it. Of two people, the one whose bag has the higher `Highest`
+own highest role, and nobody moves `everyone`. `Manages` answers the hierarchy. The operator HTTP routes enforce it
+through `RoleAdministration`, which takes the caller's principal and also requires every role of the person acted on
+to be managed; application code with no caller uses `RoleCollection` directly, and whether the actor may manage roles
+at all stays the application's own permission. Of two people, the one whose bag has the higher `Highest`
 stands above the other.
 
 A person holds at most `MaxRolesPerPerson` roles: adding them to one more is refused with `RoleBoundException`,

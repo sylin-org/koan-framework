@@ -70,6 +70,29 @@ public sealed class EntitySearchRouteAdmissionSpec
         response.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task Search_snippets_leave_out_text_of_a_searched_member_the_caller_may_not_read()
+    {
+        using var host = await Start();
+        await new SnippetSearchNote { Id = "s-1", Title = "Copper lantern", Secret = "hidden tunnel under the lantern vault" }.Save();
+
+        var text = await Client(host, "alice").GetStringAsync("/api/snippet-search-notes/search?q=tunnel", TestContext.Current.CancellationToken);
+
+        text.Should().NotContain("hidden tunnel");
+        text.Should().NotContain("\"snippet\"");
+    }
+
+    [Fact]
+    public async Task Search_snippets_are_carried_when_the_caller_may_read_every_searched_member()
+    {
+        using var host = await Start();
+        await new SnippetSearchNote { Id = "s-1", Title = "Copper lantern", Secret = "hidden tunnel under the lantern vault" }.Save();
+
+        var text = await Client(host, "alice", "admin").GetStringAsync("/api/snippet-search-notes/search?q=tunnel", TestContext.Current.CancellationToken);
+
+        text.Should().Contain("\"snippet\"");
+    }
+
     private static HttpClient Client(IHost host, string subject, string? role = null)
     {
         var client = host.GetTestClient();
@@ -117,6 +140,16 @@ public sealed class EntitySearchRouteAdmissionSpec
                 : filter;
     }
 
+    [Access(read: Access.Anyone)]
+    [Searchable]
+    public sealed class SnippetSearchNote : Entity
+    {
+        public string Title { get; set; } = "";
+
+        [Access(read: "is:admin", write: "is:admin")]
+        public string Secret { get; set; } = "";
+    }
+
     [Access(read: "is:admin")]
     public sealed class ClosedSearchNote : Entity
     {
@@ -142,6 +175,9 @@ public sealed class EntitySearchRouteAdmissionSpec
 
 [Route("api/gated-search-notes")]
 public sealed class GatedSearchNotesController : EntityController<EntitySearchRouteAdmissionSpec.GatedSearchNote>;
+
+[Route("api/snippet-search-notes")]
+public sealed class SnippetSearchNotesController : EntityController<EntitySearchRouteAdmissionSpec.SnippetSearchNote>;
 
 [Route("api/closed-search-notes")]
 public sealed class ClosedSearchNotesController : EntityController<EntitySearchRouteAdmissionSpec.ClosedSearchNote>;

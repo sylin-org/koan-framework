@@ -234,8 +234,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             (read, countLater) = request.ExaminationCap is { } cap && request.Verb == ReadVerb.List
                 ? await ReadCapped(prepared, query, cap, scope, context, ct)
                 : plan.Continuation == ReadContinuation.Seek
-                    ? await ReadBySeek(prepared, query, scope, context, ct)
-                    : await ReadOnce(prepared, query, scope, context, ct);
+                    ? await ReadBySeek(prepared, query, scope, context, request.ExaminationCap, ct)
+                    : await ReadOnce(prepared, query, scope, context, ct, request.ExaminationCap);
         }
 
         if (countLater && query.CountStrategy is not null)
@@ -252,7 +252,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     /// judges the comparison) for Koan to finish.</summary>
     private async Task<(WindowRead<TEntity> Read, bool CountLater)> ReadOnce(
         PreparedRead prepared, QueryDefinition query, DataOperationContext scope, FieldTransformContext context,
-        CancellationToken ct)
+        CancellationToken ct, int? examinationCap = null)
     {
         var plan = prepared.Plan;
         var take = query.HasPagination ? query.EffectivePageSize() : (int?)null;
@@ -266,21 +266,47 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var storeCounts = query.CountStrategy is not null && !prepared.KoanFilters && (plan.StoreTake == WindowTake.Result || take is null);
         if (storeCounts) call = call.WithCountStrategy(query.CountStrategy);
 
-        var result = await CallStore(plan, call, scope, ct);
-        IReadOnlyList<TEntity> rows = Finish(result.Items, prepared, in context);
+        // A page the store does not take is read whole and sliced here: the examination cap bounds the candidates it reads: a scan-only store stops at the cap (bounded candidates), a store with a query engine is refused past it.
+        // A request for one page is never refused for the collection's size: the cap bounds only the candidates Koan itself filters in memory.
+        var bound = examinationCap is not null && take is not null && plan.StoreTake != WindowTake.Result && prepared.KoanFilters ? examinationCap : null;
+        RepositoryQueryResult<TEntity>? result = null;
+        IReadOnlyList<TEntity> candidates;
+        IQueryReadEvidence? readEvidence;
+        var projectionHandled = false;
+        if (bound is { } examine && !_path.Capabilities.Bound.Query)
+        {
+            var bounded = await CallBounded(plan, call, examine == int.MaxValue ? int.MaxValue : examine + 1, scope, ct);
+            if (bounded.CandidateLimitExceeded || bounded.CandidatesExamined > examine)
+                return (ExceededRead(bounded.CandidatesExamined), false);
+            if (call.HasWindow && !bounded.WindowApplied)
+                throw new QueryReceiptRejectedException(typeof(TEntity).FullName ?? typeof(TEntity).Name, QueryReceiptAxis.Window,
+                    "The adapter received a window for an order it declares it judges and did not apply it.");
+            candidates = bounded.Items;
+            readEvidence = bounded.ReadEvidence;
+        }
+        else
+        {
+            result = await CallStore(plan, call, scope, ct);
+            if (bound is { } cap && result.Items.Count > cap)
+                return (ExceededRead(result.Items.Count), false);
+            candidates = result.Items;
+            readEvidence = result.ReadEvidence;
+            projectionHandled = result.ProjectionHandled;
+        }
+        IReadOnlyList<TEntity> rows = Finish(candidates, prepared, in context);
         if (plan.Comparison == ReadJudge.Koan) rows = Compare(rows, plan.Order, after);
         long? total = storeCounts
-            ? result.TotalCount
+            ? result!.TotalCount
             : query.CountStrategy is not null && after is null ? rows.Count : null;
         if (take is { } size && plan.StoreTake != WindowTake.Result)
             rows = rows.Skip(offset).Take(size).ToArray();
         return (new WindowRead<TEntity>(rows)
         {
             Total = total,
-            IsEstimate = storeCounts && result.IsEstimate,
-            CountExecution = storeCounts ? result.CountExecution : total is null ? CountExecutionKind.None : CountExecutionKind.Exact,
-            Evidence = result.ReadEvidence,
-            Projected = result.ProjectionHandled,
+            IsEstimate = storeCounts && result!.IsEstimate,
+            CountExecution = storeCounts ? result!.CountExecution : total is null ? CountExecutionKind.None : CountExecutionKind.Exact,
+            Evidence = readEvidence,
+            Projected = projectionHandled,
         }, query.CountStrategy is not null && total is null);
     }
 
@@ -290,7 +316,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     /// </summary>
     private async Task<(WindowRead<TEntity> Read, bool CountLater)> ReadBySeek(
         PreparedRead prepared, QueryDefinition query, DataOperationContext scope, FieldTransformContext context,
-        CancellationToken ct)
+        int? examinationCap, CancellationToken ct)
     {
         var plan = prepared.Plan;
         var take = query.EffectivePageSize();
@@ -301,6 +327,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var kept = new List<TEntity>(need);
         var evidence = new List<IQueryReadEvidence>();
         var projected = true;
+        long examined = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -309,6 +336,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             projected &= result.ProjectionHandled;
             if (result.ReadEvidence is { } read) evidence.Add(read);
             if (result.Items.Count == 0) break;
+            // The cap bounds every candidate the continuation reads, before Koan's filter: a selective filter cannot walk the table.
+            examined += result.Items.Count;
+            if (examinationCap is { } examine && examined > examine)
+                return (ExceededRead(examined), false);
             // A store that ignored the seek hands back the row the read continued from, and the read would never end.
             var next = KeyOf(result.Items[^1], plan.Order);
             if (cursor is not null && result.Items.Any(row => SameKey(KeyOf(row, plan.Order), cursor)))
@@ -359,15 +390,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 "Use a natively pushable filter, explicit provider-bounded paging, or a bounded-capable adapter.");
         var call = prepared.Store;
         if (plan.Comparison == ReadJudge.Store && plan.Order.Count > 0) call = call.WithSort(plan.Order);
-        BoundedQueryResult<TEntity> bounded;
-        if (Filter.HasCounterpart(call.Filter))
-            bounded = await ExecuteCounterpartRead(call, scope, plan.Shape.PinnedScope, async bound =>
-            {
-                var result = await _path.QueryBoundedCandidates(scope, bound.Query, limit, ct);
-                return result with { ReadEvidence = bound.Evidence(result.Items) };
-            }, ct);
-        else
-            bounded = await _path.QueryBoundedCandidates(scope, call, limit, ct);
+        var bounded = await CallBounded(plan, call, limit, scope, ct);
         if (bounded.CandidateLimitExceeded || bounded.CandidatesExamined > limit || bounded.Items.Count > limit)
             return (new WindowRead<TEntity>([]) { Total = limit, Exceeded = true }, false);
         if (call.HasWindow && !bounded.WindowApplied)
@@ -383,6 +406,20 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             Exceeded = rows.Count > cap,
         }, false);
     }
+
+    /// <summary>One bounded candidate call: the store reads at most <paramref name="limit"/> candidates before Koan's filter.</summary>
+    private async Task<BoundedQueryResult<TEntity>> CallBounded(
+        ReadPlan plan, QueryDefinition call, int limit, DataOperationContext scope, CancellationToken ct)
+        => Filter.HasCounterpart(call.Filter)
+            ? await ExecuteCounterpartRead(call, scope, plan.Shape.PinnedScope, async bound =>
+            {
+                var result = await _path.QueryBoundedCandidates(scope, bound.Query, limit, ct);
+                return result with { ReadEvidence = bound.Evidence(result.Items) };
+            }, ct)
+            : await _path.QueryBoundedCandidates(scope, call, limit, ct);
+
+    /// <summary>A paged read that crossed its examination cap: it reports the safety limit with what it saw, never a partial page.</summary>
+    private static WindowRead<TEntity> ExceededRead(long seen) => new([]) { Total = seen, Exceeded = true };
 
     private static bool SameKey(WindowSeek left, WindowSeek right)
     {

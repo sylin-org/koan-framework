@@ -35,4 +35,7 @@ public sealed record JobQuery(
     public string? WorkAdapter { get; init; }
     /// <summary>Work partition filter: null spans partitions; empty selects the default.</summary>
     public string? WorkPartition { get; init; }
+    /// <summary>The captured-context scope of the jobs to read (<see cref="JobKeys.Scope"/>): null spans scopes. The
+    /// coordinator sets it from the caller's own context, so a context-scoped caller reads only its own jobs.</summary>
+    internal string? AmbientScope { get; init; }
 }

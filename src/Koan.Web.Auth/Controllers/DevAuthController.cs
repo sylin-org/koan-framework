@@ -1,26 +1,21 @@
 using System.Security.Claims;
-using Koan.Core;
 using Koan.Core.Security;
 using Koan.Web.Auth.Extensions;
 using Koan.Web.Auth.Infrastructure;
-using Koan.Web.Auth.Options;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Auth.Controllers;
 
 /// <summary>
 /// Zero-config development persona authentication floor (<c>/auth/dev</c>).
-/// Strictly gated: always returns <c>404 NotFound</c> in <c>Production</c> (even when
-/// <see cref="DevAuthOptions.Enabled"/> is <see langword="true"/>), and defaults to enabled
-/// only in <c>Development</c>.
+/// Exists only in <c>Development</c>; no configuration unlocks it. Outside Development the
+/// <c>DevAuthEndpoints</c> convention removes this controller from the application model, so its routes answer 404.
 /// </summary>
 [ApiController]
 [Route("auth/dev")]
-public sealed class DevAuthController(IHostEnvironment hostEnvironment, IOptions<AuthOptions> authOptions) : ControllerBase
+public sealed class DevAuthController : ControllerBase
 {
     private static readonly DevPersona[] StarterPersonas =
     [
@@ -32,9 +27,6 @@ public sealed class DevAuthController(IHostEnvironment hostEnvironment, IOptions
     [HttpGet]
     public IActionResult GetPersonas()
     {
-        if (!IsEnabled())
-            return NotFound();
-
         return Ok(new
         {
             currentSubject = AuthSubject.AuthenticatedId(User),
@@ -45,9 +37,6 @@ public sealed class DevAuthController(IHostEnvironment hostEnvironment, IOptions
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] DevSignInRequest? request = null)
     {
-        if (!IsEnabled())
-            return NotFound();
-
         var subject = string.IsNullOrWhiteSpace(request?.Subject) ? "dev-user" : request.Subject.Trim();
         var displayName = string.IsNullOrWhiteSpace(request?.Name) ? subject : request.Name.Trim();
         var email = string.IsNullOrWhiteSpace(request?.Email) ? null : request.Email.Trim();
@@ -98,19 +87,8 @@ public sealed class DevAuthController(IHostEnvironment hostEnvironment, IOptions
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
-        if (!IsEnabled())
-            return NotFound();
-
         await HttpContext.SignOutAsync(AuthenticationExtensions.CookieScheme);
         return NoContent();
-    }
-
-    private bool IsEnabled()
-    {
-        if (hostEnvironment.IsEnvironment(Environments.Production))
-            return false;
-
-        return authOptions.Value.Dev.Enabled ?? KoanEnv.Gate.DevelopmentOnly(hostEnvironment);
     }
 
     public sealed record DevSignInRequest(

@@ -10,6 +10,7 @@ using Koan.Core.Nodes;
 using Koan.Core.Routes;
 using Koan.Core.Security;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
@@ -32,6 +33,7 @@ namespace Koan.Communication.Connector.RabbitMq;
 internal sealed class RabbitMqCommunicationAdapter(
     IOptions<RabbitMqCommunicationOptions> options,
     IConfiguration configuration,
+    IHostEnvironment environment,
     AdapterGraph graph,
     ILogger<RabbitMqCommunicationAdapter> logger)
     : ICommunicationAdapter, IAdapterProbe, IBrokerRedelivery, IBrokerDeadLetter
@@ -53,6 +55,7 @@ internal sealed class RabbitMqCommunicationAdapter(
     private ConsumerRegistration[] _consumers = [];
     private CommunicationNames? _names;
     private bool _provision;
+    private int _advised;
     private string? _userId;
     private CommunicationProfile? _profile;
 
@@ -124,6 +127,10 @@ internal sealed class RabbitMqCommunicationAdapter(
         var endpoint = new UriBuilder(node.Route ?? throw new InvalidOperationException("The RabbitMQ node has no route."));
         if (string.IsNullOrEmpty(endpoint.UserName) && options.Value.Username is { Length: > 0 } user)
             endpoint.UserName = user;
+        if (Interlocked.Exchange(ref _advised, 1) == 0)
+            BrokerTransportSecurity.Advise(
+                "RabbitMQ", endpoint.Host, string.Equals(endpoint.Scheme, "amqps", StringComparison.OrdinalIgnoreCase),
+                environment, configuration, logger);
         var factory = new ConnectionFactory
         {
             Uri = endpoint.Uri,

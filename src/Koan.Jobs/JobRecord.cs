@@ -162,6 +162,11 @@ public sealed class JobRecord : Entity, IAmbientExempt
     /// deep-copied by <see cref="Clone"/>.</summary>
     public Dictionary<string, string>? AmbientCarrier { get; set; }
 
+    /// <summary>The captured context as one comparable value (<see cref="JobKeys.Scope"/>), set where the row is created.
+    /// A read made under a context filters by it, so a caller sees only the jobs its own context submitted. Null for a job
+    /// submitted with no context.</summary>
+    public string? AmbientScope { get; set; }
+
     public double ProgressFraction { get; set; }
     public string? ProgressMessage { get; set; }
     public string? DeadReason { get; set; }

@@ -40,4 +40,11 @@ public sealed class CommunicationOptions
     /// group waiting.
     /// </summary>
     public TimeSpan HandlerTimeout { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How far a signed envelope's send time may be from this host's clock, in either direction, and how long a
+    /// nonce is remembered (twice this). An envelope outside it, or whose nonce was already seen inside it, is
+    /// refused at ingress. Every host of a mesh needs clocks within this of each other.
+    /// </summary>
+    public TimeSpan MeshTolerance { get; set; } = TimeSpan.FromMinutes(5);
 }

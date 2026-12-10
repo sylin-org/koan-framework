@@ -1,9 +1,12 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Net.Sockets;
 using System.Text.Json;
 using AwesomeAssertions;
 using Koan.Core;
+using Koan.Web.Context;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -74,7 +77,7 @@ public sealed class DevAuthSpec
     }
 
     [Fact]
-    public async Task Production_always_returns_404_even_when_dev_enabled_is_true()
+    public async Task Production_returns_404_even_when_dev_enabled_is_configured()
     {
         await using var app = await App.Start("Production", new()
         {
@@ -100,6 +103,70 @@ public sealed class DevAuthSpec
         (await client.GetAsync("/auth/dev", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.PostAsJsonAsync("/auth/dev/login", new { subject = "alice" }, Ct))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("Staging")]
+    [InlineData("Test")]
+    [InlineData("UAT")]
+    public async Task No_configuration_unlocks_dev_persona_login_outside_development(string environment)
+    {
+        await using var app = await App.Start(environment, new()
+        {
+            ["Koan:Web:Auth:Dev:Enabled"] = "true",
+            ["Koan:AllowMagicInProduction"] = "true",
+        });
+        using var client = app.NewClient();
+
+        (await client.GetAsync("/auth/dev", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync("/auth/dev/login", new { subject = "admin", roles = new[] { "admin" } }, Ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync("/me", Ct)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Development_dev_identity_query_yields_a_principal()
+    {
+        var probe = new PrincipalProbe();
+        await using var app = await App.Start("Development", [], s => s.AddSingleton<IWebContextContributor>(probe));
+        using var client = app.NewClient();
+
+        (await client.GetAsync("/.well-known/auth/providers?_as=alice&_roles=admin", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        probe.Seen.Should().ContainSingle().Which.Should().Be("alice:admin");
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    [InlineData("Test")]
+    public async Task Dev_identity_query_yields_no_principal_outside_development(string environment)
+    {
+        var probe = new PrincipalProbe();
+        await using var app = await App.Start(environment, new() { ["Koan:AllowMagicInProduction"] = "true" },
+            s => s.AddSingleton<IWebContextContributor>(probe));
+        using var client = app.NewClient();
+
+        using var response = await client.GetAsync("/.well-known/auth/providers?_as=alice&_roles=admin", Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        probe.Seen.Should().ContainSingle().Which.Should().Be("anonymous");
+    }
+
+    /// <summary>Runs after the dev identity contributor and records who the request is by then.</summary>
+    private sealed class PrincipalProbe : IWebContextContributor
+    {
+        public int Order => 1;
+        public ConcurrentQueue<string> Seen { get; } = new();
+
+        public ValueTask Contribute(WebContext context)
+        {
+            var user = context.HttpContext.User;
+            Seen.Enqueue(user.Identity?.IsAuthenticated == true
+                ? $"{user.Identity.Name}:{string.Join(',', user.FindAll(ClaimTypes.Role).Select(c => c.Value))}"
+                : "anonymous");
+            return ValueTask.CompletedTask;
+        }
     }
 
     internal sealed class App(IHost host, string listen) : IAsyncDisposable

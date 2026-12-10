@@ -134,7 +134,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
         jwt.Audiences.Should().Contain(Resource);                              // D2 audience binding
         jwt.Subject.Should().Be("alice");
         jwt.Claims.Where(c => c.Type == "role" || c.Type.EndsWith("/role")).Select(c => c.Value)
-            .Should().Contain("admin", "roles come from the session, not the request (D6)");
+            .Should().BeEmpty("a delegated token carries only the roles its client is granted, and this client names none (D6)");
     }
 
     [Fact]

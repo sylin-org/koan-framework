@@ -20,6 +20,14 @@ tenant seed, signing-key generation, or registry lookup per operation.
 `TenantContextCarrier` serializes only explicit tenant/host context for durable hops. The Development fallback is not
 made portable; the receiving host applies its own posture when no explicit slice exists.
 
+A tenant carried from a peer (ingress below host-trusted, such as a signed mesh) is admitted before it is restored
+(ARCH-0156): the host token is admitted; a tenant id must have a `TenantRecord` on the receiving host, read in host
+scope; the receiving host's own Open-posture tenant `dev` is admitted without a row. A miss fails the delivery with
+`KoanContextCarrierException.AdmissionRefused`, which names the axis, not the id. This is one registry read per
+authenticated delivery that carries a tenant; host-trusted local hops (jobs, outbox, cache) are not admitted and do no
+lookup. Admission checks existence only: `TenantRecord` has no lifecycle status, and a holder of the mesh key can still
+name any tenant that exists.
+
 ## Segmentation contract
 
 The dimension id is `tenant`, its strength is hard, and its selector excludes `[HostScoped]` and the dependency-free

@@ -15,6 +15,10 @@ namespace Koan.Web.Auth.Server.Protocol;
 /// <param name="RedirectUri">Where a code-flow client returns; null for the Device flow.</param>
 /// <param name="Approve">The path, under the application's path base, the Allow form posts to.</param>
 /// <param name="Deny">The path, under the application's path base, the Deny form posts to.</param>
+/// <param name="RequestedUtc">When a Device-flow request was made, so the person can tell it from one they did not make;
+/// null for the code flow, which the person's own browser started, and for a request recorded without it.</param>
+/// <param name="RequesterAddress">The address a Device-flow request came from, as the host saw it; null for the code flow
+/// or when unknown. A device is not the person's browser, so this is what lets them recognise it.</param>
 public sealed record PendingConsent(
     string Id,
     string ClientId,
@@ -24,4 +28,6 @@ public sealed record PendingConsent(
     string? UserCode,
     string? RedirectUri,
     string Approve,
-    string Deny);
+    string Deny,
+    DateTimeOffset? RequestedUtc = null,
+    string? RequesterAddress = null);

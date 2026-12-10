@@ -45,15 +45,19 @@ internal static class DeviceEndpoint
             return;
         }
 
+        var deviceCode = OpaqueToken.New();  // device_code — opaque, never logged, stored only as its hash
         var device = new DeviceCode
         {
-            Id = OpaqueToken.New(),          // device_code — opaque, never logged
+            Id = OAuthGrants.HashToken(deviceCode),
             UserCode = UserCode.New(),       // normalized lookup form
             ClientId = clientId,
             Scope = form["scope"].ToString(),
             Resource = resource,
+            RequestedUtc = now,
+            RequesterAddress = RequestHost.Address(ctx),
             Status = DeviceCode.StatusPending,
             IntervalSeconds = options.DevicePollIntervalSeconds,
+            Ambient = ApprovingScope.Capture(ctx),
             ExpiresUtc = now + options.DeviceCodeLifetime,
         };
         await device.Save(ctx.RequestAborted);
@@ -62,7 +66,7 @@ internal static class DeviceEndpoint
         ctx.Response.Headers.CacheControl = "no-store"; // RFC 8628 §3.2
         await ctx.Response.WriteAsJsonAsync(new
         {
-            device_code = device.Id,
+            device_code = deviceCode,
             user_code = UserCode.Format(device.UserCode),
             verification_uri = verificationUri,
             verification_uri_complete = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(

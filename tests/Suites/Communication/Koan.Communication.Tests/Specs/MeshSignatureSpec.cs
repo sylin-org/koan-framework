@@ -29,8 +29,8 @@ public sealed class MeshSignatureSpec
 
         (await seen.Received.Task.WaitAsync(ct)).Should().Be("signed");
         acceptance.Adapter.Should().Be(LoopbackAdapter.Id);
-        loopback.FirstBytes.Should().AllSatisfy(static first => first.Should().Be(1),
-            "an envelope through an unverified adapter travels inside the signature frame, not as bare JSON");
+        loopback.FirstBytes.Should().AllSatisfy(static first => first.Should().Be(2),
+            "an envelope through an unverified adapter travels inside the stamped signature frame, not as bare JSON");
         (await loopback.Outcomes.Reader.ReadAsync(ct)).Should().Be(Settlement.Ack);
     }
 

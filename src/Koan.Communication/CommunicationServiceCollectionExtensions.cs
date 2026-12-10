@@ -39,6 +39,10 @@ public static class CommunicationServiceCollectionExtensions
                                     && value.HandlerTimeout.TotalMilliseconds <= int.MaxValue,
                     $"{nameof(CommunicationOptions.HandlerTimeout)} must be greater than zero and at most " +
                     $"{int.MaxValue} milliseconds.")
+                .Validate(
+                    static value => value.MeshTolerance > TimeSpan.Zero
+                                    && value.MeshTolerance <= TimeSpan.FromDays(1),
+                    $"{nameof(CommunicationOptions.MeshTolerance)} must be greater than zero and at most one day.")
                 .ValidateOnStart();
             services.TryAddEnumerable(ServiceDescriptor.Singleton<
                 IPostConfigureOptions<CommunicationOptions>,
@@ -60,7 +64,9 @@ public static class CommunicationServiceCollectionExtensions
             services.TryAddSingleton(static sp => MeshSignature.Resolve(
                 sp.GetService<IConfiguration>(),
                 sp.GetService<IHostEnvironment>(),
-                Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<MeshSignature>(sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>())));
+                Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<MeshSignature>(sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()),
+                sp.GetService<TimeProvider>() ?? TimeProvider.System,
+                sp.GetRequiredService<IOptions<CommunicationOptions>>().Value.MeshTolerance));
             ScopeParticipation.Declare(
                 services,
                 new ScopeParticipation(

@@ -6,8 +6,8 @@ using Xunit;
 namespace Koan.Web.Auth.Integration.Tests;
 
 /// <summary>
-/// The Test provider stands behind one gate (TestProviderGate): on in Development; outside it only when enabled; in
-/// Production only when enabled and the magic is unlocked. Off, it is absent: its endpoints are not in the application
+/// The Test provider stands behind one gate (TestProviderGate): on in Development, and nowhere else, whatever the
+/// configuration says. Off, it is absent: its endpoints are not in the application
 /// (404 from routing) and its providers are not offered.
 /// </summary>
 public sealed class TestProviderGateSpec
@@ -21,22 +21,15 @@ public sealed class TestProviderGateSpec
     [Theory]
     [InlineData("Staging")]
     [InlineData("Test")]
-    public async Task Outside_development_the_simulator_serves_only_when_enabled(string environment)
+    [InlineData("Production")]
+    public async Task Outside_development_no_configuration_enables_the_simulator(string environment)
     {
         await Expect(environment, [], serves: false);
-        await Expect(environment, new() { ["Koan:Web:Auth:TestProvider:Enabled"] = "true" }, serves: true);
-    }
-
-    [Fact]
-    public async Task Production_needs_the_simulator_enabled_and_the_magic_unlocked()
-    {
-        await Expect("Production", new() { ["Koan:Web:Auth:TestProvider:Enabled"] = "true" }, serves: false);
-        await Expect("Production", new() { ["Koan:AllowMagicInProduction"] = "true" }, serves: false);
-        await Expect("Production", new()
+        await Expect(environment, new()
         {
             ["Koan:Web:Auth:TestProvider:Enabled"] = "true",
             ["Koan:AllowMagicInProduction"] = "true",
-        }, serves: true);
+        }, serves: false);
     }
 
     private static async Task Expect(string environment, Dictionary<string, string?> settings, bool serves)

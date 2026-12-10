@@ -9,3 +9,8 @@ Declared analytics for Koan entities: named, bounded, self-describing questions 
 ## Failure boundary
 
 Unsupported requests reject before provider work with a named capability and a correction. Facts, health, and lock evidence project the composed decision.
+
+## Member access metadata
+
+A recipe refuses a classified, privileged or unstored member as `MemberFacts.Of(member)` folds it (SEC-0047), across the
+member and every property it overrides.

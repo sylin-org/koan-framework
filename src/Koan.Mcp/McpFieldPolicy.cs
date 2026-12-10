@@ -27,15 +27,16 @@ internal static class McpFieldPolicy
     /// <summary>True when the member must not appear in input schemas or be set from caller payloads.</summary>
     public static bool IsExcludedFromInput(MemberInfo member)
     {
-        if (!FieldPolicy.Resolve(member).MayLeave(Egress.Agent))
+        // SEC-0047: one fold across the member and every property it overrides.
+        var facts = MemberFacts.Of(member);
+        if (!facts.Policy.MayLeave(Egress.Agent))
             return true;
 
         var attribute = member.GetCustomAttribute<McpIgnoreAttribute>(inherit: true);
         if (attribute is not null && (attribute.Direction & McpFieldDirection.Input) != 0)
             return true;
 
-        return member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-            || member.IsDefined(typeof(NotMappedAttribute), inherit: true);
+        return facts.IsIgnored;
     }
 
     /// <summary>

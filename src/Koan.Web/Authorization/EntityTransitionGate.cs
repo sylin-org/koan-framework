@@ -99,10 +99,11 @@ internal sealed class EntityTransitionGate<TEntity> where TEntity : class
     /// <summary>On the row, before its state is matched: the access every rule declares, owner bound to the row.</summary>
     public Task<AuthorizeDecision?> AdmitRow(TEntity row) => AnyAdmits(_declared, row);
 
-    /// <summary>On the row, once its state matched <paramref name="rule"/>: that rule's access, when not every rule
-    /// declares one (those were decided by <see cref="AdmitRow"/>).</summary>
+    /// <summary>On the row, once its state matched <paramref name="rule"/>: that rule's own access, whenever it declares
+    /// one. <see cref="AdmitRow"/> only decided that some rule of the verb admits the caller, so two rules of one verb
+    /// in different states never borrow each other's access.</summary>
     public Task<AuthorizeDecision?> AdmitRule(TEntity row, EntityTransitionInfo rule)
-        => _declared.Length > 0 || string.IsNullOrWhiteSpace(rule.Access)
+        => string.IsNullOrWhiteSpace(rule.Access)
             ? Task.FromResult<AuthorizeDecision?>(null)
             : AnyAdmits([rule.Access], row);
 

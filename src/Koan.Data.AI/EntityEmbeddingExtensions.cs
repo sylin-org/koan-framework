@@ -109,6 +109,9 @@ public static class EntityEmbeddingExtensions
         // Vector order cannot seek: a take Koan's residual or the threshold empties is widened by the one widen rule.
         return await WidenRule.Until(firstTake, ceiling, async (take, token) =>
         {
+            // The vectors and the rows they index live in the requested partition: both reads happen inside it.
+            using var _ = string.IsNullOrEmpty(partition) ? null : EntityContext.Partition(partition);
+
             var vectorResults = await Vector<TEntity>.Search(
                 queryEmbedding,
                 vectorQuery =>
@@ -124,9 +127,6 @@ public static class EntityEmbeddingExtensions
             var thresholdReached = candidateMatches.Count < vectorResults.Items.Count;
             if (candidateMatches.Count == 0)
                 return new WidenRead<List<(TEntity Entity, double Similarity)>>([], vectorResults.Items.Count, true);
-
-            // The rows are the Entity's, read in its partition; the vector search above is not.
-            using var _ = string.IsNullOrEmpty(partition) ? null : EntityContext.Partition(partition);
 
             var matches = new List<(TEntity Entity, double Similarity)>(Math.Min(limit, candidateMatches.Count));
             if (split.Residual is null && snapshot is null)
@@ -146,7 +146,8 @@ public static class EntityEmbeddingExtensions
 
             var candidateIds = candidateMatches.Select(static m => m.Id).Distinct(StringComparer.Ordinal).ToArray();
             Dictionary<string, TEntity> byId;
-            Func<TEntity, bool>? residualPredicate = null;
+            // Vector facets are a candidate pre-filter only: the caller's filter is judged again over the hydrated rows.
+            var hydratedCheck = VectorFilterableMetadata.HydratedCheck<TEntity>(split);
 
             if (split.Residual is not null && Filter.HasCounterpart(split.Residual))
             {
@@ -168,14 +169,12 @@ public static class EntityEmbeddingExtensions
                     if (entity is not null)
                         byId[entity.Id] = entity;
                 }
-                if (split.Residual is not null)
-                    residualPredicate = InMemoryFilterEvaluator.Compile<TEntity>(split.Residual);
             }
 
             foreach (var match in candidateMatches)
             {
                 if (!byId.TryGetValue(match.Id, out var entity)) continue;
-                if (residualPredicate is not null && !residualPredicate(entity)) continue;
+                if (hydratedCheck is not null && !hydratedCheck(entity)) continue;
                 matches.Add((entity, match.Similarity));
                 if (matches.Count >= limit) break;
             }
@@ -206,6 +205,10 @@ public static class EntityEmbeddingExtensions
 
         // Search for similar vectors (fetch +1 to account for filtering source)
         var searchLimit = includeSource ? limit : limit + 1;
+
+        // The vectors and the rows they index live in the requested partition: both reads happen inside it.
+        using var _ = string.IsNullOrEmpty(partition) ? null : EntityContext.Partition(partition);
+
         var vectorResults = await Vector<TEntity>.Search(
             queryEmbedding,
             vectorQuery => vectorQuery.Top(searchLimit),
@@ -223,7 +226,7 @@ public static class EntityEmbeddingExtensions
                 continue;
             }
 
-            var similarEntity = await LoadEntity<TEntity>(match.Id, partition, ct);
+            var similarEntity = await Data<TEntity, string>.Get(match.Id, ct);
             if (similarEntity != null)
             {
                 entities.Add(similarEntity);
@@ -248,25 +251,6 @@ public static class EntityEmbeddingExtensions
             return metadata.Model is not null
                 ? await Ai.Embed(text, new EmbedOptions { Model = metadata.Model }, ct)
                 : await Ai.Embed(text, ct);
-        }
-    }
-
-    private static async Task<TEntity?> LoadEntity<TEntity>(
-        string entityId,
-        string? partition,
-        CancellationToken ct)
-        where TEntity : class, IEntity<string>, new()
-    {
-        if (string.IsNullOrEmpty(partition))
-        {
-            return await Data<TEntity, string>.Get(entityId, ct);
-        }
-        else
-        {
-            using (EntityContext.Partition(partition))
-            {
-                return await Data<TEntity, string>.Get(entityId, ct);
-            }
         }
     }
 }

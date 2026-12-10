@@ -9,5 +9,6 @@ public sealed class CapabilityAuthorizationOptions
     /// </summary>
     public CapabilityDefaultBehavior DefaultBehavior { get; set; } = CapabilityDefaultBehavior.Deny;
     public CapabilityPolicy Defaults { get; set; } = new();
+    /// <summary>Per-entity overrides, keyed by the entity's full type name (<c>Type.FullName</c>).</summary>
     public Dictionary<string, CapabilityPolicy> Entities { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

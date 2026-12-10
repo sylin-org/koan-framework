@@ -60,6 +60,14 @@ so this is configuration, not construction.
 
 ## Declare the posture
 
+- Undeclared access is open by default: an Entity or verb with no `[Access]` or `EntityAccess<T>` is served to anyone who can reach
+  its route or MCP tool. Close it with `Koan:Web:Authorization:DefaultDecision=Forbid` and declare each entity's access
+  ([security hardening](../guides/security-hardening.md)); read the `koan.web.authorization.default` fact to confirm.
+  A framework Entity (`[FrameworkEntity]`) or a tenant-exempt one (`IAmbientExempt`) is the exception: it is closed until
+  an `EntityAccess<T>` realization declares its access, whatever the default decision (SEC-0046).
+  ```json
+  { "Koan": { "Web": { "Authorization": { "DefaultDecision": "Forbid" } } } }
+  ```
 - Secrets move to environment or a secret provider; literals and user-secrets do not ship.
 - The public URL is declared once: `Koan:Web:ApplicationUrl` (scheme, host, and the path when the
   application lives under one), or accepted by the application through its `IApplicationUrlStore` (WEB-0081). Koan
@@ -102,6 +110,7 @@ End the way every Koan claim ends - graded, with the gaps named:
 ```text
 proved:   cutover receipt (sqlite -> postgres) · conformance on pg · headers via proxy
           OTLP flowing · secrets from environment · [Access] rules on all exposed entities
+          koan.web.authorization.default fact = Forbid (or [Access] declared on read, write and remove)
 unproved: load beyond prototype traffic · disaster recovery (platform's job)
 next:     schedule the AOT lane if single-binary deployment is chosen
 ```

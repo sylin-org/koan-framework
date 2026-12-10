@@ -354,7 +354,8 @@ public sealed partial class FieldAccess
             }
         }
 
-        if (!RequiresGuardedSerialization)
+        // A body that binds a server-owned member is bound through the guarded contract too, which records what the wire named.
+        if (!RequiresGuardedSerialization && !BindsServerOwned)
             return template;
 
         if (_excludeInput is null && _excludeOutput is null)
@@ -411,7 +412,13 @@ public sealed partial class FieldAccess
                 var refusal = IntakeRefusal(member, property.Name, typeInfo.Type);
                 property.Set = (_, _) => throw new JsonException(refusal);
             }
+            else
+            {
+                TrackWire(property, member, typeInfo.Type);
+            }
         }
+
+        TrackInstance(typeInfo);
     }
 
     private string DecisionSignature()

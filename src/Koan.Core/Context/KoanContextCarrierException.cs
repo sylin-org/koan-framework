@@ -24,7 +24,8 @@ public sealed class KoanContextCarrierException : InvalidOperationException
         CaptureFailed,
         RestoreFailed,
         SuppressionFailed,
-        ScopeDisposalFailed
+        ScopeDisposalFailed,
+        AdmissionRefused
     }
 
     private KoanContextCarrierException(
@@ -59,6 +60,13 @@ public sealed class KoanContextCarrierException : InvalidOperationException
     /// <summary>Creates a safe unsupported-version refusal for a carrier.</summary>
     public static KoanContextCarrierException UnsupportedVersion(string axisKey)
         => new(FailureKind.UnsupportedVersion, [axisKey]);
+
+    /// <summary>
+    /// Creates a safe refusal for a well-formed carried value that names nothing this host knows, raised from
+    /// <see cref="IKoanContextCarrier.Admit"/>. The message names the axis only, never the value.
+    /// </summary>
+    public static KoanContextCarrierException AdmissionRefused(string axisKey)
+        => new(FailureKind.AdmissionRefused, [axisKey]);
 
     internal static KoanContextCarrierException InvalidAxis()
         => new(FailureKind.InvalidAxis);
@@ -134,6 +142,9 @@ public sealed class KoanContextCarrierException : InvalidOperationException
             FailureKind.RestoreFailed => $"A Koan context carrier failed while restoring its axis.{identities}",
             FailureKind.SuppressionFailed => $"A Koan context carrier failed while suppressing its axis.{identities}",
             FailureKind.ScopeDisposalFailed => $"One or more Koan context carrier scopes failed while disposing.{identities}",
+            FailureKind.AdmissionRefused =>
+                "A Koan context carrier refused a carried value that names nothing this host knows (for example a " +
+                $"tenant with no registry row). Create it on this host, or stop sending work under it.{identities}",
             _ => "Koan context carriage failed."
         };
     }

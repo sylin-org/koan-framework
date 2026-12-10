@@ -92,9 +92,9 @@ public sealed class RevocationReachesSpec(RevocationFixture fixture) : IClassFix
     }
 
     [Fact]
-    public async Task A_live_persons_refresh_carries_their_current_roles_and_name()
+    public async Task A_live_persons_refresh_drops_a_lost_role_adds_a_later_one_the_client_names_and_carries_their_current_name()
     {
-        const string later = "role:granted-later";
+        const string later = RevocationFixture.LaterRole;
         await EnsureRole(RevocationProbeController.GuardedRole);
         await EnsureRole(later);
         var person = Person();
@@ -115,7 +115,9 @@ public sealed class RevocationReachesSpec(RevocationFixture fixture) : IClassFix
         refreshed.StatusCode.Should().Be(HttpStatusCode.OK, await refreshed.Content.ReadAsStringAsync(RevocationFixture.Ct));
         var tokens = await Tokens.Read(refreshed);
 
-        tokens.Roles.Should().Contain(later).And.NotContain(RevocationProbeController.GuardedRole);
+        // The token follows the person's current roles within what the client names: the lost role is gone, and the later
+        // one arrives because this client is registered to carry it.
+        tokens.Roles.Should().NotContain(RevocationProbeController.GuardedRole).And.Contain(later);
         tokens.Name.Should().Be("As renamed");
     }
 }

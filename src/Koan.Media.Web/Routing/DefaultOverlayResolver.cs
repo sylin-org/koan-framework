@@ -1,6 +1,8 @@
 using Koan.Media.Abstractions.Recipes;
 using Koan.Media.Core.Pipeline;
+using Koan.Media.Web.Options;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Media.Web.Routing;
 
@@ -20,15 +22,18 @@ public sealed class DefaultOverlayResolver : IOverlayResolver
     private readonly IMediaSource _source;
     private readonly IMediaRecipeRegistry _registry;
     private readonly ILogger<DefaultOverlayResolver> _logger;
+    private readonly IOptions<MediaWebOptions>? _options;
 
     public DefaultOverlayResolver(
         IMediaSource source,
         IMediaRecipeRegistry registry,
-        ILogger<DefaultOverlayResolver> logger)
+        ILogger<DefaultOverlayResolver> logger,
+        IOptions<MediaWebOptions>? options = null)
     {
         _source = source;
         _registry = registry;
         _logger = logger;
+        _options = options;
     }
 
     public async Task<Stream?> Open(MediaOverlaySource source, int depth, CancellationToken ct)
@@ -79,7 +84,16 @@ public sealed class DefaultOverlayResolver : IOverlayResolver
         try
         {
             var buffer = new MemoryStream();
-            await handle.Bytes.AsMedia(_logger)
+            // The overlay's own render obeys the host's limits, as the request's render does.
+            var limits = _options?.Value;
+            await handle.Bytes.AsMedia(_logger, limits: limits is null ? null : new MediaPipelineLimits
+                {
+                    MaxSourceMegapixels = limits.MaxSourceMegapixels,
+                    MaxFrameCount = limits.MaxFrameCount,
+                    MaxSourceBytes = limits.MaxSourceBytes,
+                    MaxOutputMegapixels = limits.MaxOutputMegapixels,
+                    MaxOutputEdge = limits.MaxOutputEdge,
+                })
                 .Apply(recipe)
                 .WriteTo(buffer, ct).ConfigureAwait(false);
             buffer.Position = 0;

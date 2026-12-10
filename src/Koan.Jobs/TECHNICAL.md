@@ -271,6 +271,11 @@ ambient business context; the claimed ledger record remains the durable, context
 - The Jobs realization receipt covers submit, coalesce identity, load, execute, settle, retry, and
   chain propagation. The ledger stays host-scoped/shared, Data remains responsible for work-item state
   isolation, and the context-free wake signal never becomes a tenant-routing authority.
+- Control-plane reads are scoped by the caller's own captured context: `Status`, `Cancel`, `Query` and the
+  `koan_jobs_*` tools see only jobs whose stored `AmbientScope` equals the caller's; a caller with no context (a
+  host operator) reads across scopes. A type-level `Trigger` singleton derives its work id from the captured
+  context, so exclusivity is per context. Failure text stored or published (`LastError`, transition notes,
+  lifecycle events) is `Redactor.DeIdentify`'d; the health probe reports a generic message and logs the detail.
 
 The contract is at-least-once. A process may stop after an external effect but before settlement, so
 handlers must make external effects idempotent or use a business-specific deduplication/outbox boundary.

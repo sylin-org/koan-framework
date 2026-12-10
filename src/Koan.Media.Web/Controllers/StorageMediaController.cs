@@ -4,6 +4,10 @@ using Koan.Storage.Abstractions;
 using Koan.Storage.Model;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Filtering;
+using Koan.Web.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
@@ -34,6 +38,10 @@ namespace Koan.Media.Web.Controllers;
 /// as an entity predicate: a caller with a key would bypass that predicate (an IDOR). For context-aware serving use the recipe pipeline
 /// (<see cref="MediaController"/> + <see cref="Routing.MediaEntitySource{TEntity}"/>), which resolves through
 /// the entity layer. This controller is for raw-bytes access governed by storage and tenant boundaries alone.</para>
+///
+/// <para>The exception is a <typeparamref name="TEntity"/> that itself declares a read restriction (SEC-0043): the row
+/// stored under the key must then be admitted for Read by the entity gate before any bytes or headers are served. A refusal,
+/// or a key with no admissible row, answers 404 like an unknown key, and the response is <c>Cache-Control: private</c>.</para>
 /// </summary>
 [ApiController]
 [Route("api/media")]
@@ -49,9 +57,33 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
         _options = options ?? Microsoft.Extensions.Options.Options.Create(new StorageMediaOptions());
     }
 
+    // True once this request was judged by the entity gate (TEntity declares a read restriction); its responses are private.
+    private bool _gated;
+
+    // Admits the caller to read the row stored under key. An Entity that declares no read restriction (or a call outside
+    // a request) is an open capability surface: always admitted, no gate call. A refusal and a key with no admitted row
+    // are the same answer, so the caller cannot tell a forbidden key from an unknown one.
+    private async Task<bool> Admits(string key, CancellationToken ct)
+    {
+        var http = HttpContext;
+        var restrictions = http?.RequestServices?.GetService<EntityReadRestrictions>();
+        if (http is null || restrictions is null || !restrictions.Declared(typeof(TEntity))) return true;
+
+        _gated = true;
+        Response.Headers[HttpHeaderNames.CacheControl] = "private";
+
+        var gate = http.RequestServices.GetRequiredService<IEntityGate>();
+        var admission = await gate.Admit<TEntity>(http.User, EntityAuthorizeActions.Read, ct);
+        if (admission.Admitted is not { } admitted) return false;
+
+        var rows = await admitted.Query(QueryDefinition.All.Where(Filter.Eq(nameof(StorageEntity.Key), key)), ct);
+        return rows.Count > 0;
+    }
+
     [HttpGet("{**key}")]
     public virtual async Task<IActionResult> Get([FromRoute] string key, CancellationToken ct)
     {
+        if (!await Admits(key, ct)) return NotFound();
         var stat = await StorageEntity.HeadCore<TEntity>(key, ct);
         if (stat is null) return NotFound();
 
@@ -86,7 +118,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
                 from = Math.Max(0, length.Value - suffixLen);
                 to = length.Value - 1;
             }
-            if (to is null) to = length.Value - 1;
+            to = to is null ? length.Value - 1 : Math.Min(to.Value, length.Value - 1);
 
             if (from.Value < 0 || from.Value >= length.Value || to.Value < from.Value)
             {
@@ -102,7 +134,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
             SetEntityHeaders(stat, key);
             ConfigureResponse(HttpContext.Response, stat);
             Response.ContentLength = contentLength;
-            return File(stream, ResolveContentType(stat, key));
+            return File(stream, Served(stat, key));
         }
 
         return await SendFull(key, stat, ct);
@@ -111,6 +143,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
     [HttpHead("{**key}")]
     public virtual async Task<IActionResult> Head([FromRoute] string key, CancellationToken ct)
     {
+        if (!await Admits(key, ct)) return NotFound();
         var stat = await StorageEntity.HeadCore<TEntity>(key, ct);
         if (stat is null) return NotFound();
         if (TryCheckNotModified(stat, key, out var notModified))
@@ -119,7 +152,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
         SetEntityHeaders(stat, key);
         ConfigureResponse(HttpContext.Response, stat);
         if (stat.Length.HasValue) Response.ContentLength = stat.Length.Value;
-        Response.ContentType = ResolveContentType(stat, key);
+        Response.ContentType = Served(stat, key);
         return Ok();
     }
 
@@ -176,8 +209,12 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
         Response.Headers[HttpHeaderNames.AcceptRanges] = "bytes";
         ConfigureResponse(HttpContext.Response, stat);
         if (stat.Length.HasValue) Response.ContentLength = stat.Length.Value;
-        return File(full, ResolveContentType(stat, key));
+        return File(full, Served(stat, key));
     }
+
+    // The content type this response carries, after the media response policy: stored bytes are never served as an
+    // active document, whatever type the uploader declared or the extension implied.
+    private string Served(ObjectStat stat, string key) => MediaResponsePolicy.Apply(Response, ResolveContentType(stat, key));
 
     protected virtual string ResolveContentType(ObjectStat stat, string key) =>
         string.IsNullOrWhiteSpace(stat.ContentType) ? GuessContentType(key) : stat.ContentType!;
@@ -188,7 +225,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
             Response.Headers[HttpHeaderNames.ETag] = stat.ETag!;
         if (stat.LastModified.HasValue)
             Response.Headers[HttpHeaderNames.LastModified] = stat.LastModified.Value.ToString("R");
-        Response.ContentType = ResolveContentType(stat, key);
+        Response.ContentType = Served(stat, key);
     }
 
     protected virtual void ConfigureResponse(HttpResponse response, ObjectStat stat)
@@ -197,7 +234,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
         if (!opt.EnableCacheControl) return;
         if (opt.MaxAge is { } maxAge)
         {
-            var visibility = opt.Public ? "public" : "private";
+            var visibility = opt.Public && !_gated ? "public" : "private";
             response.Headers[HttpHeaderNames.CacheControl] =
                 $"{visibility}, max-age={(int)maxAge.TotalSeconds}";
         }
@@ -243,11 +280,17 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
 /// </summary>
 public sealed class StorageMediaOptions
 {
+    /// <summary>The configuration section these options bind from.</summary>
+    public const string SectionPath = Koan.Media.Web.Options.MediaWebOptions.SectionPath + ":Storage";
+
     /// <summary>Emit <c>Cache-Control</c> on raw-bytes responses. Default true.</summary>
     public bool EnableCacheControl { get; set; } = true;
 
-    /// <summary>When true, cache visibility is <c>public</c>; otherwise <c>private</c>.</summary>
-    public bool Public { get; set; } = true;
+    /// <summary>
+    /// When true, cache visibility is <c>public</c>; otherwise <c>private</c>. Default false: raw-by-key bytes have no
+    /// entity read context, so a shared cache stores them only when the application says its keys are public.
+    /// </summary>
+    public bool Public { get; set; }
 
     /// <summary>Max-age for the <c>Cache-Control</c> header. Default 1 hour.</summary>
     public TimeSpan? MaxAge { get; set; } = TimeSpan.FromHours(1);

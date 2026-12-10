@@ -47,9 +47,16 @@ public static class ReturnUrlPolicy
     /// </summary>
     public static Resolution Resolve(string? candidate, IReadOnlyList<string>? allowList, string fallback, PathString pathBase = default)
     {
-        if (IsLocalPath(candidate, pathBase)) return new Resolution(candidate!, true);
-        if (AllowListed(candidate, allowList) is { } absolute)
-            return new Resolution(absolute, false); // allow-listed absolute (cross-origin) URL
+        try
+        {
+            if (IsLocalPath(candidate, pathBase)) return new Resolution(candidate!, true);
+            if (AllowListed(candidate, allowList) is { } absolute)
+                return new Resolution(absolute, false); // allow-listed absolute (cross-origin) URL
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A hostile candidate that the platform's parser cannot take is not allowed: the safe default stands.
+        }
         return new Resolution(fallback, fallback.StartsWith('/') && !fallback.StartsWith("//", StringComparison.Ordinal));
     }
 
@@ -143,11 +150,18 @@ public static class ReturnUrlPolicy
 
     private static bool TryAbsoluteHttp(string value, out Uri absolute)
     {
-        if (Uri.TryCreate(value, UriKind.Absolute, out var parsed)
-            && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+        try
         {
-            absolute = parsed;
-            return true;
+            if (Uri.TryCreate(value, UriKind.Absolute, out var parsed)
+                && (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+            {
+                absolute = parsed;
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // System.Uri can throw on a hostile string instead of returning false; that value is not an absolute http(s) URL.
         }
         absolute = null!;
         return false;

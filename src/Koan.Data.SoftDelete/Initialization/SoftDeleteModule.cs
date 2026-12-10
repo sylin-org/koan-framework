@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Koan.Core;
 
 namespace Koan.Data.SoftDelete.Initialization;
@@ -13,5 +14,6 @@ namespace Koan.Data.SoftDelete.Initialization;
 /// </summary>
 public sealed class SoftDeleteModule : KoanModule
 {
-    public override void Register(IServiceCollection services) { }
+    public override void Register(IServiceCollection services)
+        => services.TryAddSingleton<Koan.Data.Abstractions.IHiddenRowProbe, SoftDeleteHiddenRowProbe>();
 }

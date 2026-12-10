@@ -94,9 +94,10 @@ public static class MemberPathResolver
         }
         else
         {
-            classified = member.IsDefined(typeof(ClassifiedAttribute), inherit: true);
-            ignored = member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-                || member.IsDefined(typeof(NotMappedAttribute), inherit: true);
+            // SEC-0047: the same fold the descriptor applies to its members.
+            var facts = MemberFacts.Of(member);
+            classified = facts.Policy.EncryptAtRest;
+            ignored = facts.IsIgnored;
         }
 
         if (classified)

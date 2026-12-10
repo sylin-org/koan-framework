@@ -146,6 +146,13 @@ public static class KoanIntegrationHost
                 var host = new HostBuilder()
                     .UseEnvironment(_environment)
                     .UseContentRoot(_contentRoot ?? owned!)
+                    // The same container in every environment. A generic host named Development would otherwise
+                    // construct every service at build, and a web graph (MVC) cannot be constructed without a web host.
+                    .UseDefaultServiceProvider(options =>
+                    {
+                        options.ValidateOnBuild = false;
+                        options.ValidateScopes = false;
+                    })
                     .ConfigureAppConfiguration(cfg =>
                     {
                         if (_settings.Count > 0) cfg.AddInMemoryCollection(_settings);

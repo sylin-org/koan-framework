@@ -150,3 +150,15 @@ into an unannotated view, string, or prebuilt `JsonNode` discards its field prov
 runtime types and converters that bypass typed policy fail correctively; serialization is completed
 before a tool payload is returned. Custom-tool side effects already executed before output failure
 are not rolled back.
+
+## Partitions and failures
+
+A tool serves the partitions its realization serves (WEB-0087). A controller serves what its routes serve; a bare `[McpEntity]` or an
+`EntityToolset` serves the entity's own rows and no partition a caller names with `set`, unless the toolset declares
+`[Partitions("archive")]`. A failure nobody declared answers `It failed. Reference <id>.` and the log carries the exception under that
+reference; only `StoredValueException`, whose text Koan writes for the caller, keeps its message. `/mcp/health` reports liveness only.
+
+## Member access metadata
+
+`McpFieldPolicy` reads a member's policy and its unstored fact from `MemberFacts.Of(member)` (SEC-0047), across the member
+and every property it overrides. `[Mcp]` exposure inheritance is unchanged.

@@ -38,7 +38,7 @@ internal class EmbeddingState<TEntity> : Entity
     /// </summary>
     public static string MakeId(string entityId)
     {
-        var baseId = $"embed:{typeof(TEntity).Name}:{entityId}";
+        var baseId = $"embed:{EmbeddingScopeKey.Component(typeof(TEntity).FullName ?? typeof(TEntity).Name)}{EmbeddingScopeKey.Component(entityId)}";
         var scope = EmbeddingScopeKey.For<EmbeddingState<TEntity>>();
         return scope.Length == 0 ? baseId : $"{baseId}:{scope}";
     }

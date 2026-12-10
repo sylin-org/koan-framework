@@ -17,7 +17,7 @@ public enum SensorCapabilities
     GpsLocation = 8
 }
 
-[Access(read: Access.Authenticated, write: "is:steward,is:admin")]
+[Access(read: Access.Authenticated, write: "is:steward,is:admin", remove: "is:admin")]
 public class Sensor : Entity<string>, IConfiguredEntity
 {
     public string Serial => Id;

@@ -9,7 +9,7 @@ namespace Koan.Web.Auth.Server.Protocol;
 
 /// <summary>
 /// SEC-0006 — periodically GCs expired OAuth protocol artifacts (consent requests, authorization codes, device
-/// codes, refresh tokens, remembered consents, and the expired grants this server issued — SEC-0005) so the data store
+/// codes, refresh tokens, remembered consents, expired dynamically registered clients, and the expired grants this server issued — SEC-0005) so the data store
 /// does not grow without bound. The short-lived artifacts are deleted on
 /// success in the request path; this sweeps the ones that were abandoned (never redeemed, denied, or expired).
 /// Pairs with the IssuerKeyRotationService precedent.
@@ -55,6 +55,7 @@ internal sealed class OAuthArtifactCleanupService : BackgroundService
         foreach (var c in await ConsentRequest.Query(x => x.ExpiresUtc <= now, ct)) await c.Remove(ct);
         foreach (var c in await AuthorizationCode.Query(x => x.ExpiresUtc <= now, ct)) await c.Remove(ct);
         foreach (var d in await DeviceCode.Query(x => x.ExpiresUtc <= now, ct)) await d.Remove(ct);
+        foreach (var c in await OAuthClient.Query(x => x.IsDynamic && x.ExpiresUtc != null && x.ExpiresUtc <= now, ct)) await c.Remove(ct);
         foreach (var r in await RefreshToken.Query(x => x.ExpiresUtc <= now, ct)) await r.Remove(ct);
         await scopes.ForEach(async token =>
         {

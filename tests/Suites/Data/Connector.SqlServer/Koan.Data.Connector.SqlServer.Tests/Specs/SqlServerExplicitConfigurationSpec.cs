@@ -20,12 +20,24 @@ public sealed class SqlServerExplicitConfigurationSpec
     {
         var settings = new Dictionary<string, string?>();
         if (connectionString is not null) settings[Constants.Configuration.ConnectionString] = connectionString;
+        // A host states its environment; one that names none is Production, where a local candidate is not adopted.
+        var host = new DevelopmentHost();
         var adapter = new SqlServerDiscoveryAdapter(
             new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
-            NullLogger<SqlServerDiscoveryAdapter>.Instance);
+            NullLogger<SqlServerDiscoveryAdapter>.Instance,
+            null,
+            host);
         return adapter.Discover(
-            new DiscoveryContext { RequireHealthValidation = false },
+            new DiscoveryContext { RequireHealthValidation = false, Environment = host },
             TestContext.Current.CancellationToken);
+    }
+
+    private sealed class DevelopmentHost : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Development";
+        public string ApplicationName { get; set; } = "SqlServerExplicitConfigurationSpec";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
 
     [Fact(DisplayName = "SQL Server discovery: an explicit connection string keeps its TLS settings and credentials")]

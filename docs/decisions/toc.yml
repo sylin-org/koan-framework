@@ -272,6 +272,8 @@
       href: ARCH-0154-posture-is-a-closed-vocabulary.md
     - name: ARCH-0155 What a host exposes, and under which gate, is a composition fact that can be diffed
       href: ARCH-0155-exposure-is-a-composition-fact.md
+    - name: ARCH-0156 A carried context value from a peer is admitted before it is restored; a carried tenant must exist on the receiving host
+      href: ARCH-0156-carried-context-is-admitted-before-restore.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
@@ -860,3 +862,7 @@
       href: SEC-0044-a-server-owned-member-is-read-from-the-wire-never-bound.md
     - name: SEC-0045 A classified member needs a realization, is found wherever it is nested, and leaves through one egress policy
       href: SEC-0045-a-classified-member-needs-a-realization-and-one-egress-policy.md
+    - name: SEC-0046 Framework and tenant-exempt Entities are closed until access is declared, and owner needs its realization
+      href: SEC-0046-framework-and-exempt-entities-are-closed-until-declared.md
+    - name: SEC-0047 Access metadata is inherited by one law, strictest wins, and an Entity family has one gate
+      href: SEC-0047-access-metadata-is-inherited-strictest-wins.md

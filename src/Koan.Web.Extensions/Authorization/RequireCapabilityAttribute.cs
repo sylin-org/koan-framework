@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Koan.Web.Hooks;
 
 using Koan.Web.Authorization;
@@ -44,8 +45,12 @@ public sealed class RequireCapabilityAttribute : Attribute, IAsyncAuthorizationF
         // Capability gates never Challenge (the policy provider returns Allow/Forbid) — treat non-Allow as 403.
         if (decision is not AuthorizeDecision.Allow)
         {
-            context.Result = new Problem(StatusCodes.Status403Forbidden, (decision as AuthorizeDecision.Forbid)?.Reason
-                ?? $"Capability '{_action}' denied by policy for entity '{entityType.Name}'.").ToResult();
+            // The provider's reason names option paths and policies: it belongs in the log, not in the caller's 403 body.
+            context.HttpContext.RequestServices.GetService<ILoggerFactory>()
+                ?.CreateLogger<RequireCapabilityAttribute>()
+                .LogWarning("Capability '{Action}' refused for entity '{Entity}': {Reason}", _action, entityType.FullName,
+                    (decision as AuthorizeDecision.Forbid)?.Reason ?? "no policy admitted it");
+            context.Result = new Problem(StatusCodes.Status403Forbidden, $"Capability '{_action}' is not permitted for {entityType.Name}.").ToResult();
         }
     }
 

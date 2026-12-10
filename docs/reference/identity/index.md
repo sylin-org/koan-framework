@@ -68,9 +68,15 @@ public class Memo : Entity
     public string OwnerId { get; set; } = "";
     public string Body { get; set; } = "";
 }
+
+public class MemoAccess : EntityAccess<Memo>
+{
+    protected override Expression<Func<Memo, bool>>? Owner => memo => memo.OwnerId == CurrentUserId;
+}
 ```
 
-`EntityAccess<T>` owns row constraints and server-truth stamps when gate-only authorization is not
+`owner` needs that realization: it is what says which rows a caller owns, and a host whose `[Access]` names
+`owner` without one stops at start (SEC-0046). `EntityAccess<T>` owns row constraints and server-truth stamps when gate-only authorization is not
 enough, enforced across REST, MCP domain verbs, `AnalyticsController<T>`, pre-TopK Vector/Search
 queries, `[StreamChanges]` SSE deletes, and `[Declared]` `[Writes]` endpoints. See
 [Field classification and cross-surface access](field-classification-and-access.md) for `[Privileged]`,

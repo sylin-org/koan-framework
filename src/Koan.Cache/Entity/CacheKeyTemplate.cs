@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
+using Koan.Cache.Abstractions.Primitives;
 
 namespace Koan.Cache.Entity;
 
@@ -61,7 +62,9 @@ internal sealed class CacheKeyTemplate
                 return null;
             }
 
-            builder.Append(rendered);
+            // Every substituted value is escaped by the one rule CacheKey.For uses, so the key written here and the
+            // key an out-of-band evict builds stay byte-identical and a value cannot carry the key separator.
+            builder.Append(CacheKey.EscapeSegment(rendered));
         }
 
         missingToken = false;

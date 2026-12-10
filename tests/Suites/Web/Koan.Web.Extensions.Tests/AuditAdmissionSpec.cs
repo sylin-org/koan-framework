@@ -86,4 +86,56 @@ public sealed class AuditAdmissionSpec(RestEntityWebFactory fx)
         reverted.Should().BeOfType<NoContentResult>();
         (await Memo.Get(memo.Id, Ct))!.Text.Should().Be("first");
     }
+
+    [Fact]
+    public async Task A_revert_naming_a_foreign_target_set_is_refused_and_writes_nothing()
+    {
+        var memo = await new Memo { OwnerId = "audit-alice-4", Text = "first" }.Save(Ct);
+        (await As("audit-alice-4", c => c.Snapshot(memo.Id, Ct))).Should().BeOfType<NoContentResult>();
+        memo.Text = "second";
+        await memo.Save(Ct);
+
+        var refused = await As("audit-alice-4", c => c.Revert(memo.Id, new AuditRevert { Version = 1, TargetSet = "foreign-set" }, Ct));
+
+        refused.Should().NotBeOfType<NoContentResult>("a caller never names the partition a revert writes to");
+        (await Memo.Get(memo.Id, Ct))!.Text.Should().Be("second", "a refused revert changes nothing");
+        using (Data<Memo, string>.WithPartition("foreign-set"))
+        {
+            (await Data<Memo, string>.Get(memo.Id, Ct)).Should().BeNull("nothing was written to the named set");
+        }
+    }
+
+    [Fact]
+    public async Task Listing_snapshots_answers_one_bounded_page_of_the_rows_own_snapshots()
+    {
+        var memo = await new Memo { OwnerId = "audit-alice-6", Text = "busy" }.Save(Ct);
+        var other = await new Memo { OwnerId = "audit-alice-6", Text = "other" }.Save(Ct);
+        (await As("audit-alice-6", c => c.Snapshot(other.Id, Ct))).Should().BeOfType<NoContentResult>();
+        var cap = Koan.Web.Infrastructure.KoanWebConstants.Defaults.MaxPageSize;
+        for (var i = 0; i < cap + 1; i++)
+            (await As("audit-alice-6", c => c.Snapshot(memo.Id, Ct))).Should().BeOfType<NoContentResult>();
+
+        (await SnapshotsSeenBy("audit-alice-6", memo.Id)).Should().Be(cap, "a list never loads the whole audit set");
+        (await SnapshotsSeenBy("audit-alice-6", other.Id)).Should().Be(1, "another row's snapshots stay out of the page");
+    }
+
+    [Fact]
+    public async Task A_read_only_caller_cannot_snapshot_and_nothing_is_written()
+    {
+        var sprocket = await new Sprocket { OwnerId = "audit-alice-5", Spec = "public" }.Save(Ct);
+
+        // Sprocket reads are public and writes need an authenticated caller: the anonymous caller may read, not write.
+        using var scope = fx.Services.CreateScope();
+        var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()), RequestServices = scope.ServiceProvider };
+        var controller = new SprocketAuditProbeController { ControllerContext = new ControllerContext { HttpContext = http } };
+
+        var denied = await controller.Snapshot(sprocket.Id, Ct);
+
+        denied.Should().NotBeOfType<NoContentResult>("snapshot is a write into the audit set");
+        var listed = await controller.ListSnapshots(sprocket.Id, Ct);
+        listed.Should().BeOfType<JsonResult>().Which.Value.Should().BeAssignableTo<IReadOnlyCollection<Sprocket>>().Subject.Count.Should().Be(0);
+    }
 }
+
+[Route("api/sprocket-audit-probe")]
+public sealed class SprocketAuditProbeController : EntityAuditController<Sprocket>;

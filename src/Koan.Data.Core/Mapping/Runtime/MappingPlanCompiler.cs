@@ -301,8 +301,7 @@ public static class MappingPlanCompiler
         if (depth >= 32 || !visited.Add(effective)) return;
         foreach (var property in effective.GetProperties(BindingFlags.Instance | BindingFlags.Public)
                      .Where(static property => property.GetIndexParameters().Length == 0 && property.GetMethod is not null)
-                     .Where(static property => property.GetCustomAttribute<NotMappedAttribute>(inherit: true) is null &&
-                                               property.GetCustomAttribute<IgnoreStorageAttribute>(inherit: true) is null)
+                     .Where(static property => !ProjectionResolver.IsExcludedFromStorage(property))
                      .OrderBy(static property => DeclarationOrder.Of(property)))
         {
             var logical = logicalBase.Append(MappingPath.Of(property.Name));

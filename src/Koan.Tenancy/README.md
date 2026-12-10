@@ -51,6 +51,9 @@ public sealed class PlanDefinition : Entity<PlanDefinition>;
 - `Tenant.None()` establishes explicit host intent. It allows host-scoped models; it does not turn a tenant Entity
   into host data.
 - Jobs and other Core context consumers can capture and restore the tenant without application carrier code.
+- A tenant carried in a message from another host is accepted only if a `TenantRecord` with that id exists on the
+  receiving host; otherwise the delivery fails before the handler runs. Create the tenant on every host that receives
+  its work.
 - A provider that cannot enforce the compiled segmentation guarantee rejects the operation rather than degrading.
 
 Override posture only for focused verification:

@@ -57,6 +57,5 @@ public static class ProjectionResolver
 
     /// <summary>True when a property is excluded from storage projection: <c>[NotMapped]</c> or <c>[IgnoreStorage]</c>.</summary>
     public static bool IsExcludedFromStorage(PropertyInfo p)
-        => p.GetCustomAttribute<NotMappedAttribute>(inherit: true) is not null
-        || p.GetCustomAttribute<IgnoreStorageAttribute>(inherit: true) is not null;
+        => MemberFacts.Of(p).IsIgnored;
 }

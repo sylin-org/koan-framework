@@ -1,6 +1,8 @@
 using System.Threading.Tasks;
+using Koan.Core;
 using Koan.Mcp.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Mcp.Explorer.Hosting;
 
@@ -10,11 +12,15 @@ namespace Koan.Mcp.Explorer.Hosting;
 /// browser is delegated here); this renderer only serves the console HTML. It no longer maps its own route, so the
 /// bare route has exactly one owner (no Explorer-vs-transport collision).
 /// </summary>
-internal sealed class McpConsoleRenderer : IMcpConsoleRenderer
+internal sealed class McpConsoleRenderer(
+    IOptionsMonitor<McpExplorerOptions> options,
+    KoanEnvironment environment) : IMcpConsoleRenderer
 {
     public async Task RenderConsole(HttpContext context, string baseRoute)
     {
-        if (!ExplorerAssetProvider.TryGet("index.html", out var html, out _))
+        // The console is a door of the Explorer: it answers only where the Explorer itself is enabled.
+        if (!McpExplorerEnabledFilter.IsEnabled(options.CurrentValue, environment)
+            || !ExplorerAssetProvider.TryGet("index.html", out var html, out _))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;

@@ -26,8 +26,8 @@ Sensitivity starts at `[Privileged]` and adds storage encryption at `[Classified
 
 | Attribute | Encrypts at rest | SQL index / aggregate | Default `WirePolicy` | Ambient surfaces (MCP, SSE, AI, Vector, Canon) |
 |---|---|---|---|---|
-| `[Privileged]` | No (`EncryptAtRest = false`) | Yes (plaintext in store) | `WirePolicy.Authorized` | Stripped unless explicitly allowed (`[AllowClassifiedAi]` for AI) |
-| `[Classified("...")]` | Yes (`EncryptAtRest = true` with `Sylin.Koan.Classification`) | No (AES-256-GCM envelope) | `WirePolicy.Authorized` | Stripped unless explicitly allowed |
+| `[Privileged]` | No (`FieldPolicy.EncryptAtRest = false`) | Yes (plaintext in store) | `WirePolicy.Authorized` | Stripped unless explicitly allowed (`[AllowClassifiedAi]` for AI) |
+| `[Classified("...")]` | Yes (`FieldPolicy.EncryptAtRest = true` with `Sylin.Koan.Classification`) | No (AES-256-GCM envelope) | `WirePolicy.Authorized` | Stripped unless explicitly allowed |
 | `[Pii]` / `[Phi]` / `[Pci]` | Yes | No | `WirePolicy.Authorized` | Stripped unless explicitly allowed |
 | `[Secret]` | Yes | No | `WirePolicy.WriteOnly` | Always stripped; **never** allowed in AI or Vector |
 
@@ -67,6 +67,32 @@ public class PatientNote : Entity
   forbidden** in AI prompts, `Understand<T>`, and embeddings even if `[AllowClassifiedAi]` is present.
 - **`WirePolicy.Redact`**: accepted on input when allowed, stripped from REST responses and OpenAPI
   schemas, refused on caller `?filter=` / `?sort=` queries, and excluded from ambient surfaces.
+
+### Inheritance: strictest wins
+
+Every declaration on a property and on each property it overrides counts
+([SEC-0047](../../decisions/SEC-0047-access-metadata-is-inherited-strictest-wins.md)). An override that leaves the
+attribute off keeps what its base declared, and an override that restates one never loosens it: the member is privileged
+when any declaration says so, encrypted at rest when any is `[Classified]` (or a sugar form), and takes the most
+restrictive `WirePolicy` (`WriteOnly` over `Redact` over `Authorized`). `[NotMapped]`, `[IgnoreStorage]`,
+`[EmbeddingIgnore]` and `[AllowClassifiedAi]` on the overridden property hold for the override too. A member that hides
+(`new`) a base property of the same name keeps that property's sensitivity (privileged, classified, wire policy,
+server-owned); whether it is stored, embedded or opted in to AI is its own declaration. The Entity
+descriptor and every other reader (owned objects, DTOs, OpenAPI, MCP, AI) apply the same fold, `MemberFacts`.
+
+```csharp
+public abstract class Note : Entity
+{
+    [Privileged(Wire = WirePolicy.Redact)]
+    public virtual string Internal { get; set; } = "";
+}
+
+public sealed class TeamNote : Note
+{
+    [Privileged]                              // still Redact: the base's declaration holds
+    public override string Internal { get; set; } = "";
+}
+```
 
 ### AI opt-in and compile-time guards (`KOAN006`, `KOAN012`, `KOAN013`)
 

@@ -15,11 +15,11 @@ namespace Koan.Media.Web.Routing;
 /// already ran in <see cref="MediaEntitySource{TEntity}.Open"/> (which the controller calls before any
 /// derivation lookup), so the cache does not duplicate the application's authorization rule.
 ///
-/// <para>The bytes are keyed by (source, recipe fingerprint), not by source <i>content</i> — matching the
-/// framework's MEDIA-0007 contract — so it assumes originals are immutable per id (true for
-/// content-addressed media). Eviction of a source's renders on delete is the owning app's responsibility
-/// (the source access gate makes an un-evicted render unreachable, so a stale row is a storage-cleanliness
-/// concern, never a serving leak).</para>
+/// <para>The row is addressed by (source, recipe fingerprint) and carries <see cref="SourceHash"/>, the source's
+/// content identity when the render was made. A lookup whose source now has a different hash is a miss and the next
+/// store replaces the row, so an overwritten ref or caller-named key never serves a render of its previous content.
+/// Eviction of a source's renders on delete is the owning app's responsibility (the source access gate makes an
+/// un-evicted render unreachable, so a stale row is a storage-cleanliness concern, never a serving leak).</para>
 /// </summary>
 [StorageBinding(Container = "media-derivations")]
 [FrameworkEntity]
@@ -30,6 +30,9 @@ public sealed class MediaDerivation : StorageEntity
     /// owning app's eviction-on-delete path; an index can be declared there when that path lands.
     /// </summary>
     public string? SourceMediaId { get; set; }
+
+    /// <summary>The source's content identity (its hash or validator) when this render was made; a render is served only while the source still has it.</summary>
+    public string? SourceHash { get; set; }
 
     /// <summary>The recipe fingerprint (the recipe-side half of the cache key).</summary>
     public string? DerivationKey { get; set; }

@@ -228,11 +228,46 @@ Under `Koan:Media:Web`:
 | `MaxFrameCount` | `600` | source frame limit; `0` disables |
 | `MaxSourceBytes` | `268435456` | source bytes one render buffers (256 MiB); `0` means the engine's ceiling of 1 GiB |
 | `MaxOutputMegapixels` | `256` | pixels a render's frames may grow to, width × height × frames; `0` means the engine's ceiling of 512 |
+| `MaxConcurrentRenders` | processor count, at least `2` | renders that run at once; a request that finds every slot busy is answered `429` with `Retry-After` rather than queued; `0` is no limit |
+| `MaxDerivationsPerSource` | `64` | rendered variants one source keeps in the derivation cache; past it a variant is rendered and served but not stored, stored variants keep serving, and removing the source removes them; `0` is no cap |
 | `StrictUnknownParams` | `false` | reject rather than report unknown query parameters |
 | `AllowAdHoc` | `true` | allow query parameters without a recipe, and format shortcuts; when `false`, a shortcut is a 404 and only named recipes render |
 | `DefaultCacheControl` | `public, max-age=3600, stale-while-revalidate=86400` | response cache policy |
 
 Routes are currently fixed under `/media`.
+
+### Raw storage controller
+
+`StorageMediaController<TEntity>` (route `api/media`) serves raw bytes by storage key. Its response headers come from `StorageMediaOptions`, which Koan does not bind to
+configuration: an application sets them in code, for example
+`services.Configure<StorageMediaOptions>(o => o.Public = true)`, and without that the defaults below apply:
+
+| Option | Default | Meaning |
+|---|---:|---|
+| `EnableCacheControl` | `true` | emit `Cache-Control` on raw-bytes responses |
+| `Public` | `false` | cache visibility `public` instead of `private`. Raw-by-key bytes have no entity read context, so a shared cache stores them only when the application says its keys are public. A `TEntity` that declares a read restriction always answers `private`, whatever this says. |
+| `MaxAge` | `1 hour` | `max-age` of the `Cache-Control` header |
+
+### Limits
+
+`MediaPipelineLimits` holds the pre-decode caps; zero on a field disables that check, `Unlimited` disables all, and
+`Defaults` carries the values in the table above. `MaxOutputEdge` (default `4096`) rejects an SVG rasterize target whose
+width or height passes it, whatever size the recipe named or the document declares; without it only the output
+megapixel limit applies. Direct Core callers pass their own limits. `Koan.Media.Web` fills every field from
+`Koan:Media:Web` when it builds a render, so `Koan:Media:Web:MaxOutputEdge` is the one setting for both the
+request-parameter check (a requested edge over it is a 400) and the SVG rasterize cap. A source that exceeds a limit
+is answered 400 with `X-Koan-Media-LimitExceeded` naming the limit.
+
+`SvgValidator` rejects, never cleans, and its budgets are fixed constants, not options:
+
+| Budget | Value |
+|---|---:|
+| source bytes | 5 MiB |
+| document characters | 1,000,000 |
+| element nesting depth | 32 |
+| `feGaussianBlur` `stdDeviation` | 10 |
+| `use` instances a document may expand to, counting every instance a reference chain multiplies in | 512 |
+| `use` reference chain depth (a use that reaches an element holding uses, and so on) | 3 |
 
 ## Source and derivative behavior
 

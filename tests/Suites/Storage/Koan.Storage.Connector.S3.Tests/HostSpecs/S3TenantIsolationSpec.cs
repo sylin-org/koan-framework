@@ -2,10 +2,15 @@ using System.Net;
 using System.Text;
 using Koan.Core.Failures;
 using Koan.Core.Scope;
+using Koan.Data.Core;
 using Koan.Storage.Abstractions;
+using Koan.Storage.Connector.S3.Infrastructure;
 using Koan.Storage.Connector.S3.Tests.Conformance;
 using Koan.Storage.Connector.S3.Tests.Oracle;
 using Koan.Tenancy;
+using Koan.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Koan.Storage.Connector.S3.Tests.HostSpecs;
 
@@ -121,32 +126,55 @@ public sealed class S3TenantIsolationSpec(S3HostFixture fixture)
     [Fact]
     public async Task Listing_is_tenant_bounded_and_projects_logical_keys_across_pages()
     {
+        // A container of its own, so the first listing is the one the store answers: the catalogue answers a container
+        // only once its rebuild has completed, and the rebuild starts at that first listing.
+        var container = $"pages-{Stamp()}";
         var prefix = $"list-{Stamp()}/";
         using (Tenant.Use(Acme))
         {
             foreach (var name in new[] { "a.txt", "b.txt", "c.txt" })
-                await Storage.Put(Profile, Container, prefix + name, Text("A-" + name), "text/plain");
+                await Storage.Put(Profile, container, prefix + name, Text("A-" + name), "text/plain");
         }
 
         using (Tenant.Use(Globex))
         {
             foreach (var name in new[] { "a.txt", "globex-only.txt" })
-                await Storage.Put(Profile, Container, prefix + name, Text("G-" + name), "text/plain");
+                await Storage.Put(Profile, container, prefix + name, Text("G-" + name), "text/plain");
         }
 
         fixture.Wire.ClearJournal();
         using (Tenant.Use(Acme))
-            (await Keys(prefix)).Should().BeEquivalentTo([prefix + "a.txt", prefix + "b.txt", prefix + "c.txt"]);
-        using (Tenant.Use(Globex))
-            (await Keys(prefix)).Should().BeEquivalentTo([prefix + "a.txt", prefix + "globex-only.txt"]);
-        using (Tenant.Use(Acme))
-            (await Keys(null)).Should().NotContain(prefix + "globex-only.txt").And.NotContain(key => key.StartsWith(Globex + "/", StringComparison.Ordinal));
+            (await Keys(prefix, container)).Should().BeEquivalentTo([prefix + "a.txt", prefix + "b.txt", prefix + "c.txt"]);
 
+        // The store answered that listing: three objects at two per page is two pages, under acme's bound physical prefix.
         var acmePages = fixture.Wire.JournalOf(S3Operation.ListObjectsV2)
             .Where(entry => S3SigV4.ParseQuery(entry.RawQuery).Any(parameter => parameter.Key == "prefix" && parameter.Value == $"{Acme}/{prefix}"))
             .ToList();
         acmePages.Should().HaveCount(2, "three objects at two per page is two pages, and the bound physical prefix is acme's");
         acmePages.Should().OnlyContain(entry => entry.Verified);
+        acmePages.Count(entry => entry.HasQueryParameter("continuation-token")).Should().Be(1);
+
+        // Whoever answers from here (store or catalogue) stays tenant-bounded and projects logical keys.
+        await Current(container);
+        using (Tenant.Use(Acme))
+            (await Keys(prefix, container)).Should().BeEquivalentTo([prefix + "a.txt", prefix + "b.txt", prefix + "c.txt"]);
+        using (Tenant.Use(Globex))
+            (await Keys(prefix, container)).Should().BeEquivalentTo([prefix + "a.txt", prefix + "globex-only.txt"]);
+        using (Tenant.Use(Acme))
+            (await Keys(null, container)).Should().NotContain(prefix + "globex-only.txt").And.NotContain(key => key.StartsWith(Globex + "/", StringComparison.Ordinal));
+    }
+
+    // Until the container's rebuild has completed. The rebuild is not on a clock; the helper bounds the wait.
+    private async Task Current(string container)
+    {
+        var store = fixture.Host.Services.GetServices<IBlobStore>().First(candidate => candidate.Name == S3StorageConstants.ProviderName);
+        var id = Catalogue.StoredContainer.IdOf(store.Node.Id, store.Names.Container(container).Value);
+        using var scope = fixture.Host.Enter();
+        await new FakeTimeProvider().AdvanceUntil(
+            async () => (await Catalogue.StoredContainer.Get(id, TestContext.Current.CancellationToken))?.State == Catalogue.StoredContainerState.Current,
+            TimeSpan.FromMilliseconds(100),
+            TimeSpan.FromMinutes(10),
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -190,10 +218,10 @@ public sealed class S3TenantIsolationSpec(S3HostFixture fixture)
         fixture.Wire.Journal.Count.Should().Be(before);
     }
 
-    private async Task<List<string>> Keys(string? prefix)
+    private async Task<List<string>> Keys(string? prefix, string container = Container)
     {
         var keys = new List<string>();
-        await foreach (var item in Storage.ListObjects(Profile, Container, prefix)) keys.Add(item.Key);
+        await foreach (var item in Storage.ListObjects(Profile, container, prefix)) keys.Add(item.Key);
         return keys;
     }
 }

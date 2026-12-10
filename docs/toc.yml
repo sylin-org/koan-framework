@@ -90,6 +90,8 @@
       href: guides/tenancy-howto.md
     - name: Harden before exposing a host
       href: guides/security-hardening.md
+    - name: Upgrade to the security hardening release
+      href: guides/upgrade-security-hardening.md
     - name: Run background work
       href: guides/jobs-howto.md
     - name: Build trusted records with Canon

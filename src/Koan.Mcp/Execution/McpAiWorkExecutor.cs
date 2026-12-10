@@ -96,6 +96,16 @@ public sealed class McpAiWorkExecutor
             }
 
             var partition = RequestTranslator.Partition(args);
+            // WEB-0087: the entity serves the partitions its realization declares, here as on its tools; none is a bare entity's.
+            var realization = provider.GetService<McpEntityRegistry>()?.Registrations.FirstOrDefault(r => r.EntityType == tool.InputType)?.Realization;
+            if (McpPartitions.Refusal(realization, partition) is { } unserved)
+            {
+                var unservedProblem = Answers.Refused(caller, unserved) is ObjectResult { Value: Problem answered }
+                    ? answered
+                    : new Problem(StatusCodes.Status400BadRequest, unserved.Text, unserved.Word);
+                return ProblemResult(tool, McpErrorCodes.Rejected, unservedProblem);
+            }
+
             // ARCH-0150: (TEntity, TKey) come from the Entity's generated operations, so a value-type key keeps native
             // code under NativeAOT; no MakeGenericMethod over the key.
             var loadTask = EntityOperations.For(tool.InputType)
@@ -224,10 +234,11 @@ public sealed class McpAiWorkExecutor
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "AI work tool '{Tool}' ({WorkType}) failed.", tool.Name, tool.WorkType.Name);
+            var reference = McpFailure.Reference();
+            _logger.LogError(ex, "AI work tool '{Tool}' ({WorkType}) failed (reference {Reference}).", tool.Name, tool.WorkType.Name, reference);
             return McpToolExecutionResult.Failure(
                 McpErrorCodes.ExecutionError,
-                ex.Message,
+                McpFailure.Say(ex, reference),
                 new JsonObject
                 {
                     ["aiWork"] = true,

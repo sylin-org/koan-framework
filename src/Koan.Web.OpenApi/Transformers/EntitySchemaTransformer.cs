@@ -97,9 +97,10 @@ internal sealed class EntitySchemaTransformer : IOpenApiSchemaTransformer
                 continue;
             }
 
-            var policy = FieldPolicy.Resolve(member);
-            var isExcluded = member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-                || member.IsDefined(typeof(NotMappedAttribute), inherit: true)
+            // SEC-0047: one fold across the member and every property it overrides.
+            var facts = MemberFacts.Of(member);
+            var policy = facts.Policy;
+            var isExcluded = facts.IsIgnored
                 || (policy.IsPrivileged && policy.Wire == WirePolicy.Redact);
 
             var key = FindPropertyKey(properties, prop.Name);

@@ -20,6 +20,7 @@
                       ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\..\..\src\Koan.Data.Abstractions\Koan.Data.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Data.Core\Koan.Data.Core.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Koan.Data.SoftDelete\Koan.Data.SoftDelete.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web\Koan.Web.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web.Forms\Koan.Web.Forms.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web.Extensions\Koan.Web.Extensions.csproj" />

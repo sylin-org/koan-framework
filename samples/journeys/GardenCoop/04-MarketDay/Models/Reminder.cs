@@ -16,7 +16,7 @@ public enum ReminderStatus
     Acknowledged
 }
 
-[Access(read: Access.Authenticated, write: Access.Authenticated)]
+[Access(read: Access.Authenticated, write: Access.Authenticated, remove: "is:admin")]
 [Mcp("Garden bed watering reminder", Name = "reminder")]
 [StreamChanges(Route = "api/garden/reminders/stream")]
 public class Reminder : Entity, IConfiguredEntity

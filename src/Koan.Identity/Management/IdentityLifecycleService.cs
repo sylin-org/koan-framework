@@ -1,9 +1,11 @@
 using System.Text.Json;
+using Koan.Core.Hosting.App;
 using Koan.Core.Json;
 using Koan.Data.Core;
 using Koan.Identity.Erasure;
 using Koan.Identity.Impersonation;
 using Koan.Identity.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -67,9 +69,15 @@ public sealed class IdentityLifecycleService
             {
                 var person = await Identity.Get(id, ct).ConfigureAwait(false);
                 if (person is null) { failed.Add(id); continue; }
+                // Deactivated is the one-way state erasure and deprovisioning write first; a plain reactivate must not undo it.
+                if (status == IdentityStatus.Active && person.Status == IdentityStatus.Deactivated) { failed.Add(id); continue; }
                 person.Status = status;
                 await person.Save(ct).ConfigureAwait(false);
-                if (status != IdentityStatus.Active) await ClientApprovals.Revoke(id, ct).ConfigureAwait(false);
+                if (status != IdentityStatus.Active)
+                {
+                    await ClientApprovals.Revoke(id, ct).ConfigureAwait(false);
+                    await ImpersonationService.RevokeHeldBy(id, ct).ConfigureAwait(false);
+                }
                 succeeded.Add(id);
             }
             catch
@@ -81,6 +89,7 @@ public sealed class IdentityLifecycleService
         // One audit batch row for the operation as a whole (the per-entity Saves also each emit a row).
         await new AuditEvent
         {
+            Actor = AppHost.Current?.GetService<IIdentityActorAccessor>()?.CurrentActorSubject,
             Action = action,
             Target = "Identity/*",
             After = JsonSerializer.Serialize(new { succeeded, failed }, KoanJson.WireOptions),

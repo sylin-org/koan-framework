@@ -102,29 +102,48 @@ public readonly record struct CacheKey
         var idToken = (id is IFormattable f ? f.ToString(null, CultureInfo.InvariantCulture) : id.ToString())
             ?? throw new ArgumentException("Id.ToString() returned null.", nameof(id));
 
-        return new CacheKey($"{typeName}:{partitionToken}:{idToken}");
+        return new CacheKey($"{EscapeSegment(typeName)}:{EscapeSegment(partitionToken)}:{EscapeSegment(idToken)}");
     }
 
     /// <summary>
     /// Stable, collision-free type token for cache keys and tags. For a non-generic type this is
-    /// <c>Type.Name</c> (unchanged). For a closed generic it strips the arity marker AND appends
+    /// <c>Type.FullName</c>, so same-named types in different namespaces or assemblies' namespaces never share
+    /// a key. For a closed generic it strips the arity marker AND appends
     /// the (recursive) type-argument tokens — so <c>EmbeddingState&lt;Produce&gt;</c> and
     /// <c>EmbeddingState&lt;Other&gt;</c> don't both collapse to <c>EmbeddingState`1</c> (a silent cross-type
     /// cache collision) the way <c>Type.Name</c> does. Cache keys are ephemeral, so no migration is needed.
     /// (Stripping the arity alone is insufficient — it would still collide; the type args are what disambiguate.)
     /// </summary>
     public static string EntityTypeName(Type type)
+        => RenderTypeToken(type);
+
+    /// <summary>
+    /// Escapes one key segment so a value containing the key separator <c>:</c> can never shift into a neighbouring
+    /// segment or forge the <c>::axis=value</c> suffix. <c>%</c> becomes <c>%25</c> and <c>:</c> becomes <c>%3A</c>.
+    /// The writer (<see cref="For(Type, object, string?)"/>) and the read-path template both use this one rule.
+    /// </summary>
+    public static string EscapeSegment(string value)
+    {
+        if (value is null) throw new ArgumentNullException(nameof(value));
+        return value.IndexOfAny(EscapedChars) < 0
+            ? value
+            : value.Replace("%", "%25", StringComparison.Ordinal).Replace(":", "%3A", StringComparison.Ordinal);
+    }
+
+    private static readonly char[] EscapedChars = ['%', ':'];
+
+    private static string RenderTypeToken(Type type)
     {
         if (type is null) throw new ArgumentNullException(nameof(type));
-        if (!type.IsGenericType) return type.Name;
+        if (!type.IsGenericType) return type.FullName ?? type.Name;
 
-        var name = type.Name;
+        var name = type.GetGenericTypeDefinition().FullName ?? type.Name;
         var tick = name.IndexOf('`');
         if (tick >= 0) name = name[..tick];
 
         var args = type.GetGenericArguments();
         var rendered = new string[args.Length];
-        for (var i = 0; i < args.Length; i++) rendered[i] = EntityTypeName(args[i]);
+        for (var i = 0; i < args.Length; i++) rendered[i] = RenderTypeToken(args[i]);
         return name + "<" + string.Join(",", rendered) + ">";
     }
 }

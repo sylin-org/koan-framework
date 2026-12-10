@@ -19,6 +19,12 @@ namespace Koan.Media.Web.Routing;
 /// </summary>
 public static class MediaUrlParser
 {
+    /// <summary>Overlay layers one URL may carry; a layer past the cap is ignored (rejected when strict).</summary>
+    public const int MaxOverlayLayers = 4;
+
+    /// <summary>Largest text overlay font size a URL may ask for; a larger one is ignored (rejected when strict).</summary>
+    public const int MaxOverlayFontSize = 256;
+
     /// <summary>Recognised aliases. Canonical names appear as values.</summary>
     public static readonly IReadOnlyDictionary<string, string> Aliases =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -636,6 +642,12 @@ public static class MediaUrlParser
         var layers = new List<OverlayLayer>();
         foreach (var (idx, bag) in bucketsByIndex)
         {
+            if (layers.Count >= MaxOverlayLayers)
+            {
+                Reject(bag, ignored, rejected, strict, $"overlay.{idx}", $"more than {MaxOverlayLayers} layers");
+                continue;
+            }
+
             if (TryBuildLayerFromBag(bag, idx, ignored, rejected, strict, out var layer))
             {
                 layers.Add(layer);
@@ -679,7 +691,7 @@ public static class MediaUrlParser
             int fontSize = 32;
             if (bag.TryGetValue("fontsize", out var sizeRaw))
             {
-                if (!int.TryParse(sizeRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out fontSize) || fontSize <= 0)
+                if (!int.TryParse(sizeRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out fontSize) || fontSize <= 0 || fontSize > MaxOverlayFontSize)
                 {
                     Reject(bag, ignored, rejected, strict, $"overlay.{layerIndex}.fontSize", sizeRaw);
                     fontSize = 32;

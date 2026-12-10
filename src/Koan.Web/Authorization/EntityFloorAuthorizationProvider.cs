@@ -71,6 +71,10 @@ public sealed class EntityFloorAuthorizationProvider : IAuthorizationProvider
             return decision; // the token alone satisfies the gate — the common path never loads grants
         }
 
+        // SEC-0046: a closed action (a framework or tenant-exempt Entity nothing declares access for) is not a capability a
+        // grant can lend; only the application's EntityAccess<T> opens it.
+        if (actionGate.IsClosed) return decision;
+
         // SEC-0005: the token was denied — a server-side AgentGrant may still unlock it. Load the subject's active
         // grants for THIS resource, materialize them as scoped effective-claims, and re-evaluate the SAME gate (so a
         // grant composes with the bag logic / origin / Constrain, never a per-transport bypass). Anonymous = no id =

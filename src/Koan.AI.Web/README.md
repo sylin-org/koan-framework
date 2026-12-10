@@ -66,12 +66,16 @@ has opened ends the stream, because its status line is already sent. Other excep
   dropping them; outside Development each failure says only that listing failed.
 - Authentication is required in Production unless `Koan:AI:Web:AllowAnonymousInProduction=true`, or
   `Koan:AI:Web:RequireAuthentication` decides explicitly; `Policy` and `ModelManagementPolicy` name optional
-  authorization policies. Model management is refused when `EnableModelManagement=false` and in Production unless it
-  is `true`.
+  authorization policies. Model management, which includes `POST /ai/sources/select`, is refused when
+  `EnableModelManagement=false` and in Production unless it is `true`.
+- A chat request is bounded by `MaxOutputTokens` (8192), `MaxInputCharacters` (200000) and, for embeddings,
+  `MaxEmbeddingInputs` (256); `0` removes a bound, and an oversized request answers `413`. A model name that starts
+  with `-` answers `400`. In Production the caller's `route` and vendor option fields are ignored unless
+  `Koan:AI:Web:AllowCallerRoutingInProduction=true`; elsewhere they are honored with a one-time notice. Staging and Test
+  admit anonymous callers by the environment law: set `RequireAuthentication=true` for a deployment that holds live keys.
 - Transient retries of HTTP 429, 503, and 529 happen inside the hosted connectors' HTTP clients under
   `Koan:Ai:Retry`, owned by `Sylin.Koan.AI`; this package adds no retry of its own.
-- This package does not add quotas, a rate limiter, CORS policy, or a general request-size policy (only OCR uploads are
-  bounded, by `Koan:AI:Web:MaxOcrFileBytes`). Compose those concerns through their owning ASP.NET Core/Koan modules.
+- This package does not add per-caller quotas, a rate limiter, or CORS policy. Compose those concerns through their owning ASP.NET Core/Koan modules.
 - `/ai/health` describes projection/provider availability, not an external provider reachability SLA. Framework health
   and readiness remain owned by Koan AI's health contributor.
 

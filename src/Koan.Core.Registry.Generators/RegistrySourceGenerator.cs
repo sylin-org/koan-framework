@@ -1313,6 +1313,19 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     return null;
                 }
 
+                // The declarations of each base property of the same name this one hides (SEC-0047): the descriptor folds
+                // their sensitivity into the member's policy, as MemberFacts.HiddenDeclarations does on the reflective build.
+                var hiddenDeclarations = ImmutableArray.CreateBuilder<string>();
+                foreach (var hidden in HiddenProperties(prop))
+                {
+                    if (!TryDeclarations(compilation, declarationMarker, PropertyLevels(hidden), out var declared, out _))
+                    {
+                        return null;
+                    }
+
+                    hiddenDeclarations.AddRange(declared.AsImmutableArray());
+                }
+
                 // A member's setter is whichever it declares, however accessible: an init-only or non-public one is
                 // reached through an UnsafeAccessor declared on its own type, so the member table never needs reflection.
                 // A type generated code cannot name leaves the Entity to the reflective build (KOAN0006).
@@ -1343,7 +1356,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     accessorTarget,
                     memberDeclarations,
                     isEnum,
-                    enumCodes));
+                    enumCodes,
+                    hiddenDeclarations.Count == 0
+                        ? EquatableArray<string>.Empty
+                        : new EquatableArray<string>(hiddenDeclarations.ToImmutable())));
             }
         }
 
@@ -1423,6 +1439,32 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     {
         for (var declared = property; declared is not null; declared = declared.OverriddenProperty)
             yield return declared.GetAttributes();
+    }
+
+    // The public instance properties of the same name that a property hides (`new`) on its base types, nearest first, as
+    // MemberFacts.HiddenDeclarations finds them: a property on the override chain already walked is the same member.
+    private static IEnumerable<IPropertySymbol> HiddenProperties(IPropertySymbol property)
+    {
+        var chain = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        for (var declared = property; declared is not null; declared = declared.OverriddenProperty)
+            chain.Add(declared.OriginalDefinition);
+
+        for (var type = property.ContainingType.BaseType; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
+        {
+            foreach (var member in type.GetMembers(property.Name))
+            {
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public } candidate
+                    || chain.Contains(candidate.OriginalDefinition))
+                {
+                    continue;
+                }
+
+                for (var declared = candidate; declared is not null; declared = declared.OverriddenProperty)
+                    chain.Add(declared.OriginalDefinition);
+                yield return candidate;
+                break;
+            }
+        }
     }
 
     // A type's attribute lists as Type.GetCustomAttributes(inherit: true) walks them: the type, then each base type.
@@ -1812,7 +1854,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? SetterAccessorTarget,
         EquatableArray<string> Declarations,
         bool IsEnum,
-        EquatableArray<EnumCodeInfo> EnumCodes);
+        EquatableArray<EnumCodeInfo> EnumCodes,
+        EquatableArray<string> HiddenDeclarations);
 
     private readonly record struct EntityDescriptorInfo(
         string EntityType,
@@ -2270,6 +2313,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                                 }
                                 sb.Append(" }");
                             }
+                        }
+                        if (!member.HiddenDeclarations.IsEmpty)
+                        {
+                            sb.Append(", hiddenDeclarations: ").Append(ToAttributeArray(member.HiddenDeclarations));
                         }
                         sb.AppendLine("),");
                     }

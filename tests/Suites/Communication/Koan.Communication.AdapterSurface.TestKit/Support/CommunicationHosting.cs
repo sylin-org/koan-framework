@@ -1,4 +1,5 @@
 using Koan.Communication.Runtime;
+using Koan.Data.Core;
 using static Koan.Communication.AdapterSurface.Support.BurstFixtures;
 
 namespace Koan.Communication.AdapterSurface.Support;
@@ -25,6 +26,10 @@ public static class CommunicationHosting
                 configure?.Invoke(services);
             })
             .Start(ct);
+
+    /// <summary>Creates the tenant's registry row: ARCH-0156 admits a signed delivery only for a tenant the receiver knows.</summary>
+    public static Task EnsureTenant(string id, CancellationToken ct)
+        => new Koan.Tenancy.TenantRecord { Id = id, Name = id }.Save(ct);
 
     /// <summary>Skips the fact unless the adapter under test carries <paramref name="lane"/> (messaging spec 9).</summary>
     public static void RequireLane(IntegrationHost host, string adapterId, CommunicationLane lane)

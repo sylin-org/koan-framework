@@ -2,6 +2,7 @@ using System.Text.Json;
 using Koan.Data.Core;
 using Koan.Web.Auth.Server.Options;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -15,6 +16,8 @@ namespace Koan.Web.Auth.Server.Protocol;
 /// </summary>
 internal static class DcrEndpoint
 {
+    private const long MaxBodyBytes = 16 * 1024;
+
     internal static async Task Register(HttpContext ctx)
     {
         var options = ctx.RequestServices.GetRequiredService<IOptions<AuthServerOptions>>().Value;
@@ -28,7 +31,7 @@ internal static class DcrEndpoint
         }
 
         // D5 — rate-limit the open endpoint per source IP and globally.
-        var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var ip = FixedWindowRateLimiter.SourceKey(ctx.Connection.RemoteIpAddress);
         var window = TimeSpan.FromMinutes(1);
         if (!limiter.TryAcquire("dcr:ip:" + ip, options.RegistrationRateLimitPerMinute, window, now)
             || !limiter.TryAcquire("dcr:global", options.RegistrationRateLimitGlobalPerMinute, window, now))
@@ -37,14 +40,22 @@ internal static class DcrEndpoint
             return;
         }
 
+        // A registration is a few short strings; a larger body is refused before it is read into memory.
+        if (ctx.Request.ContentLength is > MaxBodyBytes)
+        {
+            await Error(ctx, StatusCodes.Status413PayloadTooLarge, "invalid_client_metadata", "Registration request is too large.");
+            return;
+        }
+        if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } sizeLimit) sizeLimit.MaxRequestBodySize = MaxBodyBytes;
+
         JsonElement body;
         try
         {
             body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or BadHttpRequestException)
         {
-            await Error(ctx, StatusCodes.Status400BadRequest, "invalid_client_metadata", "Request body must be JSON.");
+            await Error(ctx, StatusCodes.Status400BadRequest, "invalid_client_metadata", "Request body must be JSON and within the size limit.");
             return;
         }
 

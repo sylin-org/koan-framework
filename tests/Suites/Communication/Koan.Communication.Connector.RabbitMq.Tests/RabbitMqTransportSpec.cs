@@ -3,6 +3,7 @@ using Koan.Communication.Signals;
 using Koan.Core.Composition;
 using Koan.Core.Diagnostics;
 using Koan.Core.Nodes;
+using Koan.Data.Core;
 using Koan.Tenancy;
 using Microsoft.Extensions.Configuration;
 
@@ -112,6 +113,7 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
         await using var host = await Start(state, rabbit.ConnectionString, ct);
         using var scope = AppHost.PushScope(host.Services);
 
+        await new TenantRecord { Id = "tenant-rabbit", Name = "tenant-rabbit" }.Save(ct);
         using (Tenant.Use("tenant-rabbit"))
         {
             _ = await new TenantOrder().Transport.Send(ct);

@@ -30,13 +30,14 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
     private static CancellationToken Ct => new CancellationTokenSource(TimeSpan.FromSeconds(15)).Token;
     private string Resource => $"{_fx.BaseUrl}/mcp";
 
-    private static async Task RegisterClient(string clientId)
+    private static async Task RegisterClient(string clientId, string[]? delegatedRoles = null)
     {
         var client = new OAuthClient
         {
             Id = clientId,
             ClientName = "Headless CLI",
             GrantTypes = [OAuthGrantTypes.DeviceCode],
+            DelegatedRoles = [.. delegatedRoles ?? []],
             CreatedUtc = DateTimeOffset.UtcNow,
         };
         await client.Save(Ct);
@@ -98,6 +99,47 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
         var replay = await Poll(device, "device-happy", deviceCode);
         replay.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await replay.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
+    }
+
+    private async Task<string[]> RolesOfApprovedToken(string clientId, string[]? delegatedRoles)
+    {
+        await RegisterClient(clientId, delegatedRoles);
+        using var device = _fx.NewClient();
+        var (deviceCode, userCode) = await RequestDevice(device, clientId);
+        await UserApproves(userCode);
+        using var granted = await Poll(device, clientId, deviceCode);
+        granted.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var doc = JsonDocument.Parse(await granted.Content.ReadAsStringAsync(Ct));
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(doc.RootElement.GetProperty("access_token").GetString()!);
+        return jwt.Claims.Where(c => c.Type == "role" || c.Type.EndsWith("/role")).Select(c => c.Value).ToArray();
+    }
+
+    [Fact]
+    public async Task A_device_token_carries_no_role_of_the_person_who_approved_it_by_default()
+        => (await RolesOfApprovedToken("device-no-roles", null)).Should().BeEmpty();
+
+    [Fact]
+    public async Task A_device_token_carries_the_roles_its_client_is_granted_that_the_person_holds()
+        => (await RolesOfApprovedToken("device-roles", ["admin", "auditor"])).Should().BeEquivalentTo(new[] { "admin" });
+
+    [Fact]
+    public async Task The_consent_context_names_the_requesting_client_and_when_and_from_where_the_request_was_made()
+    {
+        await RegisterClient("device-context");
+        using var device = _fx.NewClient();
+        var before = DateTimeOffset.UtcNow.AddSeconds(-5);
+        var (_, userCode) = await RequestDevice(device, "device-context");
+
+        using var user = _fx.NewClient();
+        (await user.GetAsync("/test/signin", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var res = await user.GetAsync($"/oauth/request/{userCode}", Ct);
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(Ct));
+
+        doc.RootElement.GetProperty("client").GetProperty("name").GetString().Should().Be("Headless CLI");
+        var requested = doc.RootElement.GetProperty("requested");
+        requested.GetProperty("at").GetDateTimeOffset().Should().BeOnOrAfter(before).And.BeOnOrBefore(DateTimeOffset.UtcNow.AddSeconds(5));
+        System.Net.IPAddress.TryParse(requested.GetProperty("address").GetString(), out _).Should().BeTrue("the address is the one the device request came from");
     }
 
     [Fact]

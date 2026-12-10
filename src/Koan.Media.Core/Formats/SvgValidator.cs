@@ -25,6 +25,15 @@ public static class SvgValidator
     /// <summary>Maximum <c>stdDeviation</c> on <c>feGaussianBlur</c>. Per ADR: 10.</summary>
     public const double MaxBlurStdDev = 10.0;
 
+    /// <summary>
+    /// Most <c>use</c> instances one document may expand to, counting every instance a reference chain
+    /// multiplies in.
+    /// </summary>
+    public const int MaxUseInstances = 512;
+
+    /// <summary>Longest <c>use</c> reference chain: a use that reaches an element holding uses, and so on.</summary>
+    public const int MaxReferenceDepth = 3;
+
     private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
     {
         // Structural
@@ -89,6 +98,9 @@ public static class SvgValidator
         using var reader = XmlReader.Create(stream, settings);
 
         var depth = 0;
+        var openIds = new List<string?>();
+        var rootUses = new List<string?>();
+        var usesByOwner = new Dictionary<string, List<string?>>(StringComparer.Ordinal);
         try
         {
             while (reader.Read())
@@ -104,13 +116,22 @@ public static class SvgValidator
                                 kind: SvgValidationKind.NestingTooDeep);
                         }
                         ValidateElement(reader);
+                        if (string.Equals(reader.LocalName, "use", StringComparison.Ordinal))
+                        {
+                            RecordUse(reader, openIds, rootUses, usesByOwner);
+                        }
                         if (reader.IsEmptyElement)
                         {
                             depth--;
                         }
+                        else
+                        {
+                            openIds.Add(reader.GetAttribute("id"));
+                        }
                         break;
                     case XmlNodeType.EndElement:
                         depth--;
+                        openIds.RemoveAt(openIds.Count - 1);
                         break;
                     case XmlNodeType.DocumentType:
                         throw new SvgValidationException(
@@ -126,6 +147,80 @@ public static class SvgValidator
                 kind: SvgValidationKind.MalformedXml,
                 inner: ex);
         }
+
+        var (instances, chain) = MeasureUses(rootUses, usesByOwner, level: 1);
+        if (chain > MaxReferenceDepth)
+        {
+            throw new SvgValidationException(
+                $"SVG use reference chain exceeds {MaxReferenceDepth} levels.",
+                kind: SvgValidationKind.ReferenceBudgetExceeded);
+        }
+        if (instances > MaxUseInstances)
+        {
+            throw new SvgValidationException(
+                $"SVG expands to more than {MaxUseInstances} use instances.",
+                kind: SvgValidationKind.ReferenceBudgetExceeded);
+        }
+    }
+
+    /// <summary>
+    /// A <c>use</c> belongs to the document and to every identified element around it, because drawing any of
+    /// those elements draws the use.
+    /// </summary>
+    private static void RecordUse(
+        XmlReader reader,
+        List<string?> openIds,
+        List<string?> rootUses,
+        Dictionary<string, List<string?>> usesByOwner)
+    {
+        var href = reader.GetAttribute("href") ?? reader.GetAttribute("href", "http://www.w3.org/1999/xlink");
+        var trimmed = href?.Trim();
+        string? target = trimmed is { Length: > 1 } && trimmed[0] == '#' ? trimmed[1..] : null;
+
+        rootUses.Add(target);
+        foreach (var owner in openIds)
+        {
+            if (owner is null) continue;
+            if (!usesByOwner.TryGetValue(owner, out var list))
+            {
+                list = new List<string?>();
+                usesByOwner[owner] = list;
+            }
+            list.Add(target);
+        }
+    }
+
+    /// <summary>
+    /// Instances a set of uses expands to, and the longest chain below them. Recursion stops one level past the
+    /// chain budget, so a reference loop or a long chain is refused before it is walked.
+    /// </summary>
+    private static (long Instances, int Chain) MeasureUses(
+        List<string?> uses,
+        Dictionary<string, List<string?>> usesByOwner,
+        int level)
+    {
+        if (level > MaxReferenceDepth + 1)
+        {
+            throw new SvgValidationException(
+                $"SVG use reference chain exceeds {MaxReferenceDepth} levels.",
+                kind: SvgValidationKind.ReferenceBudgetExceeded);
+        }
+
+        long instances = 0;
+        var chain = 0;
+        foreach (var target in uses)
+        {
+            instances++;
+            chain = Math.Max(chain, 1);
+            if (target is not null && usesByOwner.TryGetValue(target, out var nested))
+            {
+                var (nestedInstances, nestedChain) = MeasureUses(nested, usesByOwner, level + 1);
+                instances += nestedInstances;
+                chain = Math.Max(chain, 1 + nestedChain);
+            }
+            if (instances > MaxUseInstances) return (instances, chain);
+        }
+        return (instances, chain);
     }
 
     private static void FastPrefixGate(byte[] bytes)
@@ -278,6 +373,9 @@ public enum SvgValidationKind
 
     /// <summary>Element nesting exceeds the depth cap.</summary>
     NestingTooDeep = 4,
+
+    /// <summary>The <c>use</c> instances or reference chains the document expands to pass the budget.</summary>
+    ReferenceBudgetExceeded = 5,
 }
 
 /// <summary>

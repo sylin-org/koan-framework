@@ -38,11 +38,7 @@ public static class VectorFilterableMetadata
         {
             if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
             if (Excluded.Contains(prop.Name)) continue;
-            if (prop.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null) continue;
-            if (!MayIndex(entityType, prop) ||
-                prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-                prop.IsDefined(typeof(NotMappedAttribute), inherit: true))
-                continue;
+            if (LeftOut(prop) || !MayIndex(entityType, prop)) continue;
 
             object? value;
             try { value = prop.GetValue(entity); }
@@ -66,6 +62,10 @@ public static class VectorFilterableMetadata
                 ? member.Policy
                 : FieldPolicy.Resolve(property))
             .MayLeave(Egress.Index);
+
+    // [EmbeddingIgnore], [IgnoreStorage] or [NotMapped], on the property or any property it overrides (SEC-0047).
+    private static bool LeftOut(PropertyInfo property)
+        => MemberFacts.Of(property) is { IsIgnored: true } or { IsEmbeddingIgnored: true };
 
     private static bool TryFacet(object value, out object? facet)
     {
@@ -115,6 +115,18 @@ public static class VectorFilterableMetadata
             : new FilterSplit(safe.Pushable, Filter.And(safe.Residual, split.Residual));
     }
 
+    /// <summary>
+    /// The in-memory judgement of a split over hydrated rows. Vector facets are stamped at write time and can lag the
+    /// row, so a pushed filter only selects candidates: the pushed part and any row-only residual are evaluated again
+    /// against the loaded entity. A residual that needs a provider-bound counterpart is left to the store read.
+    /// </summary>
+    internal static Func<TEntity, bool>? HydratedCheck<TEntity>(FilterSplit split)
+    {
+        var residual = split.Residual is { } r && !Filter.HasCounterpart(r) ? r : null;
+        var judged = Filter.And(split.Pushable, residual);
+        return judged is null ? null : InMemoryFilterEvaluator.Compile<TEntity>(judged);
+    }
+
     private static FilterSplit PartitionVectorMetadataFilter(Filter filter, Type entityType)
     {
         switch (filter)
@@ -161,10 +173,7 @@ public static class VectorFilterableMetadata
         var prop = entityType.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
         if (prop is null || !prop.CanRead || prop.GetIndexParameters().Length > 0) return false;
 
-        if (prop.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null
-            || !MayIndex(entityType, prop)
-            || prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-            || prop.IsDefined(typeof(NotMappedAttribute), inherit: true))
+        if (LeftOut(prop) || !MayIndex(entityType, prop))
             return false;
 
         return IsFacetablePropertyType(prop.PropertyType);

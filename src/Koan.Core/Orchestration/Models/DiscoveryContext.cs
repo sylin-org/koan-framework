@@ -18,6 +18,11 @@ public sealed record DiscoveryContext
     /// </summary>
     public IReadOnlyList<string> RequiredCapabilities { get; init; } = [];
     public IDictionary<string, object>? Parameters { get; init; }
+    /// <summary>
+    /// The host environment the discovery serves. Automatic adoption of a loopback or Docker-host address is a
+    /// <see cref="KoanMagic"/> decided in it; omitted, the process posture decides.
+    /// </summary>
+    public Microsoft.Extensions.Hosting.IHostEnvironment? Environment { get; init; }
 
     internal IReadOnlyList<DiscoveryCandidate>? PlannedCandidates { get; init; }
     internal DiscoveryCandidateMode PlannedCandidateMode { get; init; }

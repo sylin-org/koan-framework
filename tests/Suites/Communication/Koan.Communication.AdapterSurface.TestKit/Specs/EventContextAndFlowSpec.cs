@@ -18,6 +18,7 @@ public abstract partial class CommunicationAdapterConformance
         using var hostScope = AppHost.PushScope(host.Services);
 
         EventAcceptance tenantAcceptance;
+        await CommunicationHosting.EnsureTenant("tenant-a", ct);
         using (Tenant.Use("tenant-a"))
         {
             tenantAcceptance = await new TenantEventOrder().Events.Raise<TenantEvent>(ct);

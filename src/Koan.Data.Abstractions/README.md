@@ -136,6 +136,10 @@ The `[ReadOnly]` attribute was removed; declare `[Storage(ReadOnly = true)]` ins
 - A capability token is a claim, not proof. Provider conformance tests must exercise every advertised behavior.
 - Native exception evidence remains adapter-owned and restricted. Data owns the stable public failure kind,
   commit outcome, retry disposition, replay disposition, and safe corrective facts.
+- A member's access metadata is one fold, `MemberFacts` (SEC-0047): every `[Privileged]`, `[Classified]` form,
+  `[ServerOwned]`, `[NotMapped]`/`[IgnoreStorage]`, `[EmbeddingIgnore]` and `[AllowClassifiedAi]` on the property and on
+  each property it overrides counts, strictest wins. An override never loosens what its base declared, and a member that
+  hides (`new`) a sensitive base member of the same name keeps that member's sensitivity.
 
 See [TECHNICAL.md](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.Abstractions/TECHNICAL.md)
 for query ownership, capability semantics, and adapter compatibility rules.

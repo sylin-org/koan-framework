@@ -81,9 +81,9 @@ public sealed class RowProjection<TEntity>
     public List<string> Can(TEntity row)
     {
         // The owner probe is the row-bound realization of AccessTrace(OwnerDeferred): with a declared Owner it
-        // resolves against THIS row; without one it degrades to the coarse "authenticated" result (consistent with
-        // the gate, which cannot bind a row it does not have, and with the boot warning Slice A emits for an
-        // owner term declared without a realization). The evaluator invokes the probe only for an ActionGate that
+        // resolves against THIS row; a realization without one degrades to the coarse "authenticated" result (consistent
+        // with the gate, which cannot bind a row it does not have) and narrows rows through its Constrain. An owner term
+        // with no realization at all is refused at boot (SEC-0046). The evaluator invokes the probe only for an ActionGate that
         // declares an owner term — at most once per verb (the result is one fact per row: does the principal own
         // it), so a gate with no owner term never runs the predicate.
         Func<bool> ownerProbe = _owner is null ? (() => _authenticatedFallback) : (() => _owner(row));

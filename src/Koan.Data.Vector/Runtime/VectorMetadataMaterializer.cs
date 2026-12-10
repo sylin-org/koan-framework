@@ -111,10 +111,9 @@ internal sealed class VectorMetadataMaterializer
         }
     }
 
+    // SEC-0047: one fold across the property and every property it overrides.
     private static bool IsExcludedFromMetadata(PropertyInfo property) =>
-        !FieldPolicy.Resolve(property).MayLeave(Egress.Index) ||
-        property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-        property.IsDefined(typeof(NotMappedAttribute), inherit: true);
+        MemberFacts.Of(property) is var facts && (!facts.Policy.MayLeave(Egress.Index) || facts.IsIgnored);
 
     private static Accessor CreateAccessor(PropertyInfo property)
     {

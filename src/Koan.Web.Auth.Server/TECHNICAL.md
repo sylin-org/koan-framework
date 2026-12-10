@@ -53,8 +53,16 @@ replay revokes the token family. Remembered consent depends on an unrevoked appr
 `/oauth/token` asks `SubjectStandings` before every mint and before spending the code or the refresh token. A subject
 who may not act gets `invalid_grant` and the code or token stays unspent, so an agent refused during a time-out resumes
 with the same token, which is not reuse, and a store that cannot answer costs the client nothing. A live subject's
-reported name and roles replace those captured at approval; what no contributor speaks to stands as captured. The rows
-keep what was last written, for the host with no owner of its people.
+reported name replaces the one captured at approval, and their reported roles replace the captured ones within what the
+client's `DelegatedRoles` names (a role they lost is dropped; one they gained is carried only when the client names it); what no contributor speaks to stands as captured. The rows keep what was last written, for
+the host with no owner of its people.
+
+A delegated token carries only the roles its grant names. At approval (consent, remembered consent, device approval) the
+code or device row records the roles of the signed-in person that the client's `OAuthClient.DelegatedRoles` names, and
+refresh rows carry them forward; a client that names none, a dynamically registered one included, gets a token with no
+role claim. Scopes are unaffected. The device request records `RequestedUtc` and `RequesterAddress` (the connection's
+address as the host sees it), and the consent projection shows them beside the client's name so the person can recognise
+a request they did not make.
 
 Each approval is its own SEC-0005 `AgentGrant`: every authorization-code redemption and device-code exchange starts a
 refresh family and issues the grant that family's tokens name, so revoking one grant ends one connection, and refresh

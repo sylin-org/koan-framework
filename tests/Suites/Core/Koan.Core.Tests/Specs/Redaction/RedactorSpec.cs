@@ -138,10 +138,82 @@ public sealed class RedactorSpec
     }
 
     [Theory]
+    [InlineData("Server=db;AdminPassword=CompoundSecret;Database=app")]
+    [InlineData("Server=db;sslpassword=CompoundSecret;Database=app")]
+    [InlineData("Server=db;ApiSecret=CompoundSecret;Database=app")]
+    [InlineData("Server=db;clientSecretValue=CompoundSecret;Database=app")]
+    [InlineData("Server=db;private_key=CompoundSecret;Database=app")]
+    [InlineData("Server=db;Admin Password=CompoundSecret;Database=app")]
+    [InlineData("Server=db;User Id=jane;DbPassword=CompoundSecret;Database=app")]
+    public void Compound_credential_keys_are_masked_at_a_word_end(string input)
+    {
+        var result = Koan.Core.Redactor.DeIdentify(input);
+
+        result.Should().NotContain("CompoundSecret");
+        result.Should().NotContain("jane");
+    }
+
+    [Theory]
+    [InlineData("https://example.test/object?view=full&key=GenericSecret")]
+    [InlineData("https://example.test/cb?code=GenericSecret&state=ok")]
+    [InlineData("https://example.test/cb?AdminToken=GenericSecret")]
+    public void Generic_credential_query_names_are_masked(string input)
+    {
+        Koan.Core.Redactor.DeIdentify(input).Should().NotContain("GenericSecret");
+    }
+
+    [Theory]
+    [InlineData("{\"password\": \"GenericSecret\"}")]
+    [InlineData("{\"adminPassword\":\"GenericSecret\",\"host\":\"db\"}")]
+    public void Json_shaped_credentials_fail_closed(string input)
+    {
+        Koan.Core.Redactor.DeIdentify(input).Should().Be("(masked)");
+    }
+
+    [Theory]
+    [InlineData("upstream rejected sk-proj1234567890abcdef for this call", "sk-proj1234567890abcdef")]
+    [InlineData("request to ?x=AIzaSyA1234567890abcdefghijkl failed", "AIzaSyA1234567890abcdefghijkl")]
+    public void Key_shaped_tokens_are_scrubbed_from_free_text(string input, string token)
+    {
+        var result = Koan.Core.Redactor.DeIdentify(input);
+
+        result.Should().NotContain(token).And.Contain(Koan.Core.Redactor.Replacement);
+    }
+
+    [Theory]
+    [InlineData("sent Authorization: Bearer abc.def.ghi to upstream", "abc.def.ghi")]
+    [InlineData("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz")]
+    [InlineData("config password: hunter2 rejected", "hunter2")]
+    [InlineData("x-api-key: FakeHeaderKey99 rejected", "FakeHeaderKey99")]
+    [InlineData("client_secret: \"two words\" rejected", "two words")]
+    [InlineData("call used Bearer fakeBearerValue123 and failed", "fakeBearerValue123")]
+    [InlineData("rejected eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeKKF2QT4 today", "eyJhbGciOiJI")]
+    public void Colon_header_bearer_and_jwt_forms_are_scrubbed_from_free_text(string input, string secret)
+    {
+        var result = Koan.Core.Redactor.DeIdentify(input);
+
+        result.Should().NotContain(secret).And.Contain(Koan.Core.Redactor.Replacement);
+    }
+
+    [Theory]
+    [InlineData("retry after: 30 seconds")]
+    [InlineData("error code: 404 from upstream")]
+    public void Colon_forms_without_a_credential_word_are_left_alone(string input)
+    {
+        Koan.Core.Redactor.DeIdentify(input).Should().Be(input);
+    }
+
+    [Fact]
+    public void Words_that_merely_contain_a_key_prefix_are_not_scrubbed()
+    {
+        Koan.Core.Redactor.DeIdentify("queued task-dispatcher-one").Should().Be("queued task-dispatcher-one");
+    }
+
+    [Theory]
     [InlineData(null, "(null)")]
     [InlineData("", "(null)")]
     [InlineData("Server=db;Database=app", "Server=db;Database=app")]
-    [InlineData("Server=db;NotPassword=visible", "Server=db;NotPassword=visible")]
+    [InlineData("Server=db;Passages=visible", "Server=db;Passages=visible")]
     [InlineData("https://example.test/path?view=full", "https://example.test/path?view=full")]
     public void Inputs_without_sensitive_material_preserve_the_existing_contract(string? input, string expected)
     {
@@ -161,6 +233,7 @@ public sealed class RedactorSpec
 
         var result = await coordinator.DiscoverService("redaction-test", new DiscoveryContext
         {
+            Environment = new Koan.Tests.Core.Unit.Orchestration.ServiceDiscoveryPlanSpec.DevelopmentHost(),
             RequireHealthValidation = false
         });
 
@@ -186,6 +259,7 @@ public sealed class RedactorSpec
 
         var result = await coordinator.DiscoverService("redaction-test", new DiscoveryContext
         {
+            Environment = new Koan.Tests.Core.Unit.Orchestration.ServiceDiscoveryPlanSpec.DevelopmentHost(),
             RequireHealthValidation = true
         });
 

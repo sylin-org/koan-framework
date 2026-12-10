@@ -91,6 +91,8 @@ public static class Constants
         public static class Discovery
         {
             public const string DisableAutomatic = "Koan:Discovery:DisableAutomatic";
+            /// <summary>Consent to adopt a loopback or Docker-host address by automatic discovery in Production.</summary>
+            public const string AllowLocalInProduction = "Koan:Discovery:AllowLocalInProduction";
         }
 
         public static class Election

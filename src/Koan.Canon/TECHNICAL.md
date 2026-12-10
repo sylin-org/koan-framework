@@ -66,3 +66,8 @@ canonical Entity and indexes are durable.
 - Authorization belongs at the application or optional Web projection boundary.
 
 See the [public Canon reference](../../docs/reference/canon/index.md).
+
+## Member access metadata
+
+Reconciliation evidence masks a member `FieldPolicy.Resolve(member)` marks privileged (SEC-0047): the one fold across the
+member and every property it overrides, so an override keeps its base's `[Privileged]`.

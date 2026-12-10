@@ -35,8 +35,11 @@ jobs:
 
       - name: Verify skill claims against published packages
         shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ github.event.inputs.packageVersion }}
         run: |
-          $version = '${{ github.event.inputs.packageVersion }}'
+          $version = $env:PACKAGE_VERSION
           if ([string]::IsNullOrWhiteSpace($version)) { $version = '2.*' }
+          if ($version -notmatch '^[0-9A-Za-z.*\[\](),~^<>=\-+ ]+$') { throw 'packageVersion is not a version range.' }
           ./scripts/skills-verify.ps1 -PackageVersion $version
           if ($LASTEXITCODE -ne 0) { throw 'Skill verification failed.' }

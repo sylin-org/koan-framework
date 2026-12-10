@@ -245,9 +245,7 @@ internal sealed class EntityHybridSearchProvider : IEntityHybridSearchProvider
                 .Where(static p => !string.Equals(p.Name, "Id", StringComparison.OrdinalIgnoreCase)
                     && !p.IsDefined(typeof(IdentifierAttribute), inherit: true)
                     && VectorFilterableMetadata.MayIndex(typeof(TEntity), p)
-                    && !p.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-                    && !p.IsDefined(typeof(NotMappedAttribute), inherit: true)
-                    && !p.IsDefined(typeof(EmbeddingIgnoreAttribute), inherit: true))
+                    && MemberFacts.Of(p) is { IsIgnored: false, IsEmbeddingIgnored: false })
                 .ToArray();
 
             var anyPropSearchable = props.Any(static p => p.IsDefined(typeof(SearchableAttribute), inherit: true));

@@ -24,8 +24,9 @@ listing models so partial results are inspectable.
 ## Failure and security boundaries
 
 ASP.NET Core model binding owns malformed-request responses. Missing providers or capabilities fail through the AI
-runtime. `GET /ai/sources` projects each composed source slot with its node's state, reason, message and correction, and the
-verbs the election record names it for. `POST /ai/sources/select` replaces election records through `Ai.Sources`: a
+runtime. `GET /ai/sources` projects each composed source slot with its node's state, reason, message and correction (a route
+carries its state, never its URL), and the
+verbs the election record names it for. `POST /ai/sources/select` carries the model-management marker and replaces election records through `Ai.Sources`: a
 trimmed source id the host did not compose answers `404` with the `absent` word every Koan `404` carries; a source
 whose node does not serve, or that lacks the requested verb, answers `409` with the word `unready`. Reset returns every
 verb to the source startup elected. `AiFailureProblem` is the one mapping from `AdapterFailureException` (built by the hosted connectors through
@@ -40,6 +41,7 @@ credential or the upstream body, so neither can reach a response or the warning 
 stream has opened ends the response. Other exceptions are not mapped.
 
 Transient retry is not this package's concern: the connectors' HTTP clients retry HTTP 429, 503, and 529 under
-`Koan:Ai:Retry` before a failure ever reaches the controller. The package adds no body-size limit beyond OCR's
-`MaxOcrFileBytes`, no CORS policy, buffering threshold, or rate limiter. Applications must compose those concerns
+`Koan:Ai:Retry` before a failure ever reaches the controller. `AiCallerBoundary` is the one admission point for chat and embeddings bodies (token, size and input-count caps,
+switch-like model names, and the caller's source and vendor options in Production). The package adds no CORS policy,
+buffering threshold, or rate limiter. Applications must compose those concerns
 explicitly when exposing the routes beyond a trusted boundary.

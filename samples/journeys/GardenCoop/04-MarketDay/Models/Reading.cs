@@ -10,7 +10,7 @@ using Koan.Web.Authorization;
 
 namespace GardenCoop.Models;
 
-[Access(read: Access.Authenticated, write: Access.Authenticated)]
+[Access(read: Access.Authenticated, write: Access.Authenticated, remove: "is:admin")]
 [Mcp("Sensor soil humidity and temperature readings", Name = "reading")]
 public class Reading : Entity, IConfiguredEntity
 {

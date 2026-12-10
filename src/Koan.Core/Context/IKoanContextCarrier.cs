@@ -40,6 +40,16 @@ public interface IKoanContextCarrier
     IDisposable Restore(string captured);
 
     /// <summary>
+    /// Admits <paramref name="captured"/> before it is restored from an ingress below
+    /// <see cref="ContextIngressTrust.HostTrusted"/>, for a check that needs I/O, such as whether the value it names
+    /// exists on this host. The registry calls it only for a value present in a bag that already passed identity and
+    /// trust validation, and never for a host-trusted restore. Refuse with
+    /// <see cref="KoanContextCarrierException.AdmissionRefused"/> (or the malformed and version factories); never put
+    /// the captured value in an exception or a log. The default admits everything, so existing carriers are unchanged.
+    /// </summary>
+    ValueTask Admit(string captured, CancellationToken ct) => default;
+
+    /// <summary>
     /// Explicitly removes this axis for the returned scope so durable work cannot inherit a worker thread's context.
     /// </summary>
     IDisposable Suppress();

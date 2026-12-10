@@ -1,5 +1,6 @@
 using System;
 using Koan.Core.Context;
+using Koan.Data.Core;
 using Koan.Tenancy.Infrastructure;
 
 namespace Koan.Tenancy;
@@ -41,17 +42,39 @@ public sealed class TenantContextCarrier : IKoanContextCarrier
 
     /// <inheritdoc />
     public IDisposable Restore(string captured)
+        => ReadTenantId(captured) is { } id ? Tenant.Use(id) : Tenant.None();
+
+    /// <summary>
+    /// Admits a carried tenant from a peer: the explicit host token, and this host's own Open-posture local tenant, are
+    /// admitted; any other tenant id must have a <see cref="TenantRecord"/> on this host, read in host scope. A miss
+    /// refuses with <see cref="KoanContextCarrierException.AdmissionRefused"/>, which never names the tenant id.
+    /// </summary>
+    public async ValueTask Admit(string captured, CancellationToken ct)
+    {
+        var id = ReadTenantId(captured);
+        if (id is null || TenancyAmbient.IsOpenFallback(id)) return;
+
+        TenantRecord? record;
+        using (Tenant.None())
+            record = await TenantRecord.Get(id, ct).ConfigureAwait(false);
+
+        if (record is null)
+            throw KoanContextCarrierException.AdmissionRefused(AxisKey);
+    }
+
+    /// <summary>The carried tenant id, or <c>null</c> for the explicit host token; malformed data fails typed.</summary>
+    private string? ReadTenantId(string captured)
     {
         if (captured is null)
             throw KoanContextCarrierException.MalformedPayload(AxisKey);
 
-        if (captured == Constants.ContextCarriage.HostToken) return Tenant.None();
+        if (captured == Constants.ContextCarriage.HostToken) return null;
         if (captured.StartsWith(Constants.ContextCarriage.IdPrefix, StringComparison.Ordinal))
         {
             var id = captured[Constants.ContextCarriage.IdPrefix.Length..];
             if (string.IsNullOrWhiteSpace(id))
                 throw KoanContextCarrierException.MalformedPayload(AxisKey);
-            return Tenant.Use(id);
+            return id;
         }
 
         throw captured.StartsWith(Constants.ContextCarriage.VersionPrefix, StringComparison.Ordinal)

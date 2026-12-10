@@ -30,6 +30,8 @@ public static class AccessGateEvaluator
     public static AuthorizeDecision Evaluate(ActionGate gate, ClaimsPrincipal user, bool ownerSatisfied)
     {
         if (gate.IsOpen) return AuthorizeDecision.Allowed();
+        // SEC-0046: a closed action admits no principal, whatever it presents; the reason names the way to open it.
+        if (gate.IsClosed) return AuthorizeDecision.Forbidden(ClosedReason);
 
         var authed = user.Identity?.IsAuthenticated == true;
         foreach (var bag in gate.AnyOf)
@@ -111,7 +113,11 @@ public static class AccessGateEvaluator
     /// the same string the Forbid decision carries. Used as the Door signpost's <c>needs</c>, so it cannot drift
     /// from enforcement.</summary>
     public static string Describe(ActionGate gate)
-        => "requires " + string.Join(" or ", gate.AnyOf.Select(DescribeBag));
+        => gate.IsClosed ? ExposureGate.Closed : "requires " + string.Join(" or ", gate.AnyOf.Select(DescribeBag));
+
+    /// <summary>SEC-0046 — why a closed action is forbidden, and what opens it.</summary>
+    public const string ClosedReason =
+        "closed: this framework or tenant-exempt entity declares no access; an application opens it with an EntityAccess<T> realization";
 
     /// <summary>SEC-0005 (Door) — true when any path to satisfy the gate requires a ROLE. A role gate is a
     /// PRIVILEGE tier (09 §8: "admin is a Wall, not a Door"), so such verbs stay silent Walls even on a <c>[Door]</c>

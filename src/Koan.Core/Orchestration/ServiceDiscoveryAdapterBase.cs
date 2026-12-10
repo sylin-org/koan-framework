@@ -196,7 +196,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter, IA
 
         // 4. Adapter-specific runtime topology. Adapters may describe their topology here, but cannot replace
         // the shared environment/config/contributor/Aspire pipeline around it.
-        candidates.AddRange(BuildRuntimeCandidates(attribute)
+        candidates.AddRange(AdmitLocal(BuildRuntimeCandidates(attribute), context)
             .Where(static candidate => candidate is not null && !string.IsNullOrWhiteSpace(candidate.Url))
             .Select(static candidate => candidate.Priority < DiscoveryCandidatePriority.Automatic
                 ? candidate with { Priority = DiscoveryCandidatePriority.Automatic }
@@ -226,6 +226,41 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter, IA
 
         return candidates.Where(c => !string.IsNullOrWhiteSpace(c.Url));
     }
+
+    /// <summary>
+    /// Adopting whatever answers on this machine's loopback or the Docker host gateway is a development
+    /// convenience: in Production it would bind the service's credential to an arbitrary local listener. It is a
+    /// <see cref="KoanMagic"/> (ARCH-0128): silent in Development, announced elsewhere, refused in Production without
+    /// <c>Koan:Discovery:AllowLocalInProduction</c> or <c>Koan:AllowMagicInProduction</c>. Compose service names,
+    /// environment, Aspire and explicit candidates are not local and are untouched.
+    /// </summary>
+    private IEnumerable<DiscoveryCandidate> AdmitLocal(IEnumerable<DiscoveryCandidate> runtime, DiscoveryContext context)
+    {
+        var all = runtime.Where(static candidate => candidate is not null).ToList();
+        if (!all.Any(static candidate => IsLocalAddress(candidate.Url))) return all;
+
+        var configuration = context.Configuration;
+        var magic = new KoanMagic(
+            Capability: $"automatic loopback/host-gateway discovery for {ServiceName}",
+            Risk: "Koan would adopt whatever answers on localhost or host.docker.internal and attach the service's "
+                + "credentials to it, which in production is a listener nobody named.",
+            Remedy: $"configure {ServiceName}'s endpoint explicitly, or set {Infrastructure.Constants.Configuration.Discovery.AllowLocalInProduction}=true",
+            Consent: configuration is not null && Koan.Core.Configuration.Read(configuration,
+                Infrastructure.Constants.Configuration.Discovery.AllowLocalInProduction, false));
+        var allowMagic = configuration is null
+            ? (bool?)null
+            : Koan.Core.Configuration.Read(configuration, Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false);
+
+        return KoanEnv.Gate.Announce(magic, _logger, context.Environment, allowMagic)
+            ? all
+            : all.Where(static candidate => !IsLocalAddress(candidate.Url)).ToList();
+    }
+
+    private static bool IsLocalAddress(string? url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+           && (uri.IsLoopback
+               || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(uri.Host, "host.docker.internal", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Describe service-specific runtime topology candidates. The shared pipeline retains ownership of

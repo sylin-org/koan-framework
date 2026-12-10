@@ -26,4 +26,12 @@ internal static class RequestHost
     }
 
     public static string Url(HttpContext ctx, string path) => Root(ctx) + path;
+
+    /// <summary>The address this request came from, as the host saw it (an IPv4-mapped IPv6 address as IPv4); null when unknown.</summary>
+    public static string? Address(HttpContext ctx)
+    {
+        var address = ctx.Connection.RemoteIpAddress;
+        if (address is null) return null;
+        return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
+    }
 }

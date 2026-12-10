@@ -4,7 +4,7 @@ services:
   mongo:
     image: mongo:8.3.4
     ports:
-      - "5091:27017"
+      - "127.0.0.1:5091:27017"
     environment:
       MONGO_INITDB_DATABASE: DevPortalDocuments
     volumes:
@@ -18,7 +18,7 @@ services:
   postgres:
     image: postgres:18.4
     ports:
-      - "5092:5432"
+      - "127.0.0.1:5092:5432"
     environment:
       POSTGRES_DB: devportal
       POSTGRES_USER: postgres

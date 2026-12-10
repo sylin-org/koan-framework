@@ -100,6 +100,7 @@ internal sealed class CommunicationRouter
             .OrderBy(static route => route.Lane)
             .ThenBy(static route => route.Channel, StringComparer.Ordinal)
             .ToArray();
+        signature.RequireKey(_orderedRoutes);
         _routes = _orderedRoutes.ToDictionary(static route => (route.Lane, route.Channel));
         _meshId = application.Code;
         _bindings = BuildBindings(_meshId, handlers, frameworkSignals, _orderedRoutes);
@@ -260,18 +261,22 @@ internal sealed class CommunicationRouter
             return new(CommunicationDeliveryOutcome.Failed);
         }
 
+        string? seen = null;
         if (_signature.Applies(ingressTrust))
         {
-            if (!_signature.TryOpen(payload, out payload))
+            var opening = _signature.Open(payload, bindingId);
+            if (!opening.Opened)
             {
                 _logger.LogError(
-                    "Communication ingress rejected an envelope for binding {BindingId} ({Failure}): its mesh signature " +
-                    "is missing or does not verify; it is dead-lettered.",
+                    "Communication ingress rejected an envelope for binding {BindingId} ({Failure}): {Reason}; it is dead-lettered.",
                     bindingId,
-                    CommunicationFailureKind.IngressRejected);
+                    CommunicationFailureKind.IngressRejected,
+                    opening.Reason);
                 return new(CommunicationDeliveryOutcome.IngressRejected);
             }
 
+            payload = opening.Envelope;
+            seen = opening.Seen;
             ingressTrust = ContextIngressTrust.Authenticated;
         }
 
@@ -320,10 +325,12 @@ internal sealed class CommunicationRouter
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            _signature.Forget(seen);
             return new(CommunicationDeliveryOutcome.Failed, messageId);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
         {
+            _signature.Forget(seen);
             _logger.LogWarning(
                 "Communication handler for binding {BindingId} exceeded the {HandlerTimeout} handler timeout " +
                 "({Setting}); its delivery failed.",
@@ -334,6 +341,7 @@ internal sealed class CommunicationRouter
         }
         catch (Exception error)
         {
+            _signature.Forget(seen);
             _logger.LogError(
                 error,
                 "Communication ingress failed binding {BindingId}; the provider will apply its declared failure policy.",

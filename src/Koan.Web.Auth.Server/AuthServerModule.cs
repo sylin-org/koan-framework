@@ -40,7 +40,19 @@ public sealed class AuthServerModule : KoanModule
 
     public override void Register(IServiceCollection services)
     {
-        services.AddKoanOptions<AuthServerOptions>(AuthServerOptions.SectionPath);
+        services.AddKoanOptions<AuthServerOptions>(AuthServerOptions.SectionPath)
+            // SEC-0006: a zero limit would silently disable a brute-force control, a zero lifetime would expire an artifact
+            // as it is issued, and a key that leaves the JWKS before the token it signed expires would break that token.
+            .Validate(o => o.RegistrationRateLimitPerMinute > 0 && o.RegistrationRateLimitGlobalPerMinute > 0
+                    && o.UserCodeVerificationRateLimitPerMinute > 0 && o.DevicePollIntervalSeconds > 0,
+                $"{AuthServerOptions.SectionPath}: RegistrationRateLimitPerMinute, RegistrationRateLimitGlobalPerMinute, UserCodeVerificationRateLimitPerMinute and DevicePollIntervalSeconds must be positive; a limit of 0 does not disable the control, it is refused.")
+            .Validate(o => o.AuthorizationCodeLifetime > TimeSpan.Zero && o.ConsentRequestLifetime > TimeSpan.Zero
+                    && o.AccessTokenLifetime > TimeSpan.Zero && o.DynamicClientLifetime > TimeSpan.Zero
+                    && o.DeviceCodeLifetime > TimeSpan.Zero && o.RefreshTokenLifetime > TimeSpan.Zero
+                    && o.KeyRotationInterval > TimeSpan.Zero,
+                $"{AuthServerOptions.SectionPath}: every lifetime and KeyRotationInterval must be greater than zero.")
+            .Validate(o => o.KeyOverlap > o.AccessTokenLifetime,
+                $"{AuthServerOptions.SectionPath}:KeyOverlap must exceed AccessTokenLifetime so a rotated-out key still verifies the tokens it signed.");
         // One controller owns the complete OAuth HTTP surface; protocol handlers remain transport-thin.
         services.AddKoanControllersFrom<OAuthServerController>();
         services.TryAddSingleton<Protocol.FixedWindowRateLimiter>();

@@ -43,6 +43,12 @@ different policy or independently reconstruct a key. A custom Entity key templat
 derivable for every operation that uses it; templates needed by id-based reads normally use
 `{TypeName}`, `{Partition}`, `{Source}`, `{Id}`, and `{Key}`.
 
+`{TypeName}` is the type's full name (closed generics append their argument tokens), so same-named types
+in different namespaces never share a key. Every substituted template value is escaped by
+`CacheKey.EscapeSegment` (`%` becomes `%25`, `:` becomes `%3A`), so a partition or id containing the `:`
+separator cannot shift into a neighbouring segment or forge the `::axis=value` scope suffix.
+`CacheKey.For` applies the same rule, so an out-of-band key is byte-identical to the read-path key.
+
 Types with storage field transforms, non-equality read predicates, or Data-local managed fields that
 have not joined Core hard segmentation are not decorated. Caching their provider representation or
 omitting a Data-only scope from Cache identity would be unsafe. Explicit entry eviction rejects such a

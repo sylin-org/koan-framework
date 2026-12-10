@@ -159,10 +159,10 @@ public static partial class Data<TEntity, TKey>
         var hasPagination = query.HasPagination;
 
         // The read executor answers the read whole (card RW4): it places each filter, judges the comparison and the take,
-        // and bounds an unpaged read by its examination cap.
+        // and bounds a read Koan judges (unpaged, or a page the store does not take) by its examination cap.
         var read = await Reader(repo).Read(new WindowRequest(hasPagination ? ReadVerb.Page : ReadVerb.List, query)
         {
-            ExaminationCap = hasPagination ? null : absoluteMaxRecords,
+            ExaminationCap = absoluteMaxRecords,
         }, admit: null, ct).ConfigureAwait(false);
         if (read.Exceeded)
             return Exceeded(read.Total ?? 0, read.IsEstimate);

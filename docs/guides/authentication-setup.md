@@ -63,6 +63,8 @@ dotnet add package Sylin.Koan.Web.Auth.Connector.Google
 
 Supply only the deployment values the connector cannot know:
 
+> Never commit a real `ClientSecret`. Supply it from the environment (`Koan__Web__Auth__Providers__google__ClientSecret`), user-secrets in development, or a secret provider.
+
 ```json
 {
   "Koan": {
@@ -94,7 +96,7 @@ intent outranks automatic local providers.
 ## Configuration-only OIDC or OAuth2
 
 The protocol engines live in Web Auth, so a generic connector package is unnecessary. Reference
-`Sylin.Koan.Web.Auth` and configure a provider ID directly:
+`Sylin.Koan.Web.Auth` and configure a provider ID directly (the same never-commit rule applies to `ClientSecret`; use `Koan__Web__Auth__Providers__<id>__ClientSecret`):
 
 ```json
 {

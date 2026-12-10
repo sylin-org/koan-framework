@@ -26,6 +26,10 @@ public sealed class ConsentRequest : Entity, IAmbientExempt
     /// <summary>A secret tying this request to the browser that started it (echoed in an httpOnly cookie).</summary>
     public string BrowserBinding { get; set; } = "";
 
+    /// <summary>The ambient (tenant, say) this was approved in, as the host's context carriers captured it. A redemption
+    /// must run in the same one (SEC-0033); null when no carrier contributed.</summary>
+    public Dictionary<string, string>? Ambient { get; set; }
+
     /// <summary>pending | approved | denied — set once, then the rid is spent.</summary>
     public string Status { get; set; } = StatusPending;
 

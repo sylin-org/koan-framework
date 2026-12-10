@@ -1,0 +1,21 @@
+version: 2
+
+# Dependency-update automation. Package versions of Koan's own packages are never edited here
+# (BUILD-0075); this only proposes bumps to third-party NuGet pins and to pinned workflow actions.
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      nuget-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

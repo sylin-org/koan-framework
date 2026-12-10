@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
@@ -65,7 +64,11 @@ public sealed record CompiledChildEdge(
     Func<object, object?> GetForeignKeyBoxed,
     Action<object, object?>? SetForeignKeyBoxed);
 
-/// <summary>What a member declares, as one bit each (data 2). A flag records the declaration, not a policy derived from it.</summary>
+/// <summary>
+/// What a member declares, as one bit each (data 2). A flag records the declaration, not a policy derived from it; the
+/// access bits (<see cref="Privileged"/>, <see cref="Classified"/>, <see cref="ServerOwned"/>, <see cref="Ignored"/>,
+/// <see cref="EmbeddingIgnored"/>) are read from the member's one access fold, <c>MemberFacts</c> (SEC-0047).
+/// </summary>
 [Flags]
 public enum EntityMemberFlags
 {
@@ -100,7 +103,7 @@ public enum EntityMemberFlags
     EmbeddingIgnored = 1 << 13,
     /// <summary>A reference-typed member the compiler annotates as not nullable (structural, from its type).</summary>
     NonNullableReference = 1 << 14,
-    /// <summary><c>[ServerOwned]</c>: shown on the wire, never bound from it (SEC-0044).</summary>
+    /// <summary><c>[ServerOwned]</c> or a sensitivity declared <c>Wire = WirePolicy.ServerOwned</c>: shown on the wire, never bound from it (SEC-0044).</summary>
     ServerOwned = 1 << 15,
 }
 
@@ -128,7 +131,8 @@ public sealed class EntityMember
         Action<object, object?>? setter,
         EntityMemberFlags flags,
         IReadOnlyList<Attribute>? declarations = null,
-        IReadOnlyList<StoredEnumCode>? enumCodes = null)
+        IReadOnlyList<StoredEnumCode>? enumCodes = null,
+        IReadOnlyList<Attribute>? hiddenDeclarations = null)
     {
         ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(getter);
@@ -138,7 +142,11 @@ public sealed class EntityMember
         _getter = getter;
         _setter = setter;
         Declarations = declarations is { Count: > 0 } ? declarations : Array.Empty<Attribute>();
-        Flags = flags | FoldFlags(Declarations);
+        // SEC-0047: the access bits and the policy are one fold, so they cannot disagree. The members this one hides
+        // (MemberFacts.HiddenDeclarations) add their sensitivity to the fold and nothing else.
+        var facts = MemberFacts.Of(Declarations, hiddenDeclarations);
+        Policy = facts.Policy;
+        Flags = flags | FoldFlags(Declarations) | FactFlags(facts);
         var declaredJsonName = Declared<JsonPropertyNameAttribute>()?.Name;
         JsonName = string.IsNullOrEmpty(declaredJsonName) ? JsonNamingPolicy.CamelCase.ConvertName(Name) : declaredJsonName;
         var parent = Declared<ParentAttribute>();
@@ -147,7 +155,6 @@ public sealed class EntityMember
         PriorNames = FoldPriorNames(Declarations);
         ExplicitColumnName = ProjectionResolver.DeclaredColumnName(Declarations);
         ColumnName = ExplicitColumnName ?? Name;
-        Policy = FieldPolicy.Of(Declared<PrivilegedAttribute>(), Declared<ServerOwnedAttribute>());
         Stored = FoldStored(Declared<StoredAttribute>(), ClrType, enumCodes);
     }
 
@@ -190,7 +197,19 @@ public sealed class EntityMember
         return codes is null ? Array.Empty<StoredEnumCode>() : codes.AsReadOnly();
     }
 
-    // The member's declared bits, one per declaration: what the attribute is, not a policy derived from it.
+    // The access bits, read from the member's one access fold (MemberFacts) rather than from any single declaration.
+    private static EntityMemberFlags FactFlags(MemberFacts facts)
+    {
+        var flags = EntityMemberFlags.None;
+        if (facts.Policy.IsPrivileged) flags |= EntityMemberFlags.Privileged;
+        if (facts.Policy.EncryptAtRest) flags |= EntityMemberFlags.Classified;
+        if (facts.Policy.IsServerOwned) flags |= EntityMemberFlags.ServerOwned;
+        if (facts.IsIgnored) flags |= EntityMemberFlags.Ignored;
+        if (facts.IsEmbeddingIgnored) flags |= EntityMemberFlags.EmbeddingIgnored;
+        return flags;
+    }
+
+    // The member's other declared bits, one per declaration: what the attribute is, not a policy derived from it.
     private static EntityMemberFlags FoldFlags(IReadOnlyList<Attribute> declarations)
     {
         var flags = EntityMemberFlags.None;
@@ -198,10 +217,7 @@ public sealed class EntityMember
         {
             flags |= declaration switch
             {
-                NotMappedAttribute or IgnoreStorageAttribute => EntityMemberFlags.Ignored,
                 TtlAttribute => EntityMemberFlags.Ttl,
-                ClassifiedAttribute => EntityMemberFlags.Classified | EntityMemberFlags.Privileged,
-                PrivilegedAttribute => EntityMemberFlags.Privileged,
                 SearchableAttribute => EntityMemberFlags.Searchable,
                 VersionAttribute or ConcurrencyTokenAttribute or ConcurrencyCheckAttribute => EntityMemberFlags.Version,
                 ParentAttribute => EntityMemberFlags.ParentReference,
@@ -210,8 +226,6 @@ public sealed class EntityMember
                 UppercaseAttribute => EntityMemberFlags.Uppercase,
                 Koan.Data.Abstractions.Annotations.TimestampAttribute { OnSave: true } => EntityMemberFlags.TimestampOnSave,
                 Koan.Data.Abstractions.Annotations.TimestampAttribute => EntityMemberFlags.Timestamp,
-                IEmbeddingIgnoreAttribute => EntityMemberFlags.EmbeddingIgnored,
-                ServerOwnedAttribute => EntityMemberFlags.ServerOwned,
                 _ => EntityMemberFlags.None,
             };
         }
@@ -412,7 +426,8 @@ public sealed partial class EntityDescriptor
         TypeId = StoredTypeId(entityType);
         // SEC-0045 §2: classified members nested in owned objects and list elements, folded once; one the at-rest
         // transform cannot reach refuses the build, as a get-only top-level one does.
-        NestedMembers = FoldNestedMembers(entityType, _declared);
+        NestedMembers = FoldNestedMembers(entityType, _declared, out var unreachableNested);
+        UnreachableNested = unreachableNested;
     }
 
     /// <summary>
@@ -855,7 +870,8 @@ public sealed partial class EntityDescriptor
                 CompileGetter(entityType, prop),
                 writable ? CompileSetter(entityType, prop) : null,
                 flags,
-                DeclarationsOf(attributes)));
+                DeclarationsOf(attributes),
+                hiddenDeclarations: DeclarationsOf([.. MemberFacts.HiddenDeclarations(prop)])));
         }
 
         // The type's own declarations, then those its base types contribute: GetCustomAttributes(inherit: true) lists

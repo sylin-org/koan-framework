@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Net;
 using Koan.Core.Failures;
 using Koan.Core.Routes;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Koan.Core.Tests.Routes;
 
@@ -13,12 +13,16 @@ public sealed class ProbeResultSpec
     [Fact]
     public async Task A_probe_that_hangs_is_unreachable_at_its_deadline()
     {
-        var watch = Stopwatch.StartNew();
+        var time = new FakeTimeProvider();
 
-        var result = await ProbeResult.Within(new Probe((_, ct) => new ValueTask<ProbeResult>(Hang())), "route", Short,
-            TimeProvider.System);
+        // Within registers its deadline before it first yields, so the pending call already waits on the fake clock.
+        var pending = ProbeResult.Within(new Probe((_, ct) => new ValueTask<ProbeResult>(Hang())), "route", Short, time)
+            .AsTask();
+        pending.IsCompleted.Should().BeFalse("the probe never answers and the deadline has not passed");
 
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        time.Advance(Short + TimeSpan.FromMilliseconds(1));
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
         result.Reason.Should().Be(AdapterReason.Unreachable);
         result.Correction.Should().NotBeNullOrWhiteSpace();
 
@@ -35,7 +39,7 @@ public sealed class ProbeResultSpec
     {
         var result = await ProbeResult.Within(
             new Probe((_, _) => throw new AdapterFailureException(AdapterFailureKind.Unauthenticated, "401", retrySafe: false, "refused")),
-            "route", Short, TimeProvider.System);
+            "route", Short, new FakeTimeProvider());
 
         result.Reason.Should().Be(AdapterReason.Unauthenticated);
     }
@@ -48,7 +52,7 @@ public sealed class ProbeResultSpec
 
         var act = async () => await ProbeResult.Within(
             new Probe((_, ct) => new ValueTask<ProbeResult>(Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => ProbeResult.Reached("x"), ct))),
-            "route", TimeSpan.FromSeconds(10), TimeProvider.System, cancelled.Token);
+            "route", TimeSpan.FromSeconds(10), new FakeTimeProvider(), cancelled.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }

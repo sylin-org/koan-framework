@@ -39,9 +39,10 @@ public sealed class PolicyAuthorizationProvider : IAuthorizationProvider
 
         var policyName = ResolvePolicyName(request);
         if (policyName is null)
-            // recognized capability action, no policy mapped → DefaultBehavior (definitive)
+            // recognized capability action, no policy mapped → DefaultBehavior (definitive). Allow opens the action to a
+            // signed-in caller only: an anonymous subject is challenged rather than admitted.
             return _options.DefaultBehavior == CapabilityDefaultBehavior.Allow
-                ? AuthorizeDecision.Allowed()
+                ? (request.Subject.Identity?.IsAuthenticated == true ? AuthorizeDecision.Allowed() : AuthorizeDecision.Challenged())
                 : AuthorizeDecision.Forbidden(
                     $"Capability '{request.Action}' on '{EntityName(request)}' has no policy, so it is denied. Map one in " +
                     $"AddCapabilityAuthorization: caps.Defaults.{request.Action} = \"a-policy\", or per entity through caps.Entities.");
@@ -67,9 +68,10 @@ public sealed class PolicyAuthorizationProvider : IAuthorizationProvider
         return string.IsNullOrWhiteSpace(d) ? null : d;
     }
 
-    // The entity is conveyed as the request Resource (a Type, or an instance whose type names the entity).
+    // The entity is conveyed as the request Resource (a Type, or an instance whose type names the entity). Policy maps by the
+    // full type name so two entities sharing a short name in different namespaces never share a mapping.
     private static string? EntityName(AuthorizeRequest request)
-        => (request.Resource as Type)?.Name ?? request.Resource?.GetType().Name;
+        => (request.Resource as Type)?.FullName ?? request.Resource?.GetType().FullName;
 
     private static string? Pick(CapabilityPolicy policy, string action) => action switch
     {

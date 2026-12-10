@@ -209,7 +209,23 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
         TimeSpan timeout,
         CancellationToken ct)
     {
-        var resolution = Resolve() ?? throw new AdapterFailureException(
+        CliExecutableResolution? found;
+        try
+        {
+            found = Resolve();
+        }
+        catch (InvalidOperationException refused)
+        {
+            throw new AdapterFailureException(
+                AdapterFailureKind.Unreachable,
+                nativeCode: null,
+                retrySafe: false,
+                $"AI CLI '{Id}': {refused.Message}",
+                innerException: refused,
+                nodeId: AiFailure.NodeIdOf(Id));
+        }
+
+        var resolution = found ?? throw new AdapterFailureException(
             AdapterFailureKind.Unreachable,
             nativeCode: null,
             retrySafe: false,
@@ -293,6 +309,13 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
         };
     }
 
+    // A link the agent planted (a symlink or junction, to a file or a directory) is never followed out of the sandbox.
+    private static readonly EnumerationOptions ImageSearch = new()
+    {
+        RecurseSubdirectories = true,
+        AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
+    };
+
     private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
 
     /// <summary>The image file a CLI wrote last anywhere under <paramref name="directory"/>, or null when there is
@@ -300,8 +323,9 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
     protected static string? NewestImage(string? directory)
         => string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)
             ? null
-            : Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
+            : Directory.EnumerateFiles(directory, "*.*", ImageSearch)
                 .Where(static path => ImageExtensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+                .Where(static path => new FileInfo(path).LinkTarget is null)
                 .OrderByDescending(static path => File.GetLastWriteTimeUtc(path))
                 .FirstOrDefault();
 

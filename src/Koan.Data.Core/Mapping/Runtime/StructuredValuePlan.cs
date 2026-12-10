@@ -54,8 +54,7 @@ internal sealed class StructuredValuePlan
         var factory = Expression.Lambda<Func<object>>(Expression.Convert(Expression.New(ctor), typeof(object))).Compile();
         var properties = effective.GetProperties(BindingFlags.Instance | BindingFlags.Public)
             .Where(static property => property.GetIndexParameters().Length == 0 && property.GetMethod is not null)
-            .Where(static property => property.GetCustomAttribute<NotMappedAttribute>(inherit: true) is null &&
-                                      property.GetCustomAttribute<IgnoreStorageAttribute>(inherit: true) is null)
+            .Where(static property => !ProjectionResolver.IsExcludedFromStorage(property))
             .Where(property => excludedRootProperties is null || !excludedRootProperties.Contains(property.Name))
             .OrderBy(static property => DeclarationOrder.Of(property))
             .Select(property => CompileProperty(property, active, depth + 1))

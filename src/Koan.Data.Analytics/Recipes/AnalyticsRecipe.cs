@@ -153,11 +153,17 @@ public class AnalyticsRecipe<TEntity>
 
     private static void EnsureAnalyticalMember(MemberInfo member, string verb)
     {
-        if (member.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+        // One fold across the member and every property it overrides (SEC-0047).
+        var facts = MemberFacts.Of(member);
+        if (facts.Policy.EncryptAtRest)
             throw new NotSupportedException(
                 $"Analytics '{verb}' cannot reference classified property '{member.DeclaringType?.Name ?? typeof(TEntity).Name}.{member.Name}'. Classified fields are encrypted at rest.");
-        if (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-            member.IsDefined(typeof(NotMappedAttribute), inherit: true))
+        // A classified member is privileged too, so it is refused above with its own corrective; any other privileged
+        // member is excluded from ambient surfaces and a grouped dimension would emit its values as row labels.
+        if (facts.Policy.IsPrivileged)
+            throw new NotSupportedException(
+                $"Analytics '{verb}' cannot reference privileged property '{member.DeclaringType?.Name ?? typeof(TEntity).Name}.{member.Name}'. Privileged members are excluded from ambient and broadcast surfaces.");
+        if (facts.IsIgnored)
             throw new NotSupportedException(
                 $"Analytics '{verb}' cannot reference unpersisted property '{member.DeclaringType?.Name ?? typeof(TEntity).Name}.{member.Name}' marked [IgnoreStorage] or [NotMapped].");
     }

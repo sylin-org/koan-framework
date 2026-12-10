@@ -44,6 +44,7 @@ public sealed class SecIdentityModule : KoanModule
         RoleEventRegistry.EnsureAttached(services);
         services.TryAddSingleton<RoleBagCache>();
         services.TryAddSingleton<RoleCollection>();
+        services.TryAddSingleton<RoleAdministration>();
         services.TryAddScoped<Access.EffectiveAccessResolver>();
         services.TryAddScoped<Access.AccessExplainer>();
         foreach (var type in KoanRegistry.GetDiscoveredImplementors(typeof(Access.IEffectiveAccessContributor), services))

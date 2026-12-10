@@ -1,0 +1,37 @@
+name: nuget-audit
+
+# Known-vulnerability audit of every pinned package, direct and transitive, at the same level the
+# release pack enforces (high: NU1903/NU1904). It runs on a schedule so a new advisory against an
+# already-pinned package surfaces without waiting for a pull request or a release.
+
+on:
+  schedule:
+    - cron: '15 5 * * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'Directory.Packages.props'
+      - 'Directory.Build.props'
+      - '**/*.csproj'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore with high-severity advisories as errors
+        run: >
+          dotnet restore Koan.sln --nologo
+          -p:NuGetAudit=true
+          -p:NuGetAuditMode=all
+          -p:NuGetAuditLevel=high
+          "-p:WarningsAsErrors=NU1903%3BNU1904"

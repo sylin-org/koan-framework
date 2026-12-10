@@ -115,6 +115,16 @@ public sealed class McpExplorerController : ControllerBase
             });
         }
 
+        // Try-it is a door of its own: the transport's DNS-rebinding guard (Host and Origin) holds here too.
+        if (!StreamableHttpTransport.OriginAllowed(HttpContext, _mcpOptions.CurrentValue))
+        {
+            return JsonStatus(StatusCodes.Status403Forbidden, new JsonObject
+            {
+                ["error"] = "origin_not_allowed",
+                ["message"] = "The request's Host or Origin is not this application's. Call from the application's own address, or list the origin in Koan:Mcp:AllowedOrigins.",
+            });
+        }
+
         ExecuteRequest? request;
         try
         {
@@ -269,9 +279,16 @@ internal sealed class McpExplorerEnabledFilter(
     IOptionsMonitor<McpExplorerOptions> options,
     KoanEnvironment environment) : IAsyncResourceFilter
 {
+    /// <summary>
+    /// The one enablement decision for every Explorer door (controller, console renderer): the configured value, else
+    /// Development only. A deployed or staged host serves the console, the per-caller map and try-it only when told to.
+    /// </summary>
+    internal static bool IsEnabled(McpExplorerOptions options, KoanEnvironment environment)
+        => options.Enabled ?? KoanEnv.Gate.DevelopmentOnly(environment.Snapshot);
+
     public Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
-        if (!(options.CurrentValue.Enabled ?? !KoanEnv.Gate.LooksDeployed(environment.Snapshot)))
+        if (!IsEnabled(options.CurrentValue, environment))
         {
             context.Result = new NotFoundResult();
             return Task.CompletedTask;

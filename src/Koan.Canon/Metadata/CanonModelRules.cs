@@ -22,7 +22,8 @@ public sealed class CanonModelRules
         IReadOnlyDictionary<PropertyInfo, ReconcileRule> policyByProperty,
         IReadOnlyDictionary<string, Keep> ruleByName,
         IReadOnlyDictionary<string, ReconcileRule> ruleDescriptorsByName,
-        bool auditEnabled)
+        bool auditEnabled,
+        bool holdOnUnion)
     {
         ModelType = modelType;
         KeyProperties = keyProperties;
@@ -31,6 +32,7 @@ public sealed class CanonModelRules
         PolicyDescriptorsByName = ruleDescriptorsByName;
         MatchKeyNames = keyProperties.Select(static property => property.Name).ToArray();
         AuditEnabled = auditEnabled;
+        HoldOnUnion = holdOnUnion;
     }
 
     /// <summary>
@@ -67,6 +69,12 @@ public sealed class CanonModelRules
     /// Indicates whether auditing is enabled for the canonical type.
     /// </summary>
     public bool AuditEnabled { get; }
+
+    /// <summary>
+    /// True when an arrival bridging two or more existing canonical records is held instead of unioned
+    /// (<see cref="CanonAttribute.HoldOnUnion"/>).
+    /// </summary>
+    public bool HoldOnUnion { get; }
 
     /// <summary>
     /// Retrieves metadata for the specified canonical model type.
@@ -213,8 +221,10 @@ public sealed class CanonModelRules
 
         var ruleByName = policyPairs.ToDictionary(static pair => pair.Key.Name, static pair => pair.Value.Kind, StringComparer.OrdinalIgnoreCase);
         var ruleDescriptorsByName = policyPairs.ToDictionary(static pair => pair.Key.Name, static pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-        var auditEnabled = modelType.GetCustomAttribute<CanonAttribute>(inherit: true)?.Audit ?? false;
-        return new CanonModelRules(modelType, keyProperties, policyPairs, ruleByName, ruleDescriptorsByName, auditEnabled);
+        var canonAttribute = modelType.GetCustomAttribute<CanonAttribute>(inherit: true);
+        var auditEnabled = canonAttribute?.Audit ?? false;
+        var holdOnUnion = canonAttribute?.HoldOnUnion ?? false;
+        return new CanonModelRules(modelType, keyProperties, policyPairs, ruleByName, ruleDescriptorsByName, auditEnabled, holdOnUnion);
     }
 
     /// <summary>
