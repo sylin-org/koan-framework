@@ -29,7 +29,7 @@ internal sealed class VectorModelRegistry<TEntity> : Entity
     /// <summary>ID: "vmr:{entityType}:{partition}" (plus active scope dimensions when scoped).</summary>
     public static string MakeId(string? partition)
     {
-        var baseId = $"vmr:{EmbeddingScopeKey.Component(typeof(TEntity).FullName ?? typeof(TEntity).Name)}{EmbeddingScopeKey.Component(partition ?? string.Empty)}";
+        var baseId = $"vmr:{EmbeddingScopeKey.Component(typeof(TEntity).FullName ?? typeof(TEntity).Name)}{EmbeddingScopeKey.Component(Koan.Core.Naming.PartitionName.Normalize(partition) ?? string.Empty)}";
         var scope = EmbeddingScopeKey.For<VectorModelRegistry<TEntity>>();
         return scope.Length == 0 ? baseId : $"{baseId}:{scope}";
     }

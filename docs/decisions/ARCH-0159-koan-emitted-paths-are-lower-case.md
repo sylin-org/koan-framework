@@ -47,9 +47,13 @@ Storage keys and containers were already lower case (owner ruling of 2026-12-03)
 5. **The JSON adapter is a case-folding store**, like the relational adapters that lower-case
    identifiers. It issues lower-case container names and partition tokens through the name
    grammar. A scope-axis value or routed source with an upper-case letter is refused by the name
-   issuer. A partition is lower-cased, not refused: two partitions that differ only by case are
-   one file, as they are one table on those relational adapters. An explicit `[Storage(Name)]` is
-   held as written and reaches disk lower case.
+   issuer. An explicit `[Storage(Name)]` is held as written and reaches disk lower case.
+6. **A partition is one name however it is cased or padded.** `PartitionName.Normalize` (trimmed,
+   lower case) is its one spelling. The ambient context holds a partition in that spelling, so the
+   name issuer, the entity cache key, a job's work route, the outbox and the vector model guard
+   all read the same value; a partition that arrives another way (a parameter, a query, a stored
+   record) is normalized through the same function. `Acme` and `acme` are the same partition on
+   every store, not one container on a case-folding store and two on another.
 
 ## Consequences
 
@@ -66,4 +70,8 @@ Storage keys and containers were already lower case (owner ruling of 2026-12-03)
   path as written, so a durable route record written by an earlier build no longer matches.
 - Two files that differ only by case are two stores on Linux, with separate gates, transactions
   and transfer proofs.
+- On a store that keeps letter case in names (MongoDB, Redis, the vector stores), a container
+  written under a mixed-case partition has a new name: `Todo#Acme` is now `Todo#acme`. An
+  application that used mixed-case partitions there renames those containers, or the data is not
+  found. `EntityContext.Current.Partition` reads back lower case.
 - A new path owner is not needed for a new adapter: placing files through `LocalRoute` is enough.

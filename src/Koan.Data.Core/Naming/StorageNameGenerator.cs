@@ -218,7 +218,9 @@ public static class StorageNameGenerator
             names.MaxBytes,
             names.AllowedCharacters);
 
-        var trimmed = partition?.Trim();
+        // A partition is one name however it is cased: it takes its one spelling here, for every store, so "Acme" and
+        // "acme" are the same partition on a store that keeps letter case and on one that folds it (ARCH-0159).
+        var trimmed = Koan.Core.Naming.PartitionName.Normalize(partition);
         var hasPartition = cap.EncodePartitionInName && !string.IsNullOrEmpty(trimmed);
         var hasSource = !string.IsNullOrEmpty(source);
 

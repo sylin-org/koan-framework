@@ -33,7 +33,16 @@ public static class EntityContext
     {
         public string? Source { get; init; }
         public string? Adapter { get; init; }
-        public string? Partition { get; init; }
+        /// <summary>
+        /// The partition, in its one spelling (<see cref="Koan.Core.Naming.PartitionName"/>): whatever sets it, the
+        /// value held is trimmed and lower case, so every reader of the context sees the same name.
+        /// </summary>
+        public string? Partition
+        {
+            get;
+            init => field = Koan.Core.Naming.PartitionName.Normalize(value);
+        }
+
         public string? Transaction { get; init; }
 
         /// <summary>

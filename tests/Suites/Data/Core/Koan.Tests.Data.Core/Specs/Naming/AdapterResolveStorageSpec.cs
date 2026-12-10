@@ -76,6 +76,39 @@ public class AdapterResolveStorageSpec
         factory.ResolveStorage(typeof(Widget), partition: "tenant-7", sp).Should().Be("widget#tenant-7");
     }
 
+    // ARCH-0159: a partition is one name however it is cased or padded, on a store that keeps letter case (SQLite,
+    // in-memory) as on one that folds it (JSON).
+    [Theory]
+    [InlineData("Tenant-7")]
+    [InlineData("TENANT-7")]
+    [InlineData(" tenant-7 ")]
+    public void Every_spelling_of_a_partition_issues_the_same_container_name_on_every_store(string spelling)
+    {
+        INamingProvider sqlite = new SqliteProvider();
+        var sqliteSp = BuildSpWithSqlite();
+        sqlite.ResolveStorage(typeof(Widget), spelling, sqliteSp)
+            .Should().Be(sqlite.ResolveStorage(typeof(Widget), "tenant-7", sqliteSp))
+            .And.EndWith("#tenant-7");
+
+        INamingProvider json = new JsonAdapterFactory();
+        var jsonSp = BuildSpWithOptions(s => s.Configure<JsonDataOptions>(_ => { }));
+        json.ResolveStorage(typeof(Widget), spelling, jsonSp).Should().Be("widget#tenant-7");
+    }
+
+    [Theory]
+    [InlineData("Acme", "acme")]
+    [InlineData(" ACME ", "acme")]
+    [InlineData("acme", "acme")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public void The_ambient_context_holds_a_partition_in_its_one_spelling(string? given, string? held)
+    {
+        new EntityContext.ContextState(partition: given).Partition.Should().Be(held);
+        (new EntityContext.ContextState() with { Partition = given }).Partition.Should().Be(held);
+        Koan.Core.Naming.PartitionName.Normalize(given).Should().Be(held);
+    }
+
     [Fact]
     public void Sqlite_guidPartition_normalizedToNFormat()
     {

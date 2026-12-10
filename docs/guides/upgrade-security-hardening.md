@@ -310,6 +310,14 @@ On every platform the JSON individual-files layout renames a container directory
 `todo`, and a DuckDB store's identity digest changes, so a durable route record that names one is written
 again. Two files that differ only by letter case are now two separate stores on Linux.
 
+**A partition is one name however it is cased** (ARCH-0159). `EntityContext.Partition("Acme")` and
+`EntityContext.Partition("acme")` are the same partition on every store, and
+`EntityContext.Current.Partition` reads back `acme`. The relational adapters that lower-case identifiers
+already behaved this way. On a store that keeps letter case in names (MongoDB, Redis, the vector stores),
+a container written under a mixed-case partition is now looked for under the lower-case name: rename
+`Todo#Acme` to `Todo#acme`, or the rows are not found. If you used two partitions that differ only by case
+as separate partitions, give one a different name before upgrading.
+
 ## Cache
 
 Entity cache keys use the type's full name (generics render from the generic definition's full name)

@@ -77,14 +77,16 @@ public class CacheKeyForSpec
     }
 
     [Fact]
-    public void For_partition_with_surrounding_whitespace_is_preserved_raw()
+    public void For_takes_the_partitions_one_spelling_so_every_spelling_is_one_key()
     {
-        // Gap B: the partition is rendered VERBATIM (not trimmed) so the evict key byte-matches the read path's
-        // template, which stores EntityContext.Partition raw. Trimming would collapse two distinct partitions
-        // ("  archive  " vs "archive") onto one cache key — a cross-partition evict/serve hazard.
-        var key = CacheKey.For<Todo>("abc", partition: "  archive  ");
+        // ARCH-0159: a partition is one name however it is cased or padded. Every spelling reaches one container,
+        // so every spelling is one cache key: an evict under "Archive" removes what a read under "archive" cached.
+        // The read path's template renders EntityContext.Partition, which holds the same spelling.
+        var key = CacheKey.For<Todo>("abc", partition: "archive");
 
-        key.Value.Should().Be($"{TodoToken}:  archive  :abc");
+        key.Value.Should().Be($"{TodoToken}:archive:abc");
+        CacheKey.For<Todo>("abc", partition: "  archive  ").Should().Be(key);
+        CacheKey.For<Todo>("abc", partition: "Archive").Should().Be(key);
     }
 
     [Fact]

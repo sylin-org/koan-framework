@@ -24,9 +24,9 @@ namespace Koan.Data.Core;
 /// Invalid: <c>"tenant/7"</c>, <c>"a b"</c>, <c>"$scope"</c>, <c>"%x%"</c>, empty / whitespace.
 /// </para>
 /// <para>
-/// Residual (not covered here): adapters that fold case (e.g. Couchbase lowercases scope names) can still
-/// collide <c>"Tenant"</c> with <c>"tenant"</c>; that is an adapter-specific concern, narrower than the
-/// cross-adapter lossy-replacement vector this validator closes.
+/// Letter case is not a distinction: the name issuer lower-cases a partition for every store
+/// (<c>StorageNameGenerator</c>, ARCH-0159), so <c>"Tenant"</c> and <c>"tenant"</c> are one partition everywhere
+/// rather than one on a case-folding store and two on another.
 /// </para>
 /// </summary>
 internal static class PartitionNameValidator
@@ -35,7 +35,7 @@ internal static class PartitionNameValidator
     /// Validate a partition name against the collision-safety rule. Delegates to the ONE shared injectivity rule
     /// (<see cref="PartitionTokenPolicy.IsInjective"/>) so the partition front-door and the ARCH-0101 §3 container-name
     /// particle plane stay in lock-step (conformity — one rule, no drift). Default policy: GUID or only
-    /// letters/digits/<c>-._</c> (case-fold is a documented adapter-specific residual, see the class remarks).
+    /// letters/digits/<c>-._</c> (letter case is normalized by the name issuer, see the class remarks).
     /// </summary>
     public static bool IsValid(string? name) => PartitionTokenPolicy.Default.IsInjective(name);
 }

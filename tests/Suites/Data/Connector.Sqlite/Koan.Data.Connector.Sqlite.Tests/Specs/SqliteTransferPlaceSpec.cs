@@ -65,7 +65,7 @@ public sealed class SqliteTransferPlaceSpec
             () => Parcel.Move().From(partition: "Archive").To(partition: "archive").Run());
 
         using (EntityContext.Partition("Archive"))
-            (await Parcel.All()).Should().HaveCount(Rows, "SQLite resolves both spellings to one table");
+            (await Parcel.All()).Should().HaveCount(Rows, "a partition is one name however it is cased");
         refusal.Should().BeOfType<InvalidOperationException>();
     }
 

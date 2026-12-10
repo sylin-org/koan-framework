@@ -381,7 +381,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
             .To(partition: "cased")
             .Run());
 
-        (await CountIn("Cased")).Should().Be(2, "several stores resolve both spellings to one container");
+        (await CountIn("Cased")).Should().Be(2, "a partition is one name however it is cased, on every store");
         refusal.Should().BeOfType<InvalidOperationException>();
     }
 

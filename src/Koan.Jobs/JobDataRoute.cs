@@ -50,7 +50,7 @@ internal readonly record struct JobDataRoute(string? Source, string? Adapter, st
             ? null : NormalizeSelector(value);
 
     private static string? NormalizePartition(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value;
+        => Koan.Core.Naming.PartitionName.Normalize(value);
 }
 
 /// <summary>Ledger operations use the default Jobs store while retaining submission transaction participation.</summary>

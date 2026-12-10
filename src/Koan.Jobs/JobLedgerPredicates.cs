@@ -27,8 +27,11 @@ internal static class JobLedgerPredicates
             adapter = JobDataRoute.NormalizeSelector(adapter) ?? "";
             p = And(p, adapter.Length == 0 ? r => r.WorkAdapter == null || r.WorkAdapter == "" : r => r.WorkAdapter == adapter);
         }
-        if (q.WorkPartition is { } partition)
+        if (q.WorkPartition is { } askedPartition)
+        {
+            var partition = Koan.Core.Naming.PartitionName.Normalize(askedPartition) ?? "";
             p = And(p, partition.Length == 0 ? r => r.WorkPartition == null || r.WorkPartition == "" : r => r.WorkPartition == partition);
+        }
         if (q.AmbientScope is { } scope) p = And(p, r => r.AmbientScope == scope);
         return p ?? (static r => true);
     }
@@ -39,7 +42,7 @@ internal static class JobLedgerPredicates
     {
         var source = q.WorkSource is { } s ? JobDataRoute.NormalizeSource(s) ?? "" : null;
         var adapter = q.WorkAdapter is { } a ? JobDataRoute.NormalizeSelector(a) ?? "" : null;
-        var partition = q.WorkPartition;
+        var partition = q.WorkPartition is { } p ? Koan.Core.Naming.PartitionName.Normalize(p) ?? "" : null;
         var scope = q.AmbientScope;
         return r => (q.WorkType is null || r.WorkType == q.WorkType)
                     && (q.WorkId is null || r.WorkId == q.WorkId)

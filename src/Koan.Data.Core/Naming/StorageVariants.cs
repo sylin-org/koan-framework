@@ -75,7 +75,7 @@ internal sealed class StorageVariants
         var extras = bound is { } values
             ? StorageNameParticleRegistry.Gather(Entity, values, _services)
             : StorageNameParticleRegistry.Gather(Entity, _services);
-        var trimmed = string.IsNullOrWhiteSpace(partition) ? null : partition.Trim();
+        var trimmed = Koan.Core.Naming.PartitionName.Normalize(partition);
         if (trimmed is null && extras.Length == 0)
         {
             var current = Volatile.Read(ref _default);
