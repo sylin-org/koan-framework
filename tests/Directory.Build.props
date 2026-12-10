@@ -15,9 +15,6 @@
        never the machine's temp directory, where nothing removes it. Deleting a checkout deletes its test outputs. -->
   <PropertyGroup>
     <_KoanTestRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\artifacts\tests\$(MSBuildProjectName)'))</_KoanTestRoot>
-    <!-- What the test process uses as its temp directory (Shared/KoanTestScratch.cs); emptied when the process starts.
-         Kept short (artifacts/t/<project hash>): specs nest deep paths under it, and Windows APIs still stop at 260. -->
-    <KoanTestScratch>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\artifacts\t\$([MSBuild]::StableStringHash('$(MSBuildProjectName)').ToString('x8'))'))</KoanTestScratch>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
@@ -45,10 +42,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared\KoanTestFlow.cs" Link="Shared\KoanTestFlow.cs" />
   </ItemGroup>
 
-  <!-- The test process's temp directory, set before any test code runs. -->
+  <!-- The test process's temp directory (<repo>/.ignored/test-temp/<assembly>-<pid>), set before any test code runs. -->
   <ItemGroup Condition="'$(IsTestProject)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)Shared\KoanTestScratch.cs" Link="Shared\KoanTestScratch.cs" />
-    <AssemblyMetadata Include="KoanTestScratch" Value="$(KoanTestScratch)" />
   </ItemGroup>
 
   <Target Name="KoanTests_CleanupOutputs" AfterTargets="Clean" Condition="Exists('$(_KoanTestRoot)')">

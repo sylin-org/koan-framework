@@ -93,3 +93,6 @@ docs/reference/product-surface.json
 
 # AI-0047: fixtures recorded by scripts/verify-ai-live.ps1 -RecordSanitizedFixtures are reviewed before they are added.
 tests/Suites/AI/Connectors/*/Fixtures/Recorded/
+
+# Test processes keep their temp directory here (tests/Shared/KoanTestScratch.cs) and remove it on exit.
+.ignored/

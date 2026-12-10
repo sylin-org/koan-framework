@@ -18,9 +18,17 @@ namespace Koan.Web.Auth.Server.Tenancy.Tests;
 /// SEC-0033 — a code, device request or refresh token records the tenant it was approved in, and is redeemed only there;
 /// and what reuse revokes is revoked where the approval lives, whichever request replayed the token.
 /// </summary>
-public sealed class ApprovingTenantSpec
+public sealed class ApprovingTenantSpec : IDisposable
 {
-    private static async Task<IHost> Boot()
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), $"koan-auth-approving-{Guid.NewGuid():n}");
+
+    public void Dispose()
+    {
+        try { if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* the process-exit sweep removes what is still held */ }
+    }
+
+    private async Task<IHost> Boot()
     {
         var host = Host.CreateDefaultBuilder()
             .UseEnvironment("Production")
@@ -35,7 +43,7 @@ public sealed class ApprovingTenantSpec
                     ["Koan:Environment"] = "Production",
                     ["Koan:Tenancy:Posture"] = "Closed",
                     ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
-                    ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={Path.Combine(Path.GetTempPath(), $"koan-auth-approving-{Guid.NewGuid():n}.db")}",
+                    ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={Path.Combine(Directory.CreateDirectory(_folder).FullName, "approving.db")}",
                     ["Logging:LogLevel:Default"] = "Warning",
                 }));
                 web.ConfigureServices(services => services.AddKoan());
