@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
@@ -21,7 +22,7 @@ public sealed class SchemaSettledSpec
         {
             SqliteConnection.ClearAllPools();
             foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 

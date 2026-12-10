@@ -218,7 +218,7 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
     {
         internal static CrossPaths Create()
         {
-            var root = Path.Combine(Path.GetTempPath(), "koan-columns-crossprovider", Guid.CreateVersion7().ToString("n"));
+            var root = Path.Combine(Path.GetTempPath(), "koan-columns-crossprovider-" + Guid.CreateVersion7().ToString("n"));
             Directory.CreateDirectory(root);
             return new CrossPaths(
                 root,

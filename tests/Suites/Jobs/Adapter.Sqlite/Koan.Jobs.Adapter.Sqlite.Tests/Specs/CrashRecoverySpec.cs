@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using Koan.Jobs;
 using Koan.Jobs.TestKit;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
@@ -36,7 +37,7 @@ public sealed class CrashRecoverySpec
                 (await h2.StatusOf<CountedJob>(id)).Should().Be(JobStatus.Completed);
             }
         }
-        finally { if (File.Exists(db)) File.Delete(db); }
+        finally { KoanTestFolder.DeleteDatabase(db); }
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public sealed class CrashRecoverySpec
                 (await h2.StatusOf<CountedJob>(id)).Should().Be(JobStatus.Completed);
             }
         }
-        finally { if (File.Exists(db)) File.Delete(db); }
+        finally { KoanTestFolder.DeleteDatabase(db); }
     }
 
     [Fact]
@@ -100,6 +101,6 @@ public sealed class CrashRecoverySpec
                 saved.Trail.Should().Equal(Stage.Parse, Stage.Mint, Stage.Publish);
             }
         }
-        finally { if (File.Exists(db)) File.Delete(db); }
+        finally { KoanTestFolder.DeleteDatabase(db); }
     }
 }

@@ -36,7 +36,7 @@ public sealed class StreamChangesRemovalScopeSpec
     [Fact]
     public async Task A_removal_without_a_row_is_withheld_from_a_narrowed_caller_and_delivered_to_an_unrestricted_one()
     {
-        var dbRoot = Path.Combine(Path.GetTempPath(), "Koan-WebSse-Tests", Guid.NewGuid().ToString("n"));
+        var dbRoot = Path.Combine(Path.GetTempPath(), "Koan-WebSse-Tests-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(dbRoot);
         try
         {

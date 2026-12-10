@@ -22,7 +22,7 @@ public sealed class BlobRefWireOwnershipSpec
     [Fact]
     public async Task A_request_body_naming_another_callers_blob_cannot_make_the_framework_delete_it()
     {
-        var root = Path.Combine(Path.GetTempPath(), "koan-blobref-wire-tests", Guid.NewGuid().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "koan-blobref-wire-tests-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(root);
         try
         {

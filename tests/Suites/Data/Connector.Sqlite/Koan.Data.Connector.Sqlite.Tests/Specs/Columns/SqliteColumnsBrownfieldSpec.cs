@@ -11,6 +11,7 @@ using Koan.Data.Core.Sorting;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 
@@ -165,7 +166,7 @@ public sealed class SqliteColumnsBrownfieldSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath)) File.Delete(dbPath);
+            KoanTestFolder.DeleteDatabase(dbPath);
         }
     }
 

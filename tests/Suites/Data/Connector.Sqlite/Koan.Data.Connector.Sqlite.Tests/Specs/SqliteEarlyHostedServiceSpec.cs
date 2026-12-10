@@ -4,6 +4,7 @@ using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -41,7 +42,7 @@ public sealed class SqliteEarlyHostedServiceSpec
         {
             await host.DisposeAsync();
             SqliteConnection.ClearAllPools();
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
         }
     }
 

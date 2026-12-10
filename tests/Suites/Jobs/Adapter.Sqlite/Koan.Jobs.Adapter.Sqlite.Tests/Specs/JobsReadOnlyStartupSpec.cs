@@ -4,6 +4,7 @@ using Koan.Core;
 using Koan.Data.Abstractions.Diagnostics;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
@@ -97,6 +98,6 @@ public sealed class JobsReadOnlyStartupSpec
 
     private static void TryDelete(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); } catch { /* best effort */ }
+        try { KoanTestFolder.DeleteDatabase(path); } catch { /* best effort */ }
     }
 }

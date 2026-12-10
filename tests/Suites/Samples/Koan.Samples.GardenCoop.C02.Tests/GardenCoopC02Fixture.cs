@@ -14,8 +14,7 @@ public sealed class GardenCoopC02Fixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
-        "koan-gardencoop-c02-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-gardencoop-c02-tests-" + Guid.NewGuid().ToString("N"));
     private IHost? _host;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");

@@ -13,6 +13,7 @@ using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Cache.Adapter.Sqlite.Tests.Specs;
 
@@ -28,7 +29,7 @@ public sealed class SqliteCacheFailureSpec : IDisposable
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
-        if (File.Exists(_databasePath)) File.Delete(_databasePath);
+        KoanTestFolder.DeleteDatabase(_databasePath);
     }
 
     [Theory]

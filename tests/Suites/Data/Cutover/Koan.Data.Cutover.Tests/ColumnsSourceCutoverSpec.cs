@@ -351,7 +351,7 @@ public sealed class ColumnsSourceCutoverSpec
     {
         internal static CutoverPaths Create()
         {
-            var root = Path.Combine(Path.GetTempPath(), "koan-columns-cutover", Guid.CreateVersion7().ToString("n"));
+            var root = Path.Combine(Path.GetTempPath(), "koan-columns-cutover-" + Guid.CreateVersion7().ToString("n"));
             Directory.CreateDirectory(root);
             return new CutoverPaths(
                 root,

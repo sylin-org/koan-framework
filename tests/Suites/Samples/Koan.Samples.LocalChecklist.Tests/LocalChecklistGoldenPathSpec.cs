@@ -10,7 +10,7 @@ public sealed class LocalChecklistGoldenPathSpec
     public async Task Console_process_persists_explains_and_exits_cleanly()
     {
         var projectDirectory = ProjectDirectory();
-        var dataDirectory = Path.Combine(Path.GetTempPath(), "koan-local-checklist", Guid.NewGuid().ToString("N"));
+        var dataDirectory = Path.Combine(Path.GetTempPath(), "koan-local-checklist-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dataDirectory);
 
         try

@@ -3,9 +3,14 @@ using Koan.Core.Routes;
 namespace Koan.Core.Tests.Routes;
 
 /// <summary>A route on this machine (core 5.4): resolved once, defaulted under <c>.koan</c>, never left.</summary>
-public sealed class LocalRouteSpec
+public sealed class LocalRouteSpec : IDisposable
 {
     private static readonly string Base = Path.Combine(Path.GetTempPath(), "koan-local-route-spec");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(Base)) Directory.Delete(Base, recursive: true);
+    }
 
     [Theory]
     [InlineData(null)]

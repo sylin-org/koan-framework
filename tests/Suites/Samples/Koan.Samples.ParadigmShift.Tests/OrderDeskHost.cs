@@ -44,7 +44,7 @@ public sealed class OrderDeskHost : IAsyncDisposable
 
     public static async Task<OrderDeskHost> Start(CancellationToken ct)
     {
-        var root = Path.Combine(Path.GetTempPath(), "koan-paradigm-shift-tests", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "koan-paradigm-shift-tests-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
         var desk = new OrderDeskHost(root);
 

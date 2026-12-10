@@ -4,6 +4,7 @@ using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Analytics;
 using Koan.Data.SoftDelete;
 using Koan.Testing.Integration;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
@@ -15,6 +16,7 @@ namespace Koan.Data.Analytics.Tests.Specs;
 /// </summary>
 public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDisposable
 {
+    private readonly KoanTestFolder _temp = new();
     [SoftDelete]
     public sealed class ScopedProbe : Entity
     {
@@ -27,11 +29,12 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
     public async ValueTask DisposeAsync()
     {
         if (_host is not null) await _host.DisposeAsync();
+        _temp.Dispose();
     }
 
     private async Task<IServiceProvider> BootAndSeed(Action declare, string tag)
     {
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-scope-{tag}.duckdb");
+        var materialization = _temp.File($"koan-scope-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
         var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")

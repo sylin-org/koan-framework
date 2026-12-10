@@ -5,6 +5,7 @@ using Koan.Data.Core.Commands;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Saturation.Specs;
 
@@ -99,7 +100,7 @@ public sealed class SqliteCommandCostSpec(SqliteFixture fixture, ITestOutputHelp
         {
             SqliteConnection.ClearAllPools();
             foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 }

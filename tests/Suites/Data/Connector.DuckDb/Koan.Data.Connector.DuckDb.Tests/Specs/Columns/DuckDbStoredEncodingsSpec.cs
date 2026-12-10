@@ -5,6 +5,7 @@ using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.AdapterSurface.TestKit;
 using Koan.Testing.Integration;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs.Columns;
 
@@ -150,7 +151,7 @@ public sealed class DuckDbStoredEncodingsSpec
         foreach (var suffix in new[] { "", ".wal" })
         {
             var p = dbPath + suffix;
-            if (File.Exists(p)) File.Delete(p);
+            KoanTestFolder.DeleteDatabase(p);
         }
     }
 

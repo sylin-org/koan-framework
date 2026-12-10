@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Koan.Testing.Shared;
+using Microsoft.Data.Sqlite;
 
 namespace Koan.Tests.Cache.CrossEngine.Specs;
 
@@ -14,7 +16,7 @@ namespace Koan.Tests.Cache.CrossEngine.Specs;
 /// <c>LocalProvider</c> pin and the database path. No service-collection wiring, no manual
 /// <c>Initialize(...)</c>. This is the Reference = Intent contract under test.
 /// </remarks>
-public sealed class SqliteEngineSpec : CrossEngineCacheBehaviorSpecBase, IDisposable
+public sealed class SqliteEngineSpec : CrossEngineCacheBehaviorSpecBase
 {
     private readonly string _databasePath = Path.Combine(
         Path.GetTempPath(),
@@ -27,8 +29,11 @@ public sealed class SqliteEngineSpec : CrossEngineCacheBehaviorSpecBase, IDispos
         yield return ("Koan:Cache:Adapters:Sqlite:DatabasePath", _databasePath);
     }
 
-    public void Dispose()
+    // The conformance base is IAsyncLifetime, and xunit disposes through DisposeAsync alone: the host goes first, then the file.
+    public override async ValueTask DisposeAsync()
     {
-        if (File.Exists(_databasePath)) File.Delete(_databasePath);
+        await base.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        KoanTestFolder.DeleteDatabase(_databasePath);
     }
 }

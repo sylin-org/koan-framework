@@ -3,6 +3,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -52,7 +53,7 @@ public sealed class SqliteConcurrentIndexProvisioningSpec
     {
         SqliteConnection.ClearAllPools();
         foreach (var path in new[] { file, file + "-wal", file + "-shm", file + "-journal" })
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
     }
 
     [Fact(DisplayName = "Sqlite: an index another replica creates mid-provisioning is found, not created twice")]

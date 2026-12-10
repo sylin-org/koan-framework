@@ -3,6 +3,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -73,7 +74,7 @@ public sealed class SqliteConcurrentAddColumnSpec
     {
         SqliteConnection.ClearAllPools();
         foreach (var path in new[] { file, file + "-wal", file + "-shm", file + "-journal" })
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
     }
 
     [Fact(DisplayName = "Sqlite: a column another replica adds mid-provisioning is found, not added twice")]

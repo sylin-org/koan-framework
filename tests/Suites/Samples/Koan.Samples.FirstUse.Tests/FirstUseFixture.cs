@@ -13,8 +13,7 @@ public sealed class FirstUseFixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
-        "koan-first-use-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-first-use-tests-" + Guid.NewGuid().ToString("N"));
     private IHost? _host;
 
     public IServiceProvider Services => _host?.Services ?? throw new InvalidOperationException("Host not started.");

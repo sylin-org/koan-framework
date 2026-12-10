@@ -30,7 +30,7 @@ public sealed class SqliteVecConformance(SqliteVecTestFactory fixture, ITestOutp
 
     protected override IReadOnlyDictionary<string, string?> SettingsForBoot()
     {
-        _root ??= Path.Combine(Path.GetTempPath(), "koan-sqlitevec-conformance", Guid.NewGuid().ToString("N"));
+        _root ??= Path.Combine(Path.GetTempPath(), "koan-sqlitevec-conformance-" + Guid.NewGuid().ToString("N"));
         _externalPath ??= Path.Combine(_root, "external-missing.db");
         var database = Path.Combine(_root, "vectors.db");
 
@@ -68,9 +68,11 @@ public sealed class SqliteVecConformance(SqliteVecTestFactory fixture, ITestOutp
         });
     }
 
-    private static string UnreachableAnchorFile()
+    private string? _anchorRoot;
+
+    private string UnreachableAnchorFile()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf");
+        var dir = _anchorRoot ??= Path.Combine(Path.GetTempPath(), "koan-aodb-conf-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var anchor = Path.Combine(dir, "sqlitevec-unreachable-anchor.txt");
         if (!File.Exists(anchor)) File.WriteAllText(anchor, "anchor");
@@ -81,6 +83,7 @@ public sealed class SqliteVecConformance(SqliteVecTestFactory fixture, ITestOutp
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         if (_root is not null && Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        if (_anchorRoot is not null && Directory.Exists(_anchorRoot)) Directory.Delete(_anchorRoot, recursive: true);
         await ValueTask.CompletedTask;
     }
 

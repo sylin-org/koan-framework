@@ -21,7 +21,7 @@ namespace Koan.Storage.Connector.Local.Tests;
 /// </summary>
 public sealed class ReplicaConvergenceSpec : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-replica-converge", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-replica-converge-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly List<AdapterGraph> _graphs = [];
     private readonly LocalStorageProvider _durableStore;

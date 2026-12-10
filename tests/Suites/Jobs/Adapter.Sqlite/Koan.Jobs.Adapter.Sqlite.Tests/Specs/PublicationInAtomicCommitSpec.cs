@@ -10,6 +10,7 @@ using Koan.Data.Core.Transactions;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
@@ -63,7 +64,7 @@ public sealed class PublicationInAtomicCommitSpec
     {
         SqliteConnection.ClearAllPools();
         foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     private static string NewPath() => Path.Combine(Path.GetTempPath(), $"koan-jobs-atomic-{Guid.NewGuid():n}.db");

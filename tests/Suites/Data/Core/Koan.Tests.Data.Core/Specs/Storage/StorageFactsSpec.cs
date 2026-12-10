@@ -21,7 +21,7 @@ public sealed class StorageFactsSpec
     [Fact]
     public async Task Non_default_decisions_are_facts_and_the_default_is_silent()
     {
-        var root = Path.Combine(Path.GetTempPath(), "Koan-StorageFacts", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "Koan-StorageFacts-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
         try
         {

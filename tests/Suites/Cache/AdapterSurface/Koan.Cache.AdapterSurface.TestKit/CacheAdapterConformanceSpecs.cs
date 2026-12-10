@@ -62,7 +62,7 @@ public abstract class CacheAdapterConformanceSpecs : AdapterConformance, IAsyncL
             $"the cell must elect '{Provider}' as a tier, so a write through the client reaches it");
     }
 
-    public async ValueTask DisposeAsync()
+    public virtual async ValueTask DisposeAsync()
     {
         if (_lifetime is not null) await _lifetime.DisposeAsync().ConfigureAwait(false);
     }

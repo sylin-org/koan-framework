@@ -8,6 +8,7 @@ using DuckDB.NET.Data;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
@@ -51,7 +52,7 @@ public sealed class DuckDbConfigurationTruthSpec
         }
         finally
         {
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 
@@ -84,7 +85,7 @@ public sealed class DuckDbConfigurationTruthSpec
         }
         finally
         {
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 
@@ -175,8 +176,8 @@ public sealed class DuckDbConfigurationTruthSpec
         }
         finally
         {
-            if (File.Exists(duckdbPath)) File.Delete(duckdbPath);
-            if (File.Exists(foreignPath)) File.Delete(foreignPath);
+            KoanTestFolder.DeleteDatabase(duckdbPath);
+            KoanTestFolder.DeleteDatabase(foreignPath);
         }
     }
 

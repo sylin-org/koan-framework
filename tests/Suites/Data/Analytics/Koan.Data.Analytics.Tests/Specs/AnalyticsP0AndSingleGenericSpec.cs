@@ -11,16 +11,19 @@ using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
 public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAsyncDisposable
 {
+    private readonly KoanTestFolder _temp = new();
     private IntegrationHost? _host;
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null) await _host.DisposeAsync();
+        _temp.Dispose();
     }
 
     public sealed class IntKeyProbe : Entity<int>
@@ -44,7 +47,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
 
     private async Task<IServiceProvider> Boot(string tag, Action declare)
     {
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-p0-{tag}.duckdb");
+        var materialization = _temp.File($"koan-p0-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
 
         var host = await KoanIntegrationHost.Configure()

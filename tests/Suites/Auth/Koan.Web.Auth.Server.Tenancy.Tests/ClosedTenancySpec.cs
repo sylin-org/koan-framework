@@ -15,6 +15,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Web.Auth.Server.Tenancy.Tests;
 
@@ -22,8 +23,12 @@ namespace Koan.Web.Auth.Server.Tenancy.Tests;
 /// The authorization server under a Closed tenancy posture (SEC-0033): it starts with no tenant in scope, its protocol rows
 /// are the host's, and its sweep reaches a person's expired rows in every tenant.
 /// </summary>
-public sealed class ClosedTenancySpec
+public sealed class ClosedTenancySpec : IDisposable
 {
+    private readonly KoanTestFolder _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
     private static async Task<IHost> Boot(string environment, string database)
     {
         var host = Host.CreateDefaultBuilder()
@@ -53,7 +58,7 @@ public sealed class ClosedTenancySpec
         return host;
     }
 
-    private static string Database() => Path.Combine(Path.GetTempPath(), $"koan-auth-tenancy-{Guid.NewGuid():n}.db");
+    private string Database() => _temp.File($"koan-auth-tenancy-{Guid.NewGuid():n}.db");
 
     [Fact(DisplayName = "The server starts with no tenant in scope, on a persisted signing key the next start reads back")]
     public async Task Starts_on_a_persisted_key()

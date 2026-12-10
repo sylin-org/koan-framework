@@ -13,6 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Identity.Web.Tests;
 
@@ -67,7 +68,7 @@ public sealed class ImpersonationApprovalSpec
         }
         finally
         {
-            if (File.Exists(database)) File.Delete(database);
+            KoanTestFolder.DeleteDatabase(database);
         }
     }
 

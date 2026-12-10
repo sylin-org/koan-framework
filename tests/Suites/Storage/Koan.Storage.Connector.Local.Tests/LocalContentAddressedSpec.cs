@@ -18,7 +18,7 @@ namespace Koan.Storage.Connector.Local.Tests;
 /// </summary>
 public sealed class LocalContentAddressedSpec : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-local-cas", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-local-cas-" + Guid.NewGuid().ToString("N"));
     private readonly LocalStorageProvider _store;
 
     public LocalContentAddressedSpec()

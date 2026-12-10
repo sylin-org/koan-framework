@@ -2,6 +2,7 @@ using Koan.Core;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
@@ -14,12 +15,11 @@ public sealed class DuckDbConditionalReplaceSpec
     [Fact]
     public async Task A_guard_on_a_stored_member_replaces_the_matching_row_and_refuses_a_changed_one()
     {
-        var folder = Path.Combine(Path.GetTempPath(), $"koan-duckdb-cas-{Guid.CreateVersion7():n}");
-        Directory.CreateDirectory(folder);
+        using var folder = new KoanTestFolder("koan-duckdb-cas");
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "duckdb")
-            .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={Path.Combine(folder, "main.duckdb")}")
+            .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={folder.File("main.duckdb")}")
             .ConfigureServices(services => services.AddKoan())
             .Start(TestContext.Current.CancellationToken);
         var row = await new Revisioned { Revision = "first", Text = "original" }.Save();

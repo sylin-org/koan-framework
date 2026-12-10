@@ -29,6 +29,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Mcp.Verbs.Tests;
 
@@ -181,7 +182,7 @@ public class ForumFixture : IAsyncLifetime, IKoanHostFixture
 
         SqliteConnection.ClearAllPools();
         foreach (var file in new[] { _path, _path + "-wal", _path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     public IDisposable App() => AppHost.PushScope(Services);

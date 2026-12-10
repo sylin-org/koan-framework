@@ -7,6 +7,7 @@ using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
@@ -15,8 +16,12 @@ namespace Koan.Data.Analytics.Tests.Specs;
 /// and the generic results door runs any of them bounded by N — while refusing questions that belong
 /// to another entity (and recording unknown asks as coverage gaps).
 /// </summary>
-public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
+public sealed class AnalyticsControllerSpec(SqliteFixture fixture) : IDisposable
 {
+    private readonly KoanTestFolder _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
     private sealed class ProbeAnalyticsController : AnalyticsController<AnalyticsProbe, string>;
 
     private static ProbeAnalyticsController ControllerFor(IServiceProvider services)
@@ -116,7 +121,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
     {
         var tag = "ctl-mat-" + Guid.CreateVersion7().ToString("N")[..10];
 
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-ctl-mat-{Guid.CreateVersion7():N}.duckdb");
+        var materialization = _temp.File($"koan-ctl-mat-{Guid.CreateVersion7():N}.duckdb");
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")

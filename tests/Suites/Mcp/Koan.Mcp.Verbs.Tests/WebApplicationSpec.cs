@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Mcp.Verbs.Tests;
 
@@ -47,7 +48,7 @@ public sealed class WebApplicationSpec
         finally
         {
             foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 }

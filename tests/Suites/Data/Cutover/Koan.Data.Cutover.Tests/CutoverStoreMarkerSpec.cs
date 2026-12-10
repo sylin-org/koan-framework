@@ -111,7 +111,7 @@ public sealed class CutoverStoreMarkerSpec
     {
         internal static Paths Create()
         {
-            var root = Path.Combine(Path.GetTempPath(), "koan-cutover-marker", Guid.CreateVersion7().ToString("n"));
+            var root = Path.Combine(Path.GetTempPath(), "koan-cutover-marker-" + Guid.CreateVersion7().ToString("n"));
             Directory.CreateDirectory(root);
             return new Paths(
                 root,

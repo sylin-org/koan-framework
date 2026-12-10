@@ -3,6 +3,7 @@ using Koan.Data.Core.Transfers;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -182,7 +183,7 @@ public sealed class SqliteStoreMarkerSpec
             await host.DisposeAsync();
             SqliteConnection.ClearAllPools();
             foreach (var file in files.Append(primary).Append(shared))
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 }

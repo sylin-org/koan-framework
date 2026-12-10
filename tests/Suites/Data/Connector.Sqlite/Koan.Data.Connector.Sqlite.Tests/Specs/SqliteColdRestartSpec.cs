@@ -2,6 +2,7 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.AdapterSurface.TestKit;
 using Koan.Testing.Integration;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -43,7 +44,7 @@ public sealed class SqliteColdRestartSpec
         }
         finally
         {
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 

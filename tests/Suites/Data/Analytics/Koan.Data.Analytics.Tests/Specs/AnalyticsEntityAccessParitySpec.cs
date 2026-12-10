@@ -11,6 +11,7 @@ using Koan.Web.Hooks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
@@ -19,8 +20,12 @@ namespace Koan.Data.Analytics.Tests.Specs;
 /// isolation across <see cref="AnalyticsController{TEntity}"/>, <see cref="AnalyticsCatalogController"/>, and
 /// <see cref="AnalyticsAskOptions.Filter"/>, bypassing shared materialized projections whenever a caller scope applies.
 /// </summary>
-public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
+public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture) : IDisposable
 {
+    private readonly KoanTestFolder _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
     public sealed class ScopedAnalyticsRow : Entity
     {
         public string Owner { get; set; } = "";
@@ -90,7 +95,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
         var tag = "askfilter-" + Guid.CreateVersion7().ToString("N")[..10];
         Koan.Data.Analytics.Recipes.AnalyticsQuestion<ScopedAnalyticsRow, string> question = null!;
 
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-sec-anl-{Guid.CreateVersion7():N}.duckdb");
+        var materialization = _temp.File($"koan-sec-anl-{Guid.CreateVersion7():N}.duckdb");
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
@@ -136,7 +141,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
         var recipe = $"sec-{tag}-mat";
         Koan.Data.Analytics.Recipes.AnalyticsQuestion<ScopedAnalyticsRow, string> question = null!;
 
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-ctl-sec-{Guid.CreateVersion7():N}.duckdb");
+        var materialization = _temp.File($"koan-ctl-sec-{Guid.CreateVersion7():N}.duckdb");
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")

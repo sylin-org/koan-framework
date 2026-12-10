@@ -9,6 +9,7 @@ using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Identity.Sqlite.Tests;
 
@@ -35,7 +36,7 @@ public sealed class AuditChainHoldSpec
     {
         SqliteConnection.ClearAllPools();
         foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     [Fact]

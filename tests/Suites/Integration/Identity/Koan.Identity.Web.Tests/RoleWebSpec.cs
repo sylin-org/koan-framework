@@ -14,6 +14,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Identity.Web.Tests;
 
@@ -67,7 +68,7 @@ public sealed class RoleWebSpec
             bag.Should().Contain(key).And.Contain("global:topic_read").And.Contain("authenticated");
             (await client.GetAsync("/api/identity/roles")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
-        finally { if (File.Exists(database)) File.Delete(database); }
+        finally { KoanTestFolder.DeleteDatabase(database); }
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class RoleWebSpec
             full.StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await full.Content.ReadAsStringAsync()).Should().Contain("MaxRolesPerPerson").And.Contain("Remove one of their roles, or raise the bound");
         }
-        finally { if (File.Exists(database)) File.Delete(database); }
+        finally { KoanTestFolder.DeleteDatabase(database); }
     }
 
     [Fact]
@@ -142,7 +143,7 @@ public sealed class RoleWebSpec
             (await client.DeleteAsync($"/api/identity/overwrites/person/person:web{query}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await client.GetStringAsync($"/api/identity/overwrites{query}")).Should().NotContain("person:web");
         }
-        finally { if (File.Exists(database)) File.Delete(database); }
+        finally { KoanTestFolder.DeleteDatabase(database); }
     }
 
     [Fact]
@@ -205,7 +206,7 @@ public sealed class RoleWebSpec
             (await client.PutAsJsonAsync("/api/identity/roles/role:flat", new { name = "Flat", permissions = Array.Empty<string>() }))
                 .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
-        finally { if (File.Exists(database)) File.Delete(database); }
+        finally { KoanTestFolder.DeleteDatabase(database); }
     }
 
     private static async Task Administer(IHost host, string person)

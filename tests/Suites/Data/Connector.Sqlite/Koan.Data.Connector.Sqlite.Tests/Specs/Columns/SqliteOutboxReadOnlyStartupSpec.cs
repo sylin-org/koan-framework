@@ -3,6 +3,7 @@ using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Sources;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 
@@ -41,7 +42,7 @@ public sealed class SqliteOutboxReadOnlyStartupSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath)) File.Delete(dbPath);
+            KoanTestFolder.DeleteDatabase(dbPath);
         }
     }
 

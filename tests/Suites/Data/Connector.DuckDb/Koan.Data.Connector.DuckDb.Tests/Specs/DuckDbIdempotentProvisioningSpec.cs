@@ -4,6 +4,7 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
@@ -150,7 +151,7 @@ public sealed class DuckDbIdempotentProvisioningSpec
     private static void Delete(string path)
     {
         foreach (var file in new[] { path, path + ".wal" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     private sealed class IdempotentProbe : Entity

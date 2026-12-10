@@ -7,8 +7,7 @@ public sealed class GeneratedOutputVerifierTests : IDisposable
 {
     private readonly string root = Path.Combine(
         Path.GetTempPath(),
-        "koan-generated-output-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-generated-output-tests-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void AcceptsAnExactGeneratedMarkdownProjection()

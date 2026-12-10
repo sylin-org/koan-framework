@@ -190,7 +190,7 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
     {
         internal static TestPaths Create()
         {
-            var root = Path.Combine(Path.GetTempPath(), "koan-data-cutover-cross-provider", Guid.CreateVersion7().ToString("n"));
+            var root = Path.Combine(Path.GetTempPath(), "koan-data-cutover-cross-provider-" + Guid.CreateVersion7().ToString("n"));
             Directory.CreateDirectory(root);
             return new TestPaths(
                 root,

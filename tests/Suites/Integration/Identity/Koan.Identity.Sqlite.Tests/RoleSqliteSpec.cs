@@ -10,6 +10,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Identity.Sqlite.Tests;
 
@@ -29,7 +30,7 @@ public sealed class RoleSqliteSpec
             bag.Tokens.Should().Contain(["group:sqlite", "global:topic_read"]);
             (await roles.Get("group:sqlite"))!.Metadata["color"].Should().Be("green");
         }
-        finally { if (File.Exists(path)) File.Delete(path); }
+        finally { KoanTestFolder.DeleteDatabase(path); }
     }
 
     [Fact] public async Task A_role_change_inside_an_atomic_scope_refuses_before_any_write_and_after_commit_the_bag_is_correct()
@@ -57,7 +58,7 @@ public sealed class RoleSqliteSpec
             await roles.Add("role:tx", "person:tx");
             (await roles.Bag("person:tx", true)).Tokens.Should().Contain(["role:tx", "global:tx"]);
         }
-        finally { if (File.Exists(path)) File.Delete(path); }
+        finally { KoanTestFolder.DeleteDatabase(path); }
     }
 
     [Fact] public async Task Sqlite_round_trips_an_overwrite_and_its_resolution()
@@ -84,7 +85,7 @@ public sealed class RoleSqliteSpec
             here.Holds("global:post").Should().BeFalse();
             here.Explain("global:post").ContributingFacts.Should().ContainSingle().Which.Subject.Should().Be("role:guest");
         }
-        finally { if (File.Exists(path)) File.Delete(path); }
+        finally { KoanTestFolder.DeleteDatabase(path); }
     }
 
     /// <summary>

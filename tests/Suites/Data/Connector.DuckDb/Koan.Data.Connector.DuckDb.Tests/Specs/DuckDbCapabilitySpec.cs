@@ -3,6 +3,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
@@ -12,14 +13,20 @@ namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 /// fail-closed), the read-only posture (read yes, write refuses, missing never creates), and file
 /// hygiene as evidence (a clean stop leaves no WAL — "back up the app = copy the file").
 /// </summary>
-public sealed class DuckDbCapabilitySpec
+public sealed class DuckDbCapabilitySpec : IDisposable
 {
+    private readonly KoanTestFolder _folder = new("koan-duckdb-cap");
+
+    public void Dispose() => _folder.Dispose();
+
+    private string TempDir(string label) => _folder.File(label);
+
     [Theory]
     [InlineData("")]
     [InlineData("Engine:")]
     public async Task Declared_extension_options_bind_even_with_a_warm_extension_cache(string prefix)
     {
-        await using var host = await Boot(Path.Combine(TempDir("options"), "main.duckdb"))
+        await using var host = await Boot(_folder.File("options.duckdb"))
             .WithSetting($"Koan:Data:DuckDb:{prefix}AutoInstallExtensions", "true")
             .WithSetting($"Koan:Data:DuckDb:{prefix}ExtensionDirectory", ".koan/test-extensions")
             .Start();
@@ -31,7 +38,7 @@ public sealed class DuckDbCapabilitySpec
     [Fact]
     public async Task It_declares_and_executes_mutation_outcomes_through_relational_store()
     {
-        await using var host = await Boot(Path.Combine(TempDir("outcomes"), "main.duckdb")).Start();
+        await using var host = await Boot(_folder.File("outcomes.duckdb")).Start();
         var repository = host.Services.GetRequiredService<Koan.Data.Core.IDataService>().GetRepository<OutcomeProbe, string>();
 
         Koan.Data.Abstractions.Capabilities.DataCapabilities.For(repository, repository.GetType().Name)
@@ -46,9 +53,6 @@ public sealed class DuckDbCapabilitySpec
     }
 
     public sealed class OutcomeProbe : Entity;
-
-    private static string TempDir(string label) =>
-        Path.Combine(Path.GetTempPath(), $"koan-duckdb-cap-{label}-{Guid.CreateVersion7():n}");
 
     private static KoanIntegrationHost.Builder Boot(string dataPath, string? extraKey = null, string? extraValue = null) =>
         KoanIntegrationHost.Configure()

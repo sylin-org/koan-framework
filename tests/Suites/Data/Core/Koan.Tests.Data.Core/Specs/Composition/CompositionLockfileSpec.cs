@@ -19,7 +19,7 @@ public class CompositionLockfileSpec
     [Fact]
     public async Task Resolved_twin_contains_known_module_and_data_election()
     {
-        var root = Path.Combine(Path.GetTempPath(), "Koan-Composition", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "Koan-Composition-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
         try
         {

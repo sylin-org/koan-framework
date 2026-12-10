@@ -28,7 +28,7 @@ internal sealed class ConsoleHostFixture : IAsyncDisposable
 
     public static async Task<ConsoleHostFixture> Create()
     {
-        var root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy-Web", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy-Web-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
 
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)

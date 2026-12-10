@@ -33,7 +33,7 @@ public sealed class StreamChangesControllerGateSpec
     [Fact]
     public async Task A_controller_authorize_declaration_closes_its_stream_to_an_anonymous_caller()
     {
-        var dbRoot = Path.Combine(Path.GetTempPath(), "Koan-WebSse-Tests", Guid.NewGuid().ToString("n"));
+        var dbRoot = Path.Combine(Path.GetTempPath(), "Koan-WebSse-Tests-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(dbRoot);
         try
         {

@@ -9,6 +9,7 @@ using Koan.Web.Hooks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
@@ -17,8 +18,12 @@ namespace Koan.Data.Analytics.Tests.Specs;
 /// the right action, so the caller's own answer (refusal, absence from the catalog, a scope on the live answer) is the
 /// Entity's, not a copy of its ladder.
 /// </summary>
-public sealed class AnalyticsAdmissionSpec(SqliteFixture fixture)
+public sealed class AnalyticsAdmissionSpec(SqliteFixture fixture) : IDisposable
 {
+    private readonly KoanTestFolder _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
     public sealed class AdmittedRow : Entity
     {
         public string Owner { get; set; } = "";
@@ -77,7 +82,7 @@ public sealed class AnalyticsAdmissionSpec(SqliteFixture fixture)
     {
         var tag = "adm-" + Guid.CreateVersion7().ToString("N")[..10];
         var recipe = $"sec-{tag}-mat";
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-adm-{Guid.CreateVersion7():N}.duckdb");
+        var materialization = _temp.File($"koan-adm-{Guid.CreateVersion7():N}.duckdb");
         var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")

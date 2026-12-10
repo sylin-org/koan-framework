@@ -18,7 +18,7 @@ namespace Koan.Storage.Connector.Local.Tests;
 /// </summary>
 public sealed class ReplicatedLocalConformance : StorageProviderConformance
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-replica-kit", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-replica-kit-" + Guid.NewGuid().ToString("N"));
 
     protected override string Store => LocalDurable.StoreName;
 

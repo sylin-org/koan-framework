@@ -18,8 +18,7 @@ public sealed class GardenCoopC03Fixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
-        "koan-gardencoop-c03-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-gardencoop-c03-tests-" + Guid.NewGuid().ToString("N"));
     private IHost? _host;
 
     public string DatabasePath => Path.Combine(_dataDirectory, "gardencoop-c03.db");

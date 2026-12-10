@@ -20,7 +20,7 @@ public sealed class CustomerCanonGoldenPathSpec
     [Fact]
     public async Task Messy_arrivals_converge_and_invalid_input_never_becomes_canonical()
     {
-        var root = Path.Combine(Path.GetTempPath(), "customer-canon", Guid.NewGuid().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "customer-canon-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(root);
 
         try

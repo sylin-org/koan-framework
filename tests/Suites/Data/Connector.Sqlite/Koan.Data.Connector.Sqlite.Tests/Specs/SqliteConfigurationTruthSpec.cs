@@ -8,6 +8,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -54,7 +55,7 @@ public sealed class SqliteConfigurationTruthSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 
@@ -88,7 +89,7 @@ public sealed class SqliteConfigurationTruthSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 
@@ -179,8 +180,8 @@ public sealed class SqliteConfigurationTruthSpec
         }
         finally
         {
-            if (File.Exists(sqlitePath)) File.Delete(sqlitePath);
-            if (File.Exists(foreignPath)) File.Delete(foreignPath);
+            KoanTestFolder.DeleteDatabase(sqlitePath);
+            KoanTestFolder.DeleteDatabase(foreignPath);
         }
     }
 

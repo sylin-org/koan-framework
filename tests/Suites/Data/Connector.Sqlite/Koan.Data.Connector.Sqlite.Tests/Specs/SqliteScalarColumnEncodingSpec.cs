@@ -2,6 +2,7 @@ using Koan.Core;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -49,7 +50,7 @@ public sealed class SqliteScalarColumnEncodingSpec(SqliteFixture fixture) : ICla
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 
@@ -77,7 +78,7 @@ public sealed class SqliteScalarColumnEncodingSpec(SqliteFixture fixture) : ICla
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 

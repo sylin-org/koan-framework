@@ -3,6 +3,7 @@ using Koan.Data.Abstractions.Sources;
 using Koan.Testing.Integration;
 using DuckDB.NET.Data;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
@@ -38,7 +39,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
         }
         finally
         {
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 

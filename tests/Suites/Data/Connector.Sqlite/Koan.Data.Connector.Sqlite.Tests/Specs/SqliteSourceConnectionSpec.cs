@@ -1,6 +1,7 @@
 using Koan.Core;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -66,7 +67,7 @@ public sealed class SqliteSourceConnectionSpec
         {
             await host.DisposeAsync();
             SqliteConnection.ClearAllPools();
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
         }
     }
 }

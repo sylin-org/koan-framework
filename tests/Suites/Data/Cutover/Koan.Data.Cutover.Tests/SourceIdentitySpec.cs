@@ -279,7 +279,7 @@ public sealed class SourceIdentitySpec
     {
         internal static TestPaths Create()
         {
-            var root = Path.Combine(Path.GetTempPath(), "koan-data-identity", Guid.CreateVersion7().ToString("n"));
+            var root = Path.Combine(Path.GetTempPath(), "koan-data-identity-" + Guid.CreateVersion7().ToString("n"));
             Directory.CreateDirectory(root);
             return new TestPaths(
                 root,

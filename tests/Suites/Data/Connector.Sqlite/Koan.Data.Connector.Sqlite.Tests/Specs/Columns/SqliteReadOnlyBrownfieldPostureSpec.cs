@@ -4,6 +4,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Sources;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 
@@ -90,7 +91,7 @@ public sealed class SqliteReadOnlyBrownfieldPostureSpec
         {
             SqliteConnection.ClearAllPools();
             foreach (var file in new[] { dbPath, dbPath + "-wal", dbPath + "-shm", dbPath + "-journal" })
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 

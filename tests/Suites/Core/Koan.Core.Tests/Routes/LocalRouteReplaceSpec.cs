@@ -11,7 +11,7 @@ namespace Koan.Core.Tests.Routes;
 public sealed class LocalRouteReplaceSpec : IDisposable
 {
     private readonly string _directory = Directory.CreateDirectory(
-        Path.Combine(Path.GetTempPath(), "koan-local-route-replace", Guid.NewGuid().ToString("N"))).FullName;
+        Path.Combine(Path.GetTempPath(), "koan-local-route-replace-" + Guid.NewGuid().ToString("N"))).FullName;
 
     private string Target => Path.Combine(_directory, "target.bin");
 

@@ -7,6 +7,8 @@ using Koan.Data.Vector.Abstractions;
 using Koan.Testing.Integration;
 using Koan.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Tenancy.Tests.Support;
 
@@ -39,7 +41,7 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
         bool withLocalStorage = false,
         Action? configureDeclarations = null)
     {
-        var root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
 
         // SQLite is the no-Docker adapter that supports row-scoped isolation — tenancy needs
@@ -107,7 +109,18 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
         if (configureServices is not null)
             builder.ConfigureServices(configureServices);
 
-        var host = await builder.Start().ConfigureAwait(false);
+        IntegrationHost host;
+        try
+        {
+            host = await builder.Start().ConfigureAwait(false);
+        }
+        catch
+        {
+            // A host the boot refuses (a guard test expects that) owns no fixture to dispose: its folder goes with it.
+            SqliteConnection.ClearAllPools();
+            KoanTestFolder.Remove(root);
+            throw;
+        }
 
         AppHost.Bind(host.Services);
 
@@ -131,17 +144,8 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
     {
 
         await _host.DisposeAsync().ConfigureAwait(false);
+        SqliteConnection.ClearAllPools();
 
-        try
-        {
-            if (Directory.Exists(_rootPath))
-            {
-                Directory.Delete(_rootPath, recursive: true);
-            }
-        }
-        catch
-        {
-            // best effort cleanup
-        }
+        KoanTestFolder.Remove(_rootPath);
     }
 }

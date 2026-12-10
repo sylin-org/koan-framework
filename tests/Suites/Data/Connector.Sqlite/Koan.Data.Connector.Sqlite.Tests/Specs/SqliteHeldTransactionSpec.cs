@@ -15,6 +15,7 @@ using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using KoanData = Koan.Data.Core.Data;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -73,7 +74,10 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
     {
         SqliteConnection.ClearAllPools();
         foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
+        // A contender process's content root (HeldContender) sits beside the database.
+        foreach (var contender in Directory.GetDirectories(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".contender-*"))
+            KoanTestFolder.Remove(contender);
     }
 
     /// <summary>What a connection outside the hold reads, with the same bound any writer has.</summary>

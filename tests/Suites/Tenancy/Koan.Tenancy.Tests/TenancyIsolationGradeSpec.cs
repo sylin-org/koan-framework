@@ -72,7 +72,7 @@ public sealed class TenancyIsolationGradeSpec
     [Fact]
     public async Task Physical_isolation_grade_routes_tenants_to_distinct_named_sources_and_fails_closed_for_unconfigured_tenant()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "Koan-Tenancy-Physical", Guid.CreateVersion7().ToString("n"));
+        var tempRoot = Path.Combine(Path.GetTempPath(), "Koan-Tenancy-Physical-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(tempRoot);
         var acmeDb = Path.Combine(tempRoot, "acme.db");
         var globexDb = Path.Combine(tempRoot, "globex.db");

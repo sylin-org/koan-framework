@@ -4,6 +4,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AdapterSurface.TestKit;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core.Routing;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs.Columns;
 
@@ -75,7 +76,7 @@ public sealed class DuckDbColumnsFilterConvergenceSpec(DuckDbFixture fixture, IT
             foreach (var suffix in new[] { "", ".wal" })
             {
                 var p = dbPath + suffix;
-                if (File.Exists(p)) File.Delete(p);
+                KoanTestFolder.DeleteDatabase(p);
             }
         }
     }

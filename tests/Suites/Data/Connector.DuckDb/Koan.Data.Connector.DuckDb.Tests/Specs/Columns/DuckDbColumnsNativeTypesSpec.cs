@@ -7,6 +7,7 @@ using Koan.Data.AdapterSurface.TestKit;
 using Koan.Data.Core.Sorting;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs.Columns;
 
@@ -137,7 +138,7 @@ public sealed class DuckDbColumnsNativeTypesSpec
             foreach (var suffix in new[] { "", ".wal" })
             {
                 var p = dbPath + suffix;
-                if (File.Exists(p)) File.Delete(p);
+                KoanTestFolder.DeleteDatabase(p);
             }
         }
     }

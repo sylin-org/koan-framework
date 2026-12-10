@@ -129,7 +129,10 @@ public sealed class CachePillarBootstrapSpec(RedisFixture redis, ITestOutputHelp
         public string Path { get; }
         public void Dispose()
         {
-            try { if (File.Exists(Path)) File.Delete(Path); } catch { /* best-effort */ }
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                try { if (File.Exists(Path + suffix)) File.Delete(Path + suffix); } catch { /* best-effort */ }
+            }
         }
     }
 }

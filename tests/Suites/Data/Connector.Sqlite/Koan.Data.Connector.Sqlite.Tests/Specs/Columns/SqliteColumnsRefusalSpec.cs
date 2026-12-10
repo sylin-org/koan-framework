@@ -11,6 +11,7 @@ using Koan.Data.Relational.Orchestration;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 
@@ -57,8 +58,8 @@ public sealed class SqliteColumnsRefusalSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(existingDb)) File.Delete(existingDb);
-            if (File.Exists(missingDb)) File.Delete(missingDb);
+            KoanTestFolder.DeleteDatabase(existingDb);
+            KoanTestFolder.DeleteDatabase(missingDb);
         }
     }
 
@@ -173,7 +174,7 @@ public sealed class SqliteColumnsRefusalSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath)) File.Delete(dbPath);
+            KoanTestFolder.DeleteDatabase(dbPath);
         }
     }
 

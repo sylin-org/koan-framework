@@ -9,8 +9,7 @@ public sealed class PackageQualityCompilerTests : IDisposable
 {
     private readonly string root = Path.Combine(
         Path.GetTempPath(),
-        "koan-package-quality-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-package-quality-tests-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void DerivesRolesAndKeepsPureContractsProportional()

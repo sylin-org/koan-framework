@@ -22,7 +22,7 @@ public class LocalStorageProviderTests : IDisposable
 
     public LocalStorageProviderTests()
     {
-        _testBasePath = Path.Combine(Path.GetTempPath(), "koan-local-storage-tests", Guid.NewGuid().ToString("N"));
+        _testBasePath = Path.Combine(Path.GetTempPath(), "koan-local-storage-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_testBasePath);
 
         _options = new LocalStorageOptions { BasePath = _testBasePath };

@@ -8,6 +8,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -122,7 +123,7 @@ public sealed class DictionaryPathFilterAndColumnsInvestigateSpec
     }
 
     private static string TempDb() => Path.Combine(Path.GetTempPath(), $"koan-sqlite-v4a-{Guid.CreateVersion7():n}.db");
-    private static void Cleanup(string dbPath) { SqliteConnection.ClearAllPools(); if (File.Exists(dbPath)) File.Delete(dbPath); }
+    private static void Cleanup(string dbPath) { SqliteConnection.ClearAllPools(); KoanTestFolder.DeleteDatabase(dbPath); }
 
     private static Task<IntegrationHost> StartHost(string cs) =>
         KoanIntegrationHost.Configure()

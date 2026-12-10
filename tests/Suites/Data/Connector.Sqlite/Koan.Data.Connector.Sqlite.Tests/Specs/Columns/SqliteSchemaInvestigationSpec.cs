@@ -5,6 +5,7 @@ using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 
@@ -133,8 +134,8 @@ public sealed class SqliteSchemaInvestigationSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath)) File.Delete(dbPath);
-            if (File.Exists(absentDbPath)) File.Delete(absentDbPath);
+            KoanTestFolder.DeleteDatabase(dbPath);
+            KoanTestFolder.DeleteDatabase(absentDbPath);
         }
     }
 

@@ -7,6 +7,7 @@ using Koan.Testing.Containers;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -15,8 +16,12 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// routed database files and index-drop hook.
 /// </summary>
 public sealed class SqliteConformance(SqliteFixture fixture, ITestOutputHelper output)
-    : RelationalConformance<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>
+    : RelationalConformance<SqliteFixture>(fixture, output), IClassFixture<SqliteFixture>, IDisposable
 {
+    private readonly KoanTestFolder _conf = new("koan-conf");
+
+    public void Dispose() => _conf.Dispose();
+
     private static readonly RelationalFailureSamples SqliteFailures = new(["1555"], ["2067"], ["5", "6"]);
 
     protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/Sqlite"];
@@ -41,9 +46,9 @@ public sealed class SqliteConformance(SqliteFixture fixture, ITestOutputHelper o
             ["Koan:Data:Sqlite:ConnectionString"] = $"Data Source={Path.Combine(UnreachableAnchorFile(), $"p-{port}.db")}",
         });
 
-    private static string UnreachableAnchorFile()
+    private string UnreachableAnchorFile()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf");
+        var dir = _conf.Path;
         Directory.CreateDirectory(dir);
         var anchor = Path.Combine(dir, "sqlite-unreachable-anchor.txt");
         if (!File.Exists(anchor)) File.WriteAllText(anchor, "anchor");
@@ -59,9 +64,9 @@ public sealed class SqliteConformance(SqliteFixture fixture, ITestOutputHelper o
         await command.ExecuteNonQueryAsync();
     }
 
-    private static string ConformanceFile(string slot)
+    private string ConformanceFile(string slot)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf");
+        var dir = _conf.Path;
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, Guid.CreateVersion7().ToString("n") + "-" + slot + ".db");
         return $"Data Source={file}";

@@ -52,7 +52,7 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
 
     private IHost BuildHost()
     {
-        _root ??= Path.Combine(Path.GetTempPath(), "koan-sqlitevec-tests", Guid.NewGuid().ToString("N"));
+        _root ??= Path.Combine(Path.GetTempPath(), "koan-sqlitevec-tests-" + Guid.NewGuid().ToString("N"));
         var connection = $"Data Source={Path.Combine(_root, "vectors.db")};Pooling=False";
         var host = Host.CreateDefaultBuilder()
             .UseEnvironment(Environments.Development)

@@ -5,6 +5,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Relational.Orchestration;
 using Koan.Testing.Integration;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
@@ -207,7 +208,7 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
     private static void DeleteDb(string dbPath)
     {
         foreach (var file in new[] { dbPath, dbPath + ".wal" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     [DataSource(SourceName)]

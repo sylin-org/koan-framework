@@ -18,6 +18,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Koan.Testing.Shared;
 
 namespace Koan.Web.AdapterSurface.Sqlite.Tests;
 
@@ -115,7 +116,7 @@ public sealed class StoredValueRedactionHttpSpec : IAsyncLifetime
 
         SqliteConnection.ClearAllPools();
         foreach (var file in new[] { _path, _path + "-wal", _path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     [Fact]

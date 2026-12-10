@@ -11,6 +11,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Mcp.Verbs.Tests;
 
@@ -70,7 +71,7 @@ public sealed class StoredValueRedactionMcpFixture : ForumFixture, IAsyncLifetim
         await base.DisposeAsync();
         SqliteConnection.ClearAllPools();
         foreach (var file in new[] { _path, _path + "-wal", _path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     /// <summary>Every line any logger of the host writes, with its exception (inner chain included) and its structured values.</summary>

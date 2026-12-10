@@ -425,7 +425,7 @@ public sealed class StreamChangesSseSpec
 
     private static string CreateTempDbRoot()
     {
-        var path = Path.Combine(Path.GetTempPath(), "Koan-WebSse-Tests", Guid.NewGuid().ToString("n"));
+        var path = Path.Combine(Path.GetTempPath(), "Koan-WebSse-Tests-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(path);
         return path;
     }

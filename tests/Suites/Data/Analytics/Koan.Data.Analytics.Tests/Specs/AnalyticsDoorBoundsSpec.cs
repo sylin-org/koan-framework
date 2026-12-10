@@ -8,6 +8,7 @@ using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
@@ -16,8 +17,12 @@ namespace Koan.Data.Analytics.Tests.Specs;
 /// refuses rather than buffering the whole table, text cells a spreadsheet would execute are neutralized, and a
 /// [Privileged] member cannot become a grouped dimension.
 /// </summary>
-public sealed class AnalyticsDoorBoundsSpec(SqliteFixture fixture)
+public sealed class AnalyticsDoorBoundsSpec(SqliteFixture fixture) : IDisposable
 {
+    private readonly KoanTestFolder _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
     public sealed class PrivilegedAnalyticsProbe : Entity
     {
         public string Category { get; set; } = "";
@@ -120,7 +125,7 @@ public sealed class AnalyticsDoorBoundsSpec(SqliteFixture fixture)
     public async Task The_rows_door_refuses_a_parquet_export_past_the_limit_and_neutralizes_csv_formulas()
     {
         var tag = "bounds-exp-" + Guid.CreateVersion7().ToString("N")[..10];
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-bounds-{Guid.CreateVersion7():N}.duckdb");
+        var materialization = _temp.File($"koan-bounds-{Guid.CreateVersion7():N}.duckdb");
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")

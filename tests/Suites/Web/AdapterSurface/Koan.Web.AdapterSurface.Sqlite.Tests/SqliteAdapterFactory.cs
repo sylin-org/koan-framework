@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Koan.Web.AdapterSurface.TestKit;
 using Koan.Web.Extensions;
 using Koan.Web.Hooks;
+using Koan.Testing.Shared;
 
 namespace Koan.Web.AdapterSurface.Sqlite.Tests;
 
@@ -42,8 +43,8 @@ public sealed class SqliteAdapterFactory : AdapterTestFactoryBase, IAdapterCapab
 
     protected override ValueTask StopBackingStore()
     {
-        if (File.Exists(_dbPath)) File.Delete(_dbPath);
-        if (File.Exists(_archivePath)) File.Delete(_archivePath);
+        KoanTestFolder.DeleteDatabase(_dbPath);
+        KoanTestFolder.DeleteDatabase(_archivePath);
         return ValueTask.CompletedTask;
     }
 

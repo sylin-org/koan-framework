@@ -29,7 +29,7 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
 
     public static async Task<DataCoreRuntimeFixture> Create(bool includeSqlite = false, IReadOnlyDictionary<string, string?>? extraSettings = null, Action<IServiceCollection>? configureServices = null)
     {
-        var root = Path.Combine(Path.GetTempPath(), "Koan-DataCore", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "Koan-DataCore-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
 
         string? sqlitePath = null;

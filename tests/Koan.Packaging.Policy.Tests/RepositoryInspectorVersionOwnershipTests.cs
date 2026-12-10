@@ -75,7 +75,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
     [Fact]
     public void RepositoryRootDiscoveryAcceptsAWorktreeGitFile()
     {
-        var root = Path.Combine(Path.GetTempPath(), "koan-root-discovery-tests", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "koan-root-discovery-tests-" + Guid.NewGuid().ToString("N"));
         var child = Path.Combine(root, "src", "Example");
         Directory.CreateDirectory(child);
         File.WriteAllText(Path.Combine(root, ".git"), "gitdir: elsewhere");

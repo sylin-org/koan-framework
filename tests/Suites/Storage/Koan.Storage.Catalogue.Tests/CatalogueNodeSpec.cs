@@ -26,7 +26,7 @@ public sealed class CatalogueNodeSpec : IAsyncDisposable
 {
     private const string Docs = "docs";
 
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-catalogue-node", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-catalogue-node-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly Gated _gated;
     private readonly Unlisted _unlisted;

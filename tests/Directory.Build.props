@@ -45,6 +45,7 @@
   <!-- The test process's temp directory (<repo>/.ignored/test-temp/<assembly>-<pid>), set before any test code runs. -->
   <ItemGroup Condition="'$(IsTestProject)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)Shared\KoanTestScratch.cs" Link="Shared\KoanTestScratch.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\KoanTestFolder.cs" Link="Shared\KoanTestFolder.cs" />
   </ItemGroup>
 
   <Target Name="KoanTests_CleanupOutputs" AfterTargets="Clean" Condition="Exists('$(_KoanTestRoot)')">

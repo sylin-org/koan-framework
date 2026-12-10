@@ -21,7 +21,7 @@ public sealed class StaticSecurityHeadersSpec
     public async Task Static_html_and_controller_responses_share_the_configured_header_policy(
         bool enabled, bool proxied, bool expected)
     {
-        var root = Path.Combine(Path.GetTempPath(), "koan-static-headers", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(Path.GetTempPath(), "koan-static-headers-" + Guid.NewGuid().ToString("N"));
         var webRoot = Path.Combine(root, "wwwroot");
         Directory.CreateDirectory(webRoot);
         var index = Path.Combine(webRoot, "index.html");

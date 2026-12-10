@@ -62,6 +62,8 @@ public abstract class EmbeddedConnectionLifecycleSpecs<TFixture>(TFixture fixtur
 
         File.Delete(databasePath);
         File.Exists(databasePath).Should().BeFalse();
+        File.Delete(databasePath + "-wal");
+        File.Delete(databasePath + "-shm");
     }
 
     [Fact]

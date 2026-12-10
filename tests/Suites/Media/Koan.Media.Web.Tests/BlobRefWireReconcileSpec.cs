@@ -116,7 +116,7 @@ public sealed class BlobRefWireReconcileSpec
         // would discard on return, leaving the test's own Entity and BlobRef calls without a host.
         public static Task<Fixture> Start()
         {
-            var root = Path.Combine(Path.GetTempPath(), "koan-blobref-reconcile-tests", Guid.NewGuid().ToString("n"));
+            var root = Path.Combine(Path.GetTempPath(), "koan-blobref-reconcile-tests-" + Guid.NewGuid().ToString("n"));
             Directory.CreateDirectory(root);
             var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
             {

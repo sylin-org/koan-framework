@@ -45,7 +45,7 @@ public sealed class CrossProviderTransferSpec(CrossDatabaseFixture databases)
     public async Task Rows_cross_SQLite_PostgreSQL_and_MongoDB_and_come_back_with_every_value_intact()
     {
         var ct = TestContext.Current.CancellationToken;
-        var root = Path.Combine(Path.GetTempPath(), "koan-cross-provider-transfer", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "koan-cross-provider-transfer-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
         await SpecStores.Drop(databases, PostgresSchema, MongoDatabase);
         var host = await Boot(root);

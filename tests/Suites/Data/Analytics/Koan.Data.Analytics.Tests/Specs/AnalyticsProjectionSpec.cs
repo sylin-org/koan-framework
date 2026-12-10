@@ -6,6 +6,7 @@ using Koan.Data.Analytics.Runtime;
 using Koan.Data.Analytics.Recipes;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
@@ -17,16 +18,18 @@ namespace Koan.Data.Analytics.Tests.Specs;
 /// </summary>
 public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDisposable
 {
+    private readonly KoanTestFolder _temp = new();
     private IntegrationHost? _host;
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null) await _host.DisposeAsync();
+        _temp.Dispose();
     }
 
     private async Task<IServiceProvider> Boot(Action declare, string tag, bool workers = false)
     {
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
+        var materialization = _temp.File($"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
 
         var builder = KoanIntegrationHost.Configure();

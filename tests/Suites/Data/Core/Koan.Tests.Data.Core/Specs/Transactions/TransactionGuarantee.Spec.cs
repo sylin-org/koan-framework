@@ -1,6 +1,7 @@
 using Koan.Data.Core.Transactions;
 using Koan.Tests.Data.Core.Support;
 using AwesomeAssertions;
+using Koan.Testing.Shared;
 
 namespace Koan.Tests.Data.Core.Specs.Transactions;
 
@@ -81,7 +82,7 @@ public sealed class TransactionGuaranteeSpec
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (var file in new[] { archive, archive + "-wal", archive + "-shm" })
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 

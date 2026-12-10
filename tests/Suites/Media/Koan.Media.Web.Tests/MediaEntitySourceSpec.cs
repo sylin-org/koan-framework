@@ -135,7 +135,7 @@ public sealed class MediaWebHostFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        _storageRoot = Path.Combine(Path.GetTempPath(), "koan-media-web-tests", Guid.NewGuid().ToString("n"));
+        _storageRoot = Path.Combine(Path.GetTempPath(), "koan-media-web-tests-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(_storageRoot);
 
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)

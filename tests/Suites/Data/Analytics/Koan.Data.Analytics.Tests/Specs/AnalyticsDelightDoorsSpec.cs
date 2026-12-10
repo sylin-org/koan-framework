@@ -9,6 +9,7 @@ using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Analytics.Tests.Specs;
 
@@ -20,16 +21,18 @@ namespace Koan.Data.Analytics.Tests.Specs;
 /// </summary>
 public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDisposable
 {
+    private readonly KoanTestFolder _temp = new();
     private IntegrationHost? _host;
 
     public async ValueTask DisposeAsync()
     {
         if (_host is not null) await _host.DisposeAsync();
+        _temp.Dispose();
     }
 
     private async Task<IServiceProvider> BootSeeded(string tag, Action declare)
     {
-        var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
+        var materialization = _temp.File($"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
 
         var host = await KoanIntegrationHost.Configure()

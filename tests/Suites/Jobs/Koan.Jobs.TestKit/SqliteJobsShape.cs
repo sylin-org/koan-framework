@@ -13,7 +13,7 @@ namespace Koan.Jobs.TestKit;
 /// </summary>
 public sealed class SqliteJobsShape : IAsyncLifetime
 {
-    private readonly string _directory = Path.Combine(Path.GetTempPath(), "koan-jobs-shapes", Guid.CreateVersion7().ToString("n"));
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "koan-jobs-shapes-" + Guid.CreateVersion7().ToString("n"));
     private JobsHarness? _default;
 
     private string Template => Path.Combine(_directory, "template.db");

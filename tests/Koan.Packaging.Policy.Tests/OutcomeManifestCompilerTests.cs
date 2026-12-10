@@ -19,8 +19,7 @@ public sealed class OutcomeManifestCompilerTests : IDisposable
 
     private readonly string root = Path.Combine(
         Path.GetTempPath(),
-        "koan-outcome-manifest-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-outcome-manifest-tests-" + Guid.NewGuid().ToString("N"));
 
     public OutcomeManifestCompilerTests()
     {

@@ -31,7 +31,7 @@ public sealed class ClassifiedRealizationSpec
     [Fact]
     public async Task A_production_host_with_a_classified_member_and_no_realization_refuses_to_start_and_names_the_correction()
     {
-        var root = Path.Combine(Path.GetTempPath(), "Koan-Classification", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "Koan-Classification-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
         Exception? failure = null;
         try

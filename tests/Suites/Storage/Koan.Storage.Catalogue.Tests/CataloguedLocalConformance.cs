@@ -10,7 +10,7 @@ namespace Koan.Storage.Catalogue.Tests;
 /// </summary>
 public sealed class CataloguedLocalConformance : StorageProviderConformance
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-catalogue-kit", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-catalogue-kit-" + Guid.NewGuid().ToString("N"));
 
     protected override string Store => LocalStorageConstants.ProviderName;
 

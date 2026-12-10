@@ -8,6 +8,7 @@ using Koan.Data.Core.Transactions;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -214,7 +215,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 
@@ -353,7 +354,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
         {
             SqliteConnection.ClearAllPools();
             foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(file)) File.Delete(file);
+                KoanTestFolder.DeleteDatabase(file);
         }
     }
 

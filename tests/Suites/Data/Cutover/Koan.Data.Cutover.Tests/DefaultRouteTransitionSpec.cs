@@ -338,7 +338,7 @@ public sealed class DefaultRouteTransitionSpec
     {
         internal static TestPaths Create()
         {
-            var root = Path.Combine(Path.GetTempPath(), "koan-data-cutover", Guid.CreateVersion7().ToString("n"));
+            var root = Path.Combine(Path.GetTempPath(), "koan-data-cutover-" + Guid.CreateVersion7().ToString("n"));
             Directory.CreateDirectory(root);
             return new TestPaths(
                 root,

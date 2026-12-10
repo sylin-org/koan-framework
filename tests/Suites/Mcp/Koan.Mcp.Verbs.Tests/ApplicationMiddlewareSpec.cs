@@ -26,6 +26,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Mcp.Verbs.Tests;
 
@@ -47,7 +48,7 @@ public sealed class ApplicationMiddlewareSpec
     private static void Remove(string path)
     {
         foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
     }
 
     private static string NewPath() => Path.Combine(Path.GetTempPath(), $"koan-verbs-middleware-{Guid.CreateVersion7():n}.db");

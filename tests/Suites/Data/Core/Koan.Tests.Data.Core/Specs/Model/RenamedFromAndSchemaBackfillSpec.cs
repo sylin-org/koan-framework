@@ -48,7 +48,7 @@ public sealed class RenamedFromAndSchemaBackfillSpec
     public async Task Schema_Backfill_migrates_only_legacy_rows_and_emits_schema_facts_without_degrading_health()
     {
         string jsonFilePath;
-        var sharedRoot = Path.Combine(Path.GetTempPath(), "Koan-RenamedFromSpec", Guid.CreateVersion7().ToString("n"));
+        var sharedRoot = Path.Combine(Path.GetTempPath(), "Koan-RenamedFromSpec-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(sharedRoot);
 
         try

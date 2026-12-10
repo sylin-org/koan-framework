@@ -61,7 +61,7 @@ public sealed class MediaStartupContractSpec(MediaWebHostFixture fixture)
     [Fact]
     public async Task Invalid_recipe_registry_fails_host_startup()
     {
-        var storageRoot = Path.Combine(Path.GetTempPath(), "koan-media-invalid-startup", Guid.NewGuid().ToString("n"));
+        var storageRoot = Path.Combine(Path.GetTempPath(), "koan-media-invalid-startup-" + Guid.NewGuid().ToString("n"));
         try
         {
             var start = () => KoanIntegrationHost.Configure()

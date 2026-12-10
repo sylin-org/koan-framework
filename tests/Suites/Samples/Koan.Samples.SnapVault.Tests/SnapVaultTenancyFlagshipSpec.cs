@@ -69,7 +69,7 @@ public sealed class SnapVaultHostFixture : IAsyncLifetime, IKoanHostFixture
 
     public async ValueTask InitializeAsync()
     {
-        _storageRoot = Path.Combine(Path.GetTempPath(), "snapvault-flagship", Guid.NewGuid().ToString("n"));
+        _storageRoot = Path.Combine(Path.GetTempPath(), "snapvault-flagship-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(_storageRoot);
 
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)

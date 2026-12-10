@@ -24,8 +24,7 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime, IKoanHostFixture
 
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
-        "koan-gardencoop-c04-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-gardencoop-c04-tests-" + Guid.NewGuid().ToString("N"));
     private IHost? _host;
 
     IServiceProvider? IKoanHostFixture.Services => _host?.Services;

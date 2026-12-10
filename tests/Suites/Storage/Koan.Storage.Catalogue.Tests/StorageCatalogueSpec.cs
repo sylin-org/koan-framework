@@ -27,7 +27,7 @@ public sealed class StorageCatalogueSpec : IAsyncDisposable
     private const string Profile = "docs";
     private const string Docs = "docs";
 
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-catalogue", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "koan-catalogue-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly List<IntegrationHost> _hosts = [];
 

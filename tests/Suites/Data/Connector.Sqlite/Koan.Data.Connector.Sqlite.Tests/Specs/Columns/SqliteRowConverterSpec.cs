@@ -5,6 +5,7 @@ using Koan.Data.Abstractions.Sources;
 using Koan.Data.AdapterSurface.TestKit;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
 
@@ -71,7 +72,7 @@ public sealed class SqliteRowConverterSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath)) File.Delete(dbPath);
+            KoanTestFolder.DeleteDatabase(dbPath);
         }
     }
 
@@ -120,7 +121,7 @@ public sealed class SqliteRowConverterSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath)) File.Delete(dbPath);
+            KoanTestFolder.DeleteDatabase(dbPath);
         }
     }
 
@@ -160,7 +161,7 @@ public sealed class SqliteRowConverterSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath)) File.Delete(dbPath);
+            KoanTestFolder.DeleteDatabase(dbPath);
         }
     }
 

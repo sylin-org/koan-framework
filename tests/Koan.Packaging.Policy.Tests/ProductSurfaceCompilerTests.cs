@@ -7,7 +7,7 @@ namespace Koan.Packaging.Policy.Tests;
 
 public sealed class ProductSurfaceCompilerTests : IDisposable
 {
-    private readonly string root = Path.Combine(Path.GetTempPath(), "koan-product-surface-tests", Guid.NewGuid().ToString("N"));
+    private readonly string root = Path.Combine(Path.GetTempPath(), "koan-product-surface-tests-" + Guid.NewGuid().ToString("N"));
 
     public ProductSurfaceCompilerTests()
     {

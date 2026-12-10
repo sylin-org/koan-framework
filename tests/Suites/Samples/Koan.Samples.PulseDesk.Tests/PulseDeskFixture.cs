@@ -21,8 +21,7 @@ public sealed class PulseDeskFixture : IAsyncLifetime, IKoanHostFixture
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(),
-        "koan-pulsedesk-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-pulsedesk-tests-" + Guid.NewGuid().ToString("N"));
     private IHost? _host;
 
     public string DatabasePath => Path.Combine(_dataDirectory, "pulsedesk.db");

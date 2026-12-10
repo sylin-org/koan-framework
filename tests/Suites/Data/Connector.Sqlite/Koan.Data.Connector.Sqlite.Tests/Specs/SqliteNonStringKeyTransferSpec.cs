@@ -2,6 +2,7 @@ using Koan.Core;
 using Koan.Data.Core.Transfers;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -83,7 +84,7 @@ public sealed class SqliteNonStringKeyTransferSpec
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(path)) File.Delete(path);
+            KoanTestFolder.DeleteDatabase(path);
         }
     }
 }

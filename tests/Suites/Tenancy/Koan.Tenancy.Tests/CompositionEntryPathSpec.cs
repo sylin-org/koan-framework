@@ -14,6 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Xunit;
+using Microsoft.Data.Sqlite;
+using Koan.Testing.Shared;
 
 namespace Koan.Tenancy.Tests;
 
@@ -25,7 +27,7 @@ namespace Koan.Tenancy.Tests;
 /// </summary>
 public sealed class CompositionEntryPathSpec : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy", Guid.CreateVersion7().ToString("n"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy-" + Guid.CreateVersion7().ToString("n"));
 
     public CompositionEntryPathSpec()
     {
@@ -34,7 +36,9 @@ public sealed class CompositionEntryPathSpec : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
+        // The store's pooled connections hold the database file until the pool is cleared.
+        SqliteConnection.ClearAllPools();
+        KoanTestFolder.Remove(_root);
     }
 
     [Fact]

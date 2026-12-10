@@ -11,6 +11,7 @@ using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Koan.Testing.Shared;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -277,7 +278,10 @@ public sealed class SqliteCommandSpec(SqliteFixture fixture, ITestOutputHelper o
     {
         SqliteConnection.ClearAllPools();
         foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-            if (File.Exists(file)) File.Delete(file);
+            KoanTestFolder.DeleteDatabase(file);
+        // A contender process's content root (HeldContender) sits beside the database.
+        foreach (var contender in Directory.GetDirectories(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".contender-*"))
+            KoanTestFolder.Remove(contender);
     }
 
     internal static Dictionary<string, string?> Settings(string path, string? connectionSuffix = null, TimeSpan? busyTimeout = null)

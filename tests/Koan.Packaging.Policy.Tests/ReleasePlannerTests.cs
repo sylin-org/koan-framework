@@ -12,8 +12,7 @@ public sealed class ReleasePlannerTests : IDisposable
 
     private readonly string root = Path.Combine(
         Path.GetTempPath(),
-        "koan-release-planner-tests",
-        Guid.NewGuid().ToString("N"));
+        "koan-release-planner-tests-" + Guid.NewGuid().ToString("N"));
 
     public ReleasePlannerTests()
     {

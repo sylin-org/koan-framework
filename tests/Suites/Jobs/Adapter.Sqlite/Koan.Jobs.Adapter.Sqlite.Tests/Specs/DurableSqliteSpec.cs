@@ -6,6 +6,7 @@ using Koan.Jobs;
 using Koan.Jobs.TestKit;
 using Microsoft.Data.Sqlite;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
@@ -95,8 +96,8 @@ public sealed class DurableSqliteSpec(SqliteJobsShape shapes) : IClassFixture<Sq
         }
         finally
         {
-            if (File.Exists(rootPath)) File.Delete(rootPath);
-            if (File.Exists(workPath)) File.Delete(workPath);
+            KoanTestFolder.DeleteDatabase(rootPath);
+            KoanTestFolder.DeleteDatabase(workPath);
         }
     }
 
@@ -153,8 +154,8 @@ public sealed class DurableSqliteSpec(SqliteJobsShape shapes) : IClassFixture<Sq
         }
         finally
         {
-            if (File.Exists(db)) File.Delete(db);
-            if (File.Exists(fallback)) File.Delete(fallback);
+            KoanTestFolder.DeleteDatabase(db);
+            KoanTestFolder.DeleteDatabase(fallback);
         }
     }
 

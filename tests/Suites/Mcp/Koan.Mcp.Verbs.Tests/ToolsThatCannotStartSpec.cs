@@ -22,6 +22,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Http;
 using System.Reflection;
 using Xunit;
+using Koan.Testing.Shared;
 
 namespace Koan.Mcp.Verbs.Tests;
 
@@ -162,7 +163,7 @@ public sealed class ToolsThatCannotStartSpec
             host.Dispose();
             foreach (var file in new[] { path, path + "-wal", path + "-shm" })
             {
-                try { if (File.Exists(file)) File.Delete(file); }
+                try { KoanTestFolder.DeleteDatabase(file); }
                 catch (IOException) { }
             }
         }

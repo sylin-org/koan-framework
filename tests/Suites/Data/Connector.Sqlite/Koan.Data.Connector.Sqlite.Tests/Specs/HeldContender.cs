@@ -34,7 +34,10 @@ internal static class HeldContender
         var (mode, path, argument) = (args[0], args[1], args[2]);
         // This process's entry point: open the flow the host binds into, since the host is built inside an awaited helper.
         using var flow = Koan.Core.Hosting.App.AppHost.OpenFlow();
+        // The contender's content root sits beside the database it contends over, where the spec removes it: a contender
+        // the spec kills never reaches its own disposal.
         await using var host = await KoanIntegrationHost.Configure()
+            .WithContentRoot(Directory.CreateDirectory($"{path}.contender-{Environment.ProcessId}").FullName)
             .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",

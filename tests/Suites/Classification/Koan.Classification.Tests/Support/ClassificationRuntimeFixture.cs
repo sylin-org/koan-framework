@@ -36,7 +36,7 @@ internal sealed class ClassificationRuntimeFixture : IAsyncDisposable
         Action<IServiceCollection>? configureServices = null,
         Action<KoanApplicationBuilder>? configureKoan = null)
     {
-        var root = Path.Combine(Path.GetTempPath(), "Koan-Classification", Guid.CreateVersion7().ToString("n"));
+        var root = Path.Combine(Path.GetTempPath(), "Koan-Classification-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
         var dbPath = Path.Combine(root, "classification.db");
 
