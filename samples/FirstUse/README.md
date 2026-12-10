@@ -43,7 +43,9 @@ Invoke-RestMethod http://localhost:5000/.well-known/Koan/facts
 
 The filtered read is the REST query contract: `filter` contains URL-encoded JSON. `q` is not a filter and is refused with `400` unless application code gives it a meaning. This example is executable against FirstUse's elected SQLite adapter; other adapters advertise and negotiate their own filter execution support.
 
-The exact URL is printed by ASP.NET Core and may differ when a launch profile or `--urls` is used. HTTP MCP is enabled for local Development. Production keeps Koan's authentication-required posture.
+The exact URL is printed by ASP.NET Core and may differ when a launch profile or `--urls` is used. HTTP MCP is enabled by this sample's `appsettings.json` (`Koan:Mcp:EnableStreamableHttpTransport`) with `Koan:Mcp:RequireAuthentication` left at its default of `false`.
+
+`Approval` declares `[Access(read: Access.Anyone, write: Access.Anyone, remove: "origin:local")]`: anyone who can reach the host can read, create, and update approvals over REST and MCP, and `origin:local` makes delete available over STDIO only, so HTTP callers cannot delete. The sample configures no authentication. `/.well-known/Koan/facts` answers only in Development, because `Koan:Web:ExposeObservabilitySnapshot` is not set.
 
 When it is working well:
 
@@ -53,12 +55,12 @@ When it is working well:
 - `/api/approvals/stream` streams live `upserted` and `deleted` Server-Sent Events;
 - `/.well-known/Koan/facts` explains the same runtime decisions to an operator;
 - `koan://facts` gives an MCP client the identical redacted envelope;
-- `POST /mcp` (`tools/list`) offers `approval_*` tools its origin is allowed to use, hiding local-only `approval_delete` from remote callers;
+- `POST /mcp` (`tools/list`) offers `approval_*` tools its origin is allowed to use, hiding local-only `approval_delete` from HTTP callers;
 - a write made through MCP is immediately observable through the REST API and SSE stream.
 
 Repository-owned source and clean-package evidence keep this sample aligned with the current public grammar. The [product surface](../../docs/reference/product-surface.md) remains the separate support and package-availability authority.
 
-This is an executable first-use contract, not a production security template. Koan can supply the supported identity, authorization, token, trust, and tenancy primitives selected by package reference. The application still owns its policy declarations, exposed operations, credentials, HTTPS and network boundary, input validation, backups, and deployment controls. HTTP MCP is enabled here only for local Development.
+This is an executable first-use contract, not a production security template. Koan can supply the supported identity, authorization, token, trust, and tenancy primitives selected by package reference. The application still owns its policy declarations, exposed operations, credentials, HTTPS and network boundary, input validation, backups, and deployment controls. Before exposing any Koan host, follow the [security hardening checklist](../../docs/guides/security-hardening.md).
 
 ---
 

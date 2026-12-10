@@ -106,7 +106,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         HashSet<string>? names = null;
         foreach (var member in _descriptor.Members)
         {
-            if ((member.Flags & EntityMemberFlags.Privileged) == 0) continue;
+            if (member.Policy.MayLeave(Egress.Index)) continue;
             names ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             names.Add(member.Name);
             names.Add(member.ColumnName);

@@ -6,6 +6,9 @@ using Koan.Data.Core;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Koan.Web.Authorization;
 using Koan.Web.Contracts;
 using Koan.Web.Controllers;
 using Koan.Web.Infrastructure;
@@ -34,7 +37,10 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
     [HttpPost("{id}/audit/snapshot")]
     public virtual async Task<IActionResult> Snapshot([FromRoute] string id, CancellationToken ct)
     {
-        var current = await Data<TEntity, string>.Get(id, ct);
+        // SEC-0043: a snapshot copies what the caller may read; the live row is reached only through the read admission.
+        var admission = await Gate().Admit<TEntity>(User, EntityAuthorizeActions.Read, ct);
+        if (admission.Admitted is not { } reader) return this.Refused(admission.Refused!);
+        var current = await reader.Get(id, ct);
         if (current is null) return this.Refused(Reason.Absent(Answers.Nothing));
         var nextVersion = await GetNextVersion(id, ct);
         var snapshotId = ComposeSnapshotId(id, nextVersion);
@@ -59,13 +65,18 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [HttpGet("{id}/audit")]
-    public virtual async Task<ActionResult<IReadOnlyList<TEntity>>> ListSnapshots([FromRoute] string id, CancellationToken ct)
+    public virtual async Task<IActionResult> ListSnapshots([FromRoute] string id, CancellationToken ct)
     {
+        // SEC-0043: a snapshot is a copy of its row, so the caller's read admission bounds the audit set too (a snapshot
+        // carries the stamps of the row it copied).
+        var admission = await Gate().Admit<TEntity>(User, EntityAuthorizeActions.Read, ct);
+        if (admission.Admitted is not { } reader) return this.Refused(admission.Refused!);
         using var _ = Data<TEntity, string>.WithPartition(AuditSet);
-        var all = await Data<TEntity, string>.All(ct);
+        var all = await reader.Query(null, ct);
         var prefix = id + "#v";
         var items = all.Where(e => (e.Id ?? "").StartsWith(prefix, StringComparison.Ordinal)).ToList();
-        return Ok(items);
+        var json = HttpContext.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>().Value.JsonSerializerOptions;
+        return new JsonResult(items, reader.Fields.CreateSerializerOptions(json));
     }
 
     /// <summary>
@@ -88,22 +99,24 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
     public virtual async Task<IActionResult> Revert([FromRoute] string id, [FromBody] AuditRevert body, CancellationToken ct)
     {
         if (body is null) return this.Refused(Reason.Invalid("Request body is required."));
+        // SEC-0043: a revert is a write of the live row; the admission's own row bounds judge both the snapshot it reads
+        // and the row it replaces, and a refused outcome is the answer.
+        var admission = await Gate().Admit<TEntity>(User, EntityAuthorizeActions.Write, ct);
+        if (admission.Admitted is not { } writer) return this.Refused(admission.Refused!);
         var snapshotId = ComposeSnapshotId(id, body.Version);
-        using var _ = Data<TEntity, string>.WithPartition(AuditSet);
-        var snapshot = await Data<TEntity, string>.Get(snapshotId, ct);
+        TEntity? snapshot;
+        using (Data<TEntity, string>.WithPartition(AuditSet))
+        {
+            snapshot = await writer.Get(snapshotId, ct);
+        }
         if (snapshot is null) return this.Refused(Reason.Absent(Answers.Nothing));
         SetEntityId(snapshot, id);
-        if (!string.IsNullOrWhiteSpace(body.TargetSet))
-        {
-            using var _t = Data<TEntity, string>.WithPartition(body.TargetSet);
-            await Data<TEntity, string>.Upsert(snapshot, ct);
-        }
-        else
-        {
-            await Data<TEntity, string>.Upsert(snapshot, ct);
-        }
-        return NoContent();
+        using var _t = string.IsNullOrWhiteSpace(body.TargetSet) ? null : Data<TEntity, string>.WithPartition(body.TargetSet);
+        var outcome = await writer.Upsert(snapshot, ct);
+        return outcome is Outcome<TEntity>.Refused refused ? this.Refused(refused.Reason) : NoContent();
     }
+
+    private IEntityGate Gate() => HttpContext.RequestServices.GetRequiredService<IEntityGate>();
 
     protected static string ComposeSnapshotId(string id, int version) => string.Concat(id, "#v", version.ToString());
 

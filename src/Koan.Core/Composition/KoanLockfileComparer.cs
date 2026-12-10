@@ -84,7 +84,7 @@ internal static class KoanLockfileComparer
 
         var keys = new List<string>();
 
-        if (locked.Schema != resolved.Schema) keys.Add("schema");
+        if (locked.Schema != resolved.Schema && locked.Schema != KoanLockfile.BuildTimeSchema) keys.Add("schema");
         if (!AppMatches(locked.App, resolved.App)) keys.Add("app");
 
         DiffMap(
@@ -117,6 +117,9 @@ internal static class KoanLockfileComparer
             DiffMap(keys, "entity:",
                 len.ToDictionary(e => e.Type, e => string.Join(",", e.Traits), StringComparer.Ordinal),
                 ren.ToDictionary(e => e.Type, e => string.Join(",", e.Traits), StringComparer.Ordinal));
+
+        if (locked.Exposure is { } lx && resolved.Exposure is { } rx)
+            keys.AddRange(KoanExposureFile.Diff(lx, rx));
 
         return keys.Count == 0
             ? new KoanLockComparison(KoanLockStatus.Ok, Array.Empty<string>())

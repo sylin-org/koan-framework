@@ -242,7 +242,9 @@ public sealed class VectorProvisioningAndVisibilitySpec
     {
         var factory = new TestVectorStoreFactory("v5-shape", store, new StoreProfile(), new VectorProfile());
         var builder = KoanIntegrationHost.Configure()
-            .WithEnvironment(environment);
+            .WithEnvironment(environment)
+            // This assembly declares classified fixtures; the gate under test here is provisioning.
+            .WithSetting("Koan:Data:AllowUnencryptedClassified", "true");
         if (allowMagic) builder = builder.WithSetting("Koan:AllowMagicInProduction", "true");
         return builder
             .ConfigureServices(services =>

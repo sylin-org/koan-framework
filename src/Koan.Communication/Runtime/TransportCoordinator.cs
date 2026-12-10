@@ -12,8 +12,16 @@ namespace Koan.Communication.Runtime;
 internal sealed class TransportCoordinator(
     CommunicationContextPlan contextPlan,
     CommunicationRouter router,
+    IServiceProvider services,
     KoanOutboxWriter? outboxWriter = null)
 {
+    // SEC-0045 §4: a snapshot travels in its message form, a classified member as its stored ciphertext.
+    private string Encode<TEntity>(TEntity entity) => EntityMessageForm.Serialize(entity, services);
+
+    private TEntity Decode<TEntity>(string copy)
+        => EntityMessageForm.Deserialize<TEntity>(copy, services)
+           ?? throw new InvalidOperationException($"A committed Transport copy of '{typeof(TEntity).Name}' deserialized to null.");
+
     public async Task<TransportAcceptance> Send<TEntity>(
         IAsyncEnumerable<TEntity> source,
         string? channel,
@@ -49,7 +57,7 @@ internal sealed class TransportCoordinator(
             // A write in a scope has not landed until the scope commits, and a rollback means it never did. It publishes under the context it was sent in.
             if (EntityContext.UncommittedScope is { } scope)
             {
-                var copies = await operation.AwaitCommit(source, ct).ConfigureAwait(false);
+                var copies = await operation.AwaitCommit(source, Encode<TEntity>, ct).ConfigureAwait(false);
                 if (copies.Count == 0)
                     return new TransportAcceptance(operation.Snapshot());
 
@@ -94,7 +102,7 @@ internal sealed class TransportCoordinator(
                     return new TransportAcceptance(operation.Snapshot());
                 }
 
-                scope.AfterCommit(token => Publish(CommunicationOperation.Copies<TEntity>(copies), route, contract, new CommunicationOperation(route), capturedContext, token));
+                scope.AfterCommit(token => Publish(CommunicationOperation.Copies<TEntity>(copies, Decode<TEntity>), route, contract, new CommunicationOperation(route), capturedContext, token));
                 return new TransportAcceptance(operation.Snapshot());
             }
 
@@ -104,7 +112,7 @@ internal sealed class TransportCoordinator(
                 string entityPayload;
                 try
                 {
-                    entityPayload = entity.ToJson();
+                    entityPayload = Encode(entity);
                 }
                 catch (Exception error)
                 {

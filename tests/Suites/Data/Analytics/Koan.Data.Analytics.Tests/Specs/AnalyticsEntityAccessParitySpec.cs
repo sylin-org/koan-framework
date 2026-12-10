@@ -171,7 +171,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
         deniedResults.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 
         var blockedCatalog = AttachContext(new AnalyticsCatalogController(), sp, Principal("mallory", "blocked"));
-        var catalogPayload = System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)blockedCatalog.Catalog()).Value!);
+        var catalogPayload = System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)await blockedCatalog.Catalog()).Value!);
         catalogPayload.Should().NotContain(recipe);
         ((ObjectResult)await blockedCatalog.Ask(recipe)).StatusCode.Should().Be(StatusCodes.Status403Forbidden);
 

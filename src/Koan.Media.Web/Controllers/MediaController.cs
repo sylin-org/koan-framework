@@ -302,7 +302,7 @@ public sealed class MediaController : ControllerBase
             && effectiveRecipe.AllowedOutputFormats.IsDefaultOrEmpty)
         {
             var rawEtag = BuildETag(head.ContentHashHex, "raw");
-            Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
+            Response.Headers[HttpHeaderNames.CacheControl] = CacheControlFor(head);
             if (MatchesIfNoneMatch(rawEtag))
             {
                 return NotModified(rawEtag, head.LastModified);
@@ -353,7 +353,7 @@ public sealed class MediaController : ControllerBase
 
         var fingerprint = effectiveRecipe.Fingerprint();
         var etag = BuildETag(head.ContentHashHex, fingerprint);
-        Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
+        Response.Headers[HttpHeaderNames.CacheControl] = CacheControlFor(head);
 
         // A matching validator is representation identity, so it can short-circuit before a derivative lookup
         // or render. Preserve the existing cache diagnostic while leaving range/If-Range execution to MVC for
@@ -372,7 +372,7 @@ public sealed class MediaController : ControllerBase
                 .ConfigureAwait(false);
             if (derivationHead is { ContentLength: { } cachedLength })
             {
-                Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
+                Response.Headers[HttpHeaderNames.CacheControl] = CacheControlFor(head);
                 ApplyDiagnostics(seedRecipe, effectiveRecipe, fingerprint,
                     sourceFormat: null, output: null,
                     ignored: parseResult.IgnoredParams, fromCache: "hit");
@@ -387,7 +387,7 @@ public sealed class MediaController : ControllerBase
             .ConfigureAwait(false);
         if (derivation is not null)
         {
-            Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
+            Response.Headers[HttpHeaderNames.CacheControl] = CacheControlFor(head);
             ApplyDiagnostics(seedRecipe, effectiveRecipe, fingerprint,
                 sourceFormat: null, output: null,
                 ignored: parseResult.IgnoredParams, fromCache: "hit");
@@ -471,7 +471,7 @@ public sealed class MediaController : ControllerBase
             }
 
             // 7) Build response
-            Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
+            Response.Headers[HttpHeaderNames.CacheControl] = CacheControlFor(head);
             // Per MEDIA-0009 §f: Vary: Accept is precise.
             //   - Format-shortcut URL → no Vary (URL pinned it).
             //   - Single-format allowlist → no Vary (only one possible output).
@@ -489,6 +489,24 @@ public sealed class MediaController : ControllerBase
 
             return ContentResult(capturedBytes, bufferedOutput.ContentType, etag, handle.LastModified);
         }
+    }
+
+    /// <summary>
+    /// The configured Cache-Control, byte for byte, for an open media surface. A response the source judged against a declared
+    /// read restriction (SEC-0043) is private: <c>public</c> becomes <c>private</c> and the other directives, max-age included,
+    /// stay, so only the caller's own cache keeps it.
+    /// </summary>
+    private string CacheControlFor(MediaSourceHead head)
+    {
+        var configured = _options.DefaultCacheControl;
+        if (!head.Private) return configured;
+
+        var directives = (configured ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(directive => !directive.Equals("public", StringComparison.OrdinalIgnoreCase)
+                && !directive.Equals("private", StringComparison.OrdinalIgnoreCase)
+                && !directive.StartsWith("s-maxage", StringComparison.OrdinalIgnoreCase));
+        return string.Join(", ", directives.Prepend("private"));
     }
 
     private IActionResult HeadResult(

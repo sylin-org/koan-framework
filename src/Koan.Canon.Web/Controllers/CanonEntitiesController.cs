@@ -6,11 +6,15 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.Canon;
 using Koan.Canon.Web.Catalog;
+using Koan.Canon.Web.Infrastructure;
+using Koan.Canon.Web.Intake;
 using Koan.Data.Core.Commands;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
+using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 
 namespace Koan.Canon.Web.Controllers;
@@ -37,9 +41,18 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
         }
     }
 
+    // SEC-0044: an arrival only creates and its identity is resolved by match keys, so the body binds neither its id
+    // nor its metadata; the formatter refuses a body that names either.
     [HttpPost("")]
+    [Intake(ServerAssignsIdentity = true)]
     public virtual async Task<IActionResult> Upsert([FromBody][ValidateNever] TModel model, CancellationToken ct)
     {
+        // SEC-0043: an arrival is a write of the model, admitted by the model's own [Access] gate before anything is weighed.
+        if (await AdmitWrite(ct) is { } refused)
+        {
+            return refused;
+        }
+
         if (model is null)
         {
             return this.Refused(Reason.Invalid("Request body is required."));
@@ -57,8 +70,14 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
     }
 
     [HttpPost("bulk")]
+    [Intake(ServerAssignsIdentity = true)]
     public virtual async Task<IActionResult> UpsertMany([FromBody][ValidateNever] IEnumerable<TModel> models, CancellationToken ct)
     {
+        if (await AdmitWrite(ct) is { } refused)
+        {
+            return refused;
+        }
+
         if (models is null)
         {
             return this.Refused(Reason.Invalid("Request body is required."));
@@ -81,6 +100,15 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
         return Ok(responses);
     }
 
+    // The reads this controller inherits go through the shared entity endpoint, which the same gate admits; the canon runtime
+    // writes through its own pipeline, so the intake asks the gate for the write itself. Null admits.
+    private async Task<IActionResult?> AdmitWrite(CancellationToken ct)
+    {
+        var gate = HttpContext.RequestServices.GetRequiredService<IEntityGate>();
+        var admission = await gate.Admit<TModel>(User, EntityAuthorizeActions.Write, ct);
+        return admission.Refused is { } reason ? this.Refused(reason) : null;
+    }
+
     private CanonizationOptions BuildOptionsFromRequest()
     {
         var options = CanonizationOptions.Default.Copy();
@@ -92,9 +120,11 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
 
         var query = request.Query;
 
-        if (TryGetHeaderOrQueryValue("X-Canon-Origin", "origin", out var originValue) && originValue is { Length: > 0 } origin)
+        // SEC-0044: the source a Keep.From rule weighs is the admitted caller's, through the application's mapping;
+        // an origin the request states (X-Canon-Origin, ?origin=) names its own authority and is not read.
+        if (HttpContext!.RequestServices.GetService<ICanonSourceMapping>()?.SourceOf(User) is { Length: > 0 } source)
         {
-            options = options.WithOrigin(origin);
+            options = options.WithOrigin(source);
         }
 
         if (TryGetCorrelationId(out var correlationIdValue) && correlationIdValue is { Length: > 0 } correlationId)
@@ -163,9 +193,7 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
                 var parts = tagHeader.Split('=', 2, StringSplitOptions.TrimEntries);
                 if (parts.Length == 2 && !string.IsNullOrEmpty(parts[0]))
                 {
-                    var tagKey = parts[0];
-                    var tagValue = parts[1] ?? "";
-                    options = options.WithTag(tagKey, tagValue);
+                    options = AddTagOption(options, parts[0], parts[1] ?? "");
                 }
             }
         }
@@ -195,30 +223,6 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
 #pragma warning restore CS8602
 
         return options;
-    }
-
-    private bool TryGetHeaderOrQueryValue(string headerName, string queryName, [NotNullWhen(true)] out string? value)
-    {
-        value = "";
-        var context = HttpContext;
-        if (context?.Request is not { } request)
-        {
-            return false;
-        }
-
-        if (request.Headers.TryGetValue(headerName, out var headerValue) && !StringValues.IsNullOrEmpty(headerValue))
-        {
-            value = headerValue.ToString();
-            return true;
-        }
-
-        if (request.Query.TryGetValue(queryName, out var queryValue) && !StringValues.IsNullOrEmpty(queryValue))
-        {
-            value = queryValue.ToString();
-            return true;
-        }
-
-        return false;
     }
 
     private bool TryGetCorrelationId([NotNullWhen(true)] out string? correlationId)
@@ -274,10 +278,11 @@ public class CanonEntitiesController<TModel> : EntityReadController<TModel>
         return !string.IsNullOrEmpty(value);
     }
 
+    // SEC-0044: a tag the request supplies is recorded as supplied, under its own prefix, never as runtime lineage.
     private static CanonizationOptions AddTagOption(CanonizationOptions options, string key, string? value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        return options.WithTag(key, value ?? "");
+        return options.WithTag(WebConstants.Tags.SuppliedPrefix + key, value ?? "");
     }
 
     public sealed record CanonizationResponse<T>(

@@ -253,6 +253,99 @@ public abstract class EntityConformanceSpecs<TEntity, TKey> : IAsyncLifetime
             "a saved [Embedding] entity must still persist and read back.");
     });
 
+    [Fact]
+    public Task Hostile_values_round_trip_exactly() => RunInHost(async () =>
+    {
+        using var _ = EntityContext.Partition(_partition);
+
+        foreach (var value in HostileInputs.Values)
+        {
+            var saved = await new HostileValueEntity { Text = value }.Save();
+            var fetched = await Data<HostileValueEntity, string>.Get(saved.Id);
+            Assert.NotNull(fetched);
+            Assert.True(string.Equals(value, fetched.Text, StringComparison.Ordinal),
+                $"the value {HostileInputs.Show(value)} must read back exactly, but read back {HostileInputs.Show(fetched.Text)}.");
+        }
+    });
+
+    [Fact]
+    public Task Hostile_value_query_matches_exactly_its_holder() => RunInHost(async () =>
+    {
+        using var _ = EntityContext.Partition(_partition);
+
+        var holders = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var value in HostileInputs.Values) holders[value] = (await new HostileValueEntity { Text = value }.Save()).Id;
+
+        foreach (var value in HostileInputs.Values)
+        {
+            var wanted = value;
+            var found = await Data<HostileValueEntity, string>.Query(e => e.Text == wanted);
+            Assert.True(found.Select(e => e.Id).SequenceEqual([holders[value]]),
+                $"a query for {HostileInputs.Show(value)} must return exactly its holder, but returned " +
+                $"[{string.Join(", ", found.Select(e => HostileInputs.Show(e.Text)))}].");
+        }
+    });
+
+    [Fact]
+    public Task Hostile_value_remove_leaves_the_others() => RunInHost(async () =>
+    {
+        using var _ = EntityContext.Partition(_partition);
+
+        var holders = new Dictionary<string, HostileValueEntity>(StringComparer.Ordinal);
+        foreach (var value in HostileInputs.Values) holders[value] = await new HostileValueEntity { Text = value }.Save();
+
+        foreach (var value in HostileInputs.Values)
+        {
+            var removed = holders[value];
+            await removed.Remove();
+            holders.Remove(value);
+
+            Assert.True(await Data<HostileValueEntity, string>.Get(removed.Id) is null,
+                $"the removed value {HostileInputs.Show(value)} must be gone.");
+            foreach (var (other, entity) in holders)
+            {
+                var fetched = await Data<HostileValueEntity, string>.Get(entity.Id);
+                Assert.True(fetched is not null && string.Equals(other, fetched.Text, StringComparison.Ordinal),
+                    $"removing {HostileInputs.Show(value)} must leave {HostileInputs.Show(other)} exactly as it was.");
+            }
+        }
+    });
+
+    [Fact]
+    public Task Hostile_ids_are_kept_exactly_or_refused_with_ArgumentException() => RunInHost(async () =>
+    {
+        using var _ = EntityContext.Partition(_partition);
+
+        foreach (var id in HostileInputs.Ids)
+        {
+            try
+            {
+                var saved = await new HostileValueEntity { Id = id, Text = id }.Save();
+                Assert.True(string.Equals(id, saved.Id, StringComparison.Ordinal),
+                    $"Save must keep the id {HostileInputs.Show(id)} or refuse it, but returned {HostileInputs.Show(saved.Id)}.");
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+
+            var fetched = await Data<HostileValueEntity, string>.Get(id);
+            Assert.NotNull(fetched);
+            Assert.True(string.Equals(id, fetched.Id, StringComparison.Ordinal),
+                $"the stored id {HostileInputs.Show(id)} must read back by that id, exactly.");
+            var found = await Data<HostileValueEntity, string>.Query(e => e.Id == id);
+            Assert.True(found.Select(e => e.Id).SequenceEqual([id]),
+                $"a query for the id {HostileInputs.Show(id)} must return exactly that entity.");
+
+            await fetched.Remove();
+            Assert.True(await Data<HostileValueEntity, string>.Get(id) is null, $"the removed id {HostileInputs.Show(id)} must be gone.");
+        }
+
+        var left = await Data<HostileValueEntity, string>.All();
+        Assert.True(left.Count == 0,
+            $"a refused or removed id must leave no row behind, but [{string.Join(", ", left.Select(e => HostileInputs.Show(e.Id)))}] remain.");
+    });
+
     private async Task RunInHost(Func<Task> operation)
     {
         if (_host is null)

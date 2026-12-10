@@ -498,7 +498,7 @@ public class EmbeddingMetadata
     private static bool IsPrivilegedExcludedFromAi(Type ownerType, MemberInfo member)
     {
         var policy = FieldPolicy.Resolve(member);
-        if (!policy.IsPrivileged)
+        if (policy.MayLeave(Egress.Agent))
         {
             return false;
         }
@@ -527,7 +527,7 @@ public class EmbeddingMetadata
                 }
 
                 var policy = FieldPolicy.Resolve(prop);
-                if (policy.IsPrivileged)
+                if (!policy.MayLeave(Egress.Agent))
                 {
                     if (policy.IsNeverForAi)
                     {

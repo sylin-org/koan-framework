@@ -4,6 +4,12 @@ internal static class ConfigurationConstants
 {
     public const string Section = "Koan:Data";
 
+    /// <summary>
+    /// SEC-0045: consent to store classified members in the clear in Production when no field transform realizes
+    /// their encryption at rest. <c>true</c> or <c>false</c>; off by default.
+    /// </summary>
+    public const string AllowUnencryptedClassified = Section + ":AllowUnencryptedClassified";
+
     public static class Sources
     {
         public const string Section = ConfigurationConstants.Section + ":Sources";

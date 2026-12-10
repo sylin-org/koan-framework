@@ -24,4 +24,14 @@ public sealed record ClassifiedFieldDescriptor(
     string ColumnName,
     ClassificationCategory Category,
     Func<object, object?> Getter,
-    Action<object, object?> Setter);
+    Action<object, object?> Setter)
+{
+    /// <summary>
+    /// Null for a member of the Entity itself, whose owner is the Entity. For a member nested in an owned object or a
+    /// collection element (SEC-0045), the objects that own <see cref="Property"/> in one Entity, each read with
+    /// <see cref="Getter"/> and written with <see cref="Setter"/>. With <c>forWrite</c> true every object and
+    /// collection on the path is copied onto its parent first, so a write transform never changes the caller's
+    /// instance; with it false the owners are the materialized objects themselves.
+    /// </summary>
+    public Func<object, bool, IEnumerable<object>>? Owners { get; init; }
+}

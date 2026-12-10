@@ -4,6 +4,8 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Resilience;
+using Koan.AI.Routing;
+using Koan.Core;
 using Koan.Core.Failures;
 using Koan.Core.Routes;
 
@@ -101,6 +103,74 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
     /// <summary>The executable the profile's route names, searched also where the vendor installs it.</summary>
     protected virtual CliExecutableResolution? Resolve()
         => CliExecutableResolver.Resolve(Executable, Cli.SearchDirectories, Home);
+
+    /// <summary>
+    /// AI-0050: the variables a CLI child takes from this process, by name, and nothing else of its environment. The
+    /// executable search path and what the OS needs to start a program; the home a CLI reads its sign-in under
+    /// (<see cref="CliProfile.AuthFiles"/> are under <c>~</c>), with the per-user application data a CLI installed by npm
+    /// reads on Windows; temp; locale; and the network's proxy and CA settings. A vendor key reaches a child only
+    /// through its adapter's <see cref="ChildEnvironment"/>, from configuration.
+    /// </summary>
+    internal static IReadOnlyList<string> InheritedVariables { get; } = OperatingSystem.IsWindows()
+        ?
+        [
+            "PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "OS", "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS", "ProgramFiles", "ProgramFiles(x86)", "ProgramData",
+            "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP",
+            "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"
+        ]
+        :
+        [
+            "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
+            "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+            "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"
+        ];
+
+    /// <summary>
+    /// AI-0050: the environment every CLI child starts with, assembled here only: each of
+    /// <see cref="InheritedVariables"/> that <paramref name="read"/> (this process's environment, in a host) has a value
+    /// for. The run's secrets and its home are laid over it when the child starts.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> DeclaredEnvironment(Func<string, string?> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var environment = new Dictionary<string, string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var name in InheritedVariables)
+        {
+            if (read(name) is { Length: > 0 } value) environment[name] = value;
+        }
+
+        return environment;
+    }
+
+    /// <summary>
+    /// AI-0050: the consent a CLI adapter's options give to take a prompt a remote caller wrote
+    /// (<see cref="AiProfile.CallerPrompts"/>): <c>&lt;section&gt;:AllowCallerPrompts</c>, off in every environment.
+    /// </summary>
+    /// <param name="executable">The CLI, as its users know it (<c>claude</c>).</param>
+    /// <param name="section">The adapter's options section (<c>Koan:Ai:AnthropicCli</c>).</param>
+    /// <param name="consent">The options' <c>AllowCallerPrompts</c>.</param>
+    protected static KoanMagic CallerPromptsConsent(string executable, string section, bool consent)
+        => new(
+            Capability: $"a remote caller's prompt to the locally installed '{executable}' CLI",
+            Risk: $"'{executable}' is a program that can read files and run tools on this host, so a prompt a caller wrote " +
+                  "becomes that caller's instruction to it.",
+            Remedy: $"set {section}:{AiCallerReach.Setting}=true",
+            Consent: consent);
+
+    /// <summary>
+    /// AI-0050: the refusal of <paramref name="verb"/>, which runs the CLI with write access or with its prompts
+    /// disabled, when the adapter's options have not consented through <paramref name="setting"/>.
+    /// </summary>
+    protected AdapterFailureException WriteAccessRefused(string verb, string setting)
+        => new(
+            AdapterFailureKind.Forbidden,
+            nativeCode: null,
+            retrySafe: false,
+            $"AI CLI '{Id}' runs {verb} with write access and its prompts disabled, which this host has not consented to. " +
+            $"Set {setting}=true to allow it; a caller's prompt never reaches it.",
+            nodeId: AiFailure.NodeIdOf(Id));
 
     // What every child is started with: the adapter's environment, and the home when it is not the process's own, so
     // the CLI reads the sign-in this adapter checked.

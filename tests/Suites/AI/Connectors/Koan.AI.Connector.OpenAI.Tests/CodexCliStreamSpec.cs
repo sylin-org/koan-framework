@@ -203,7 +203,7 @@ public sealed class CodexCliStreamSpec : IDisposable
         => Adapter(new ScriptedCliRunner(new CliScript(0, ""))).Should().BeAssignableTo<IChatStream>().And.BeAssignableTo<INativeSchema>();
 
     private OpenAiCliAdapter Adapter(ICliProcessRunner runner)
-        => new(new OpenAiCliOptions { Executable = _codex.Path }, processRunner: runner);
+        => new(new OpenAiCliOptions { Executable = _codex.Path, AllowImagine = true }, processRunner: runner);
 
     private async Task<(List<string> Yielded, AdapterFailureException Failure)> Fail(ICliProcessRunner runner)
     {

@@ -206,6 +206,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Koan.Core.Diagnostics.IKoanFactSource>(sp =>
             sp.GetRequiredService<Koan.Core.Nodes.AdapterGraph>());
 
+        // ARCH-0155: what the host exposes, retained once composition resolves it, and the start check that announces an open removal.
+        services.TryAddSingleton<Koan.Core.Composition.KoanExposureRecord>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Composition.KoanExposureStartCheck>());
+
         if (!services.Any(d => d.ServiceType == typeof(Koan.Core.Hosting.Runtime.IAppRuntime)))
             services.AddSingleton<Koan.Core.Hosting.Runtime.IAppRuntime, Koan.Core.Hosting.Runtime.AppRuntime>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Hosting.Runtime.AppRuntimeHostedService>());

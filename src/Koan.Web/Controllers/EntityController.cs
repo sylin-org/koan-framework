@@ -624,72 +624,23 @@ public abstract class EntityReadController<TEntity> : ControllerBase
             return this.Refused(Reason.Invalid("q", "Search query 'q' is required."));
 
         topK = Math.Clamp(topK, 1, 100);
-        var context = CreateRequestContext(new QueryOptions(), ct);
-        using var requestScope = EntityRequestContext.Enter(context);
-
-        if (context.AuthenticationRejected)
-            return Answers.Denied(HttpContext, AuthorizeDecision.Challenged());
-
-        var authorize = HttpContext.RequestServices.GetService<IAuthorize>();
-        if (await EntityAuthorization.Decide(authorize, context.User, EntityAuthorizeActions.Read, typeof(TEntity), ct).ConfigureAwait(false) is { } denied)
-            return Answers.Denied(HttpContext, denied);
 
         var set = HttpContext.Request.Query.TryGetValue(KoanWebConstants.Query.Set, out var setVal) ? setVal.ToString() : null;
         var partition = string.IsNullOrWhiteSpace(set) ? null : set;
         using var _ = EntityContext.With(partition: partition);
 
-        var pipeline = HttpContext.RequestServices.GetService<IEntityHookPipeline<TEntity>>();
-        if (pipeline is not null)
-        {
-            var hookContext = pipeline.CreateContext(context);
-            if (!await pipeline.BuildOptions(hookContext, context.Options).ConfigureAwait(false))
-            {
-                if (hookContext.ShortCircuitPayload is IActionResult shortCircuit)
-                    return shortCircuit;
-                return Ok(Array.Empty<EntitySearchResultHit>());
-            }
-        }
+        // SEC-0043: the search reads through the gate's admission for the caller; the row bound and field projection are its.
+        var admission = await HttpContext.RequestServices.GetRequiredService<IEntityGate>()
+            .Admit<TEntity>(User, EntityAuthorizeActions.Read, ct).ConfigureAwait(false);
+        if (admission.Admitted is not { } admitted) return this.Refused(admission.Refused!);
 
-        if (context.Options.Filter is null)
-        {
-            var accessor = HttpContext.RequestServices.GetService<EntityAccess<TEntity>>();
-            if (accessor is not null)
-            {
-                accessor.Bind(context);
-                var accessFilter = new AccessFilter<TEntity>();
-                accessor.Constrain(accessFilter, AccessAction.Read);
-                context.Options.Filter = accessFilter.Filter;
-            }
-        }
-
-        var rowConstraint = Koan.Data.Abstractions.Filtering.Filter.Snapshot(context.Options.Filter);
-        Func<TEntity, bool>? rowFilter = rowConstraint is not null && !Koan.Data.Abstractions.Filtering.Filter.HasCounterpart(rowConstraint)
-            ? Koan.Data.Abstractions.Filtering.InMemoryFilterEvaluator.Compile<TEntity>(rowConstraint)
-            : null;
-
-        var visibleHits = new List<EntitySearchResultHit>();
-        if (canSemantic)
-        {
-            var hits = await semanticProvider!.Search(typeof(TEntity), q, topK, minScore, rowConstraint, ct).ConfigureAwait(false);
-            foreach (var hit in hits)
-            {
-                if (hit.Entity is not TEntity entity) continue;
-                if (rowFilter is not null && !rowFilter(entity)) continue;
-                visibleHits.Add(new EntitySearchResultHit(entity, hit.Score));
-            }
-        }
-        else
-        {
-            var hits = await searchProvider!.Search(typeof(TEntity), q, topK, minScore, filter: rowConstraint, partition: partition, ct: ct).ConfigureAwait(false);
-            foreach (var hit in hits)
-            {
-                if (hit.Entity is not TEntity entity) continue;
-                if (rowFilter is not null && !rowFilter(entity)) continue;
-                visibleHits.Add(new EntitySearchResultHit(entity, hit.Score, hit.Snippet));
-            }
-        }
-
-        return Ok(visibleHits);
+        var hits = await admitted.Search(q, topK, minScore, partition, ct).ConfigureAwait(false);
+        var json = HttpContext.RequestServices.GetRequiredService<IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>>().Value.JsonSerializerOptions;
+        // Projected here, under the admission's own field decisions: the hit wrapper would otherwise hide the Entity from
+        // the response filter, which guards by the result's own type. A node passes that filter untouched.
+        return new JsonResult(System.Text.Json.JsonSerializer.SerializeToNode(
+            hits.Select(hit => new EntitySearchResultHit((TEntity)hit.Entity, hit.Score, hit.Snippet)).ToList(),
+            admitted.Fields.CreateSerializerOptions(json)));
     }
 
     private sealed record EntitySearchResultHit(

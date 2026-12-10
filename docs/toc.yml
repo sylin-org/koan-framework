@@ -88,6 +88,8 @@
       href: guides/oauth-server-howto.md
     - name: Isolate tenants
       href: guides/tenancy-howto.md
+    - name: Harden before exposing a host
+      href: guides/security-hardening.md
     - name: Run background work
       href: guides/jobs-howto.md
     - name: Build trusted records with Canon

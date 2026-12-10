@@ -32,7 +32,6 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/tickets/<id>/resol
 | `Program.cs` | composes all referenced Koan capabilities with `AddKoan()` |
 | `KoanAgentApp.csproj` | selects the Web app bundle, SQLite, AI runtime, and MCP projection |
 | `AGENTS.md` | orients any coding agent to this application |
-| `.claude/settings.json` | enables Koan's coding skills for Claude Code once trusted |
 
 `Ticket` and `TriagePlaybook` expose MCP tools automatically for connected agents. Add an AI connector package from
 the capability map (for example Ollama or OpenAI) to back `TriagePlaybook` with a live model.

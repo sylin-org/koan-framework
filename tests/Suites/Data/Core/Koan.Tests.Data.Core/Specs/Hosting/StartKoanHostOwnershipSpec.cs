@@ -171,6 +171,8 @@ public sealed class StartKoanHostOwnershipSpec
                 [KoanTestDiscovery.Key] = KoanTestDiscovery.Off,
                 // Built directly, so it runs no background workers unless a spec asks for them.
                 ["Koan:BackgroundServices:Enabled"] = "false",
+                // No environment name is Production posture, and this assembly declares classified fixtures.
+                ["Koan:Data:AllowUnencryptedClassified"] = "true",
             })
             .Build());
         return services;

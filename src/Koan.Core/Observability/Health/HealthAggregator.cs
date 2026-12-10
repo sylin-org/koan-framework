@@ -9,6 +9,7 @@ internal sealed class HealthAggregator(HealthAggregatorOptions options, IEnumera
     private readonly ConcurrentDictionary<string, HealthSample> _samples = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _probeLock = new();
     private DateTimeOffset _lastSnapshotAt = DateTimeOffset.MinValue;
+    private long _lastBroadcastTicks;
     private readonly ConcurrentDictionary<string, List<Action<ProbeRequestedEventArgs>>> _scopedHandlers = new(StringComparer.OrdinalIgnoreCase);
 
     public event EventHandler<ProbeRequestedEventArgs>? ProbeRequested;
@@ -22,6 +23,25 @@ internal sealed class HealthAggregator(HealthAggregatorOptions options, IEnumera
             NotAfterUtc = DateTimeOffset.UtcNow + options.Policy.SnapshotStalenessWindow,
             CancellationToken = ct
         };
+
+        if (component is null && reason == ProbeReason.PolicyRefresh)
+        {
+            // On-demand readiness refresh: callers inside the staleness window share the broadcast that
+            // already filled the snapshot; concurrent callers queue behind the one in flight.
+            lock (_probeLock)
+            {
+                var last = Volatile.Read(ref _lastBroadcastTicks);
+                if (last != 0 && DateTimeOffset.UtcNow.UtcTicks - last < options.Policy.SnapshotStalenessWindow.Ticks) return;
+                Dispatch(args, component);
+            }
+            return;
+        }
+
+        Dispatch(args, component);
+    }
+
+    private void Dispatch(ProbeRequestedEventArgs args, string? component)
+    {
         // Targeted: if scoped handlers exist for the component, invoke them and skip the general event
         bool invokedScoped = false;
         if (!string.IsNullOrWhiteSpace(component))
@@ -68,6 +88,9 @@ internal sealed class HealthAggregator(HealthAggregatorOptions options, IEnumera
                 }
             }
         }
+
+        if (component is null && !args.CancellationToken.IsCancellationRequested)
+            Volatile.Write(ref _lastBroadcastTicks, DateTimeOffset.UtcNow.UtcTicks);
     }
 
     public void Push(string component, HealthStatus status, string? message = null, TimeSpan? ttl = null, IReadOnlyDictionary<string, string>? facts = null)

@@ -44,6 +44,12 @@ internal sealed class AiPrimedStreamResult(IAsyncEnumerable<string> source) : IA
                 await AiFailureProblem.ToResult(failure, http, environment).ExecuteResultAsync(context).ConfigureAwait(false);
                 return;
             }
+            catch (Exception exception) when (!http.Response.HasStarted && AiFailureProblem.FindRefusal(exception) is { } refusal)
+            {
+                // AI-0050: a caller's prompt the router would not send answers the same Problem as POST /ai/chat.
+                await AiFailureProblem.ToResult(refusal).ExecuteResultAsync(context).ConfigureAwait(false);
+                return;
+            }
 
             var first = hasFirst ? lease.Enumerator.Current : null;
             await Sse.Stream(Replay(lease, hasFirst, first)).ExecuteResultAsync(context).ConfigureAwait(false);

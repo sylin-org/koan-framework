@@ -29,6 +29,7 @@ public static class ImpersonationGuard
         RoleManage,          // RoleManagementController writes, IdentityAccessController.Revoke
         OverwriteManage,     // PermissionOverwriteController writes
         "impersonate.start", // ImpersonationController.Request (no nested impersonation)
+        "impersonate.approve", // ImpersonationController.Approve (dual control needs the approver's real identity)
     };
 
     /// <summary>True when <paramref name="action"/> must be refused because the principal is impersonating.</summary>

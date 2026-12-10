@@ -1,4 +1,5 @@
 using Koan.Core.Hosting.App;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Extensions;
 using Koan.Storage.Keys;
@@ -10,14 +11,22 @@ namespace Koan.Storage.Model;
 /// Embed directly on any <c>Entity</c> (singular or in a collection); replaced or removed
 /// references are garbage-collected automatically after commit.
 /// </summary>
+/// <remarks>
+/// <see cref="Key"/>, <see cref="Provider"/> and <see cref="Container"/> name the stored object, which clean-up removes,
+/// so they are server-owned (SEC-0044): <c>BlobRef.Store</c> mints them, and a request body can only send back the
+/// values it read.
+/// </remarks>
 public record BlobRef
 {
+    [ServerOwned]
     public string Key { get; set; } = "";
     public string? Name { get; set; }
     public string? ContentType { get; set; }
     public long Size { get; set; }
     public string? ContentHash { get; set; }
+    [ServerOwned]
     public string? Provider { get; set; }
+    [ServerOwned]
     public string? Container { get; set; }
 
     protected internal static IStorageService Storage()

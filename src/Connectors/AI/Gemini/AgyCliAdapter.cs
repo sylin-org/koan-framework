@@ -61,6 +61,8 @@ internal sealed class AgyCliAdapter : CliAdapterBase, INativeSchema, IImagine
                 Risk: "Koan invokes the locally installed 'agy' CLI subprocess using local developer credentials.",
                 Remedy: $"set {Constants.Agy.Section}:AllowInProduction=true or configure GEMINI_API_KEY for the Cloud API",
                 Consent: options.AllowInProduction),
+            Reach = AiReach.HostAgent,
+            CallerPrompts = CallerPromptsConsent(Constants.Agy.Executable, Constants.Agy.Section, options.AllowCallerPrompts),
             Routes = string.IsNullOrWhiteSpace(options.Executable) ? [] : [options.Executable],
             RouteSetting = Constants.Agy.Section + ":Executable",
             Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions(Constants.Section + ":ApiKey", apiKey) },
@@ -163,11 +165,13 @@ internal sealed class AgyCliAdapter : CliAdapterBase, INativeSchema, IImagine
             : null;
 
     /// <summary>One image, which agy writes into the sandbox as a file: the run names no image model, it is driven by
-    /// the CLI's chat model.</summary>
+    /// the CLI's chat model. The run skips agy's permission prompts (<c>--dangerously-skip-permissions</c>), so it
+    /// needs the options' <see cref="AgyOptions.AllowImagine"/> (AI-0050).</summary>
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+        if (!_options.AllowImagine) throw WriteAccessRefused("Imagine", $"{Constants.Agy.Section}:{nameof(AgyOptions.AllowImagine)}");
 
         using var sandbox = new CliAttachmentSandbox([]);
         var seconds = Math.Max(TimeoutSeconds, 180);

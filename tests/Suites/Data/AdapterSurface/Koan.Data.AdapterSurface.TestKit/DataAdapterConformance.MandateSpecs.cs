@@ -459,6 +459,50 @@ public abstract partial class DataAdapterConformance<TFixture>
     }
 
     [Fact]
+    public async Task HostileInputConvergence_values_round_trip_exactly()
+    {
+        RequireBackingStore();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
+        using var lease = Lease(NewPartition("hostile-values"));
+
+        await HostileInputConvergence.AssertValuesRoundTrip();
+    }
+
+    [Fact]
+    public async Task HostileInputConvergence_query_matches_exactly_its_holder()
+    {
+        RequireBackingStore();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
+        using var lease = Lease(NewPartition("hostile-query"));
+
+        await HostileInputConvergence.AssertQueryMatchesExactlyItsHolder();
+    }
+
+    [Fact]
+    public async Task HostileInputConvergence_remove_leaves_the_others()
+    {
+        RequireBackingStore();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
+        using var lease = Lease(NewPartition("hostile-remove"));
+
+        await HostileInputConvergence.AssertRemoveLeavesTheOthers();
+    }
+
+    [Fact]
+    public async Task HostileInputConvergence_ids_are_kept_exactly_or_refused_with_ArgumentException()
+    {
+        RequireBackingStore();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
+        using var lease = Lease(NewPartition("hostile-ids"));
+
+        await HostileInputConvergence.AssertIdsKeptExactlyOrRefused();
+    }
+
+    [Fact]
     public async Task DictionaryKeyConvergence_escapes_and_addresses_every_key()
     {
         RequireBackingStore();

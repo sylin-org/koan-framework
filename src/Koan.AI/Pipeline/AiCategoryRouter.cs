@@ -71,9 +71,16 @@ internal sealed class AiCategoryRouter
     }
 
     /// <summary>
-    /// Resolve routing for a specific category. Merges scope overrides with config defaults.
+    /// Resolve routing for a specific category. Merges scope overrides with config defaults. For a prompt a remote
+    /// caller wrote (<paramref name="author"/>), a source that can act on its host and has not consented is never chosen
+    /// (AI-0050): a source the hint or scope names is refused, and an elected one gives way to the verb's record for
+    /// callers, or is refused naming the setting when no source takes the prompt.
     /// </summary>
-    public AiRouteResolution Resolve(string category, string? sourceHint = null, string? modelHint = null)
+    public AiRouteResolution Resolve(
+        string category,
+        string? sourceHint = null,
+        string? modelHint = null,
+        AiAuthor author = AiAuthor.Application)
     {
         if (!Categories.TryGetValue(category, out var definition))
             throw new InvalidOperationException($"Unknown AI category: '{category}'");
@@ -106,12 +113,18 @@ internal sealed class AiCategoryRouter
             _logger?.LogDebug(
                 "Category {Category} delegating via {Via} (no dedicated adapter)",
                 category, via);
-            return Resolve(via, scopeSource, effectiveModel);
+            return Resolve(via, scopeSource, effectiveModel, author);
         }
 
         if (string.IsNullOrWhiteSpace(effectiveSource)) throw ProtocolAdapterResolver.NoSource(elected);
 
         var slot = ResolveSource(effectiveSource.Trim(), verb);
+        if (author == AiAuthor.Caller && !AiCallerReach.Serves(slot.Profile))
+        {
+            if (scopeSource is not null) throw AiCallerReach.Named(slot.Provider, verb);
+            slot = CallerSource(verb, slot);
+        }
+
         var model = AiModelCatalog.Resolve(slot.Provider, verb, effectiveModel);
 
         return new AiRouteResolution(slot.Provider.Id, slot.Provider, slot, null, category, model, effectiveModel);
@@ -123,16 +136,21 @@ internal sealed class AiCategoryRouter
     public AiRouteResolution ResolveChat(AiChatRequest request)
     {
         if (request is null) throw new ArgumentNullException(nameof(request));
+        var author = AiAuthorScope.Of(request);
 
-        // AI-0035: URL override path. Bypass source resolution when the caller has supplied a URL directly. The
-        // caller owns health and capability tracking for ad-hoc targets; Koan acts as the HTTP+JSON executor.
-        if (!string.IsNullOrWhiteSpace(request.OverrideUrl))
+        // AI-0035/AI-0050: the in-process URL pin bypasses source resolution. The caller owns health and capability
+        // tracking for ad-hoc targets; Koan acts as the HTTP+JSON executor. A caller's prompt pinned to a host agent is
+        // refused like any other route that names one.
+        if (request.UrlRoute is { } pin)
         {
-            return SynthesizeOverrideResolution(
-                url: request.OverrideUrl!,
-                provider: request.OverrideProvider,
+            var pinned = SynthesizeOverrideResolution(
+                url: pin.Url,
+                provider: pin.Provider,
                 category: AiCapability.Chat,
                 model: request.Model);
+            if (author == AiAuthor.Caller && !AiCallerReach.Serves(pinned.Adapter.Ai))
+                throw AiCallerReach.Named(pinned.Adapter, AiVerb.Chat);
+            return pinned;
         }
 
         var modelHint = request.Model;
@@ -151,7 +169,7 @@ internal sealed class AiCategoryRouter
             }
         }
 
-        return Resolve(AiCapability.Chat, request.Route?.Source, modelHint);
+        return Resolve(AiCapability.Chat, request.Route?.Source, modelHint, author);
     }
 
     /// <summary>
@@ -160,16 +178,6 @@ internal sealed class AiCategoryRouter
     public AiRouteResolution ResolveEmbeddings(AiEmbeddingsRequest request)
     {
         if (request is null) throw new ArgumentNullException(nameof(request));
-
-        // AI-0035: URL override path. Same semantics as the chat-side short-circuit.
-        if (!string.IsNullOrWhiteSpace(request.OverrideUrl))
-        {
-            return SynthesizeOverrideResolution(
-                url: request.OverrideUrl!,
-                provider: request.OverrideProvider,
-                category: AiCapability.Embed,
-                model: request.Model);
-        }
 
         return Resolve(AiCapability.Embed, null, request.Model);
     }
@@ -200,6 +208,19 @@ internal sealed class AiCategoryRouter
         }
 
         return slot;
+    }
+
+    // AI-0050: the source a caller's prompt goes to when the elected one, `refused`, does not take it: the verb's record
+    // for callers, else a refusal naming the setting that would consent.
+    private AiSourceSlot CallerSource(AiVerb verb, AiSourceSlot refused)
+    {
+        var record = _election.ForCaller(verb);
+        if (record.Source is not { } source) throw AiCallerReach.NoneServes(refused.Provider, verb);
+
+        _logger?.LogDebug(
+            "A caller's {Verb} prompt passes over {Refused}, which can act on its host, for {Source}",
+            verb, refused.Provider.Id, source);
+        return ResolveSource(source, verb);
     }
 
     // The composed sources whose adapter carries the verb, by priority.

@@ -107,7 +107,8 @@ $testHostHangTimeout = '5m'
 # runs Unit and Composition. Saturation and Live have no entry here, so no ratchet run selects them.
 $certificationTiers = @('Unit', 'Composition', 'Contract', 'Delivery')
 $coreTiers = @('Unit', 'Composition')
-$testFilter = (@(if ($CoreOnly) { $coreTiers } else { $certificationTiers }) | ForEach-Object { "KoanTier=$_" }) -join '|'
+$selectedTiers = if ($CoreOnly) { $coreTiers } else { $certificationTiers }
+$testFilter = ($selectedTiers | ForEach-Object { "KoanTier=$_" }) -join '|'
 # Koan.Packaging.Tests (Delivery) launches nested dotnet builds; it keeps one uncontended host after the project wave.
 $packagingTestProject = 'Koan.Packaging.Tests.csproj'
 $isolatedTestFilter = $testFilter
@@ -292,7 +293,16 @@ try {
                 -Configuration $Configuration `
                 -Concurrency $effectiveTestProjectConcurrency `
                 -HangTimeout $testHostHangTimeout `
-                -StartedUtc $runStartedUtc.ToString('o')
+                -StartedUtc $runStartedUtc.ToString('o') `
+                -SelectedTiers $selectedTiers
+
+            # Tier selection must not hide an empty project: report both kinds of zero-test project from the manifest.
+            $zeroTests = (Get-Content -Raw -LiteralPath $ratchetTestManifest | ConvertFrom-Json).aggregate.zeroTestProjects
+            $outsideTiers = @($zeroTests.outsideSelectedTiers)
+            $ranNothing = @($zeroTests.selectedButRanNothing)
+            Write-Host "[ratchet] zero-test projects outside the selected tiers ($($outsideTiers.Count), expected): $($outsideTiers -join ', ')"
+            Write-Host "[ratchet] zero-test projects selected but ran nothing ($($ranNothing.Count), defect): $($ranNothing -join ', ')" `
+                -ForegroundColor $(if ($ranNothing.Count -gt 0) { 'Red' } else { 'Green' })
 
             $failedProjects = @($testResults | Where-Object ExitCode -ne 0 | Sort-Object Project)
             Write-Host "`n[ratchet] test-project summary ($($testResults.Count) project(s))"
@@ -304,6 +314,11 @@ try {
 
             if ($failedProjects.Count -gt 0) {
                 Write-Host "[ratchet] failed-test-projects=$($failedProjects.Count): $($failedProjects.Project -join ', ')" -ForegroundColor Red
+                $global:LASTEXITCODE = 1
+                return
+            }
+            if ($ranNothing.Count -gt 0) {
+                Write-Host "[ratchet] selected-but-ran-nothing=$($ranNothing.Count): $($ranNothing -join ', ')" -ForegroundColor Red
                 $global:LASTEXITCODE = 1
                 return
             }

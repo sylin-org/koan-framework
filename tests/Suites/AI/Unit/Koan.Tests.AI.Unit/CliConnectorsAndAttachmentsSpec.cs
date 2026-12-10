@@ -541,7 +541,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         try
         {
             var adapter = new OpenAiCliAdapter(
-                new OpenAiCliOptions { Executable = exe },
+                new OpenAiCliOptions { Executable = exe, AllowImagine = true },
                 processRunner: runner,
                 home: userHome);
 
@@ -600,7 +600,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         });
 
         var adapter = new AgyCliAdapter(
-            new AgyOptions { Executable = exe },
+            new AgyOptions { Executable = exe, AllowImagine = true },
             runner: runner);
 
         var chatResponse = await adapter.Chat(new AiChatRequest

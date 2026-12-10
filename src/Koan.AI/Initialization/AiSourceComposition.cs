@@ -118,13 +118,14 @@ internal sealed class AiSourceComposition
         })).ConfigureAwait(false);
 
         var records = Elect(candidates, configured);
+        var callers = ElectForCallers(candidates, configured);
         var required = records
             .Where(static record => record.Source is not null)
             .Select(static record => record.Source!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var candidate in candidates) Declare(candidate, required.Contains(candidate.Provider.Id));
-        _election.Compose(records);
+        _election.Compose(records, callers);
         Report(records, candidates);
     }
 
@@ -480,50 +481,85 @@ internal sealed class AiSourceComposition
     {
         var records = new List<AiElected>(Verbs.Count);
         foreach (var (verb, contract) in Verbs)
+            records.Add(ElectOne(verb, candidates.Where(candidate => contract.IsInstanceOfType(candidate.Provider)).ToArray(),
+                configured.GetValueOrDefault(verb)));
+
+        return records;
+    }
+
+    // AI-0050: the record each verb has for a prompt a remote caller wrote. The same rules over the sources that take
+    // one (AiCallerReach); a configured source that does not take one is passed over, not refused, since configuration
+    // chose it for the application's prompts. When only sources that do not take one offer the verb, the record is
+    // refused and its correction names each one's consent setting.
+    private static List<AiElected> ElectForCallers(IReadOnlyList<Candidate> candidates, IReadOnlyDictionary<AiVerb, Choice> configured)
+    {
+        var records = new List<AiElected>(Verbs.Count);
+        foreach (var (verb, contract) in Verbs)
         {
-            if (configured.TryGetValue(verb, out var choice))
-            {
-                records.Add(choice.Provider is null
-                    ? new AiElected(verb, null, "refused", choice.Why!, choice.Correction)
-                    : new AiElected(verb, choice.Provider, "configured", $"configured by {choice.Key}", null));
-                continue;
-            }
-
-            // Usable sources only; a subscription CLI first, then the rest by priority (Ai§7, steps 2 and 3).
             var offering = candidates.Where(candidate => contract.IsInstanceOfType(candidate.Provider)).ToArray();
-            var usable = offering
-                .Where(static candidate => candidate.Usable)
-                .OrderByDescending(static candidate => candidate.Provider.Ai.Transport == AiTransport.Subscription)
-                .ThenByDescending(static candidate => candidate.Provider.Ai.Priority)
-                .ThenBy(static candidate => candidate.Provider.Id, StringComparer.Ordinal)
-                .FirstOrDefault();
-            if (usable is not null)
+            var choice = configured.GetValueOrDefault(verb);
+            if (choice is { Provider: { } named } &&
+                offering.FirstOrDefault(candidate => Same(candidate.Provider.Id, named)) is { } chosen &&
+                !AiCallerReach.Serves(chosen.Provider.Ai))
             {
-                // An installed CLI that is not signed in says so, so a key that wins over it is no surprise.
-                var unusable = offering
-                    .Where(static candidate => candidate.SignedOut)
-                    .Select(static candidate => $"{candidate.Provider.Id}: {candidate.Detail ?? "not usable"}")
-                    .ToArray();
-                records.Add(usable.Provider.Ai.Transport == AiTransport.Subscription
-                    ? new AiElected(verb, usable.Provider.Id, "signed-in-cli", "a usable, signed-in subscription CLI goes first", null)
-                    : new AiElected(verb, usable.Provider.Id, "priority",
-                        $"the highest priority ({usable.Provider.Ai.Priority}) among usable sources, with no usable CLI" +
-                        (unusable.Length == 0 ? "" : $" ({string.Join("; ", unusable)})"), null));
-                continue;
+                choice = null;
             }
 
-            records.Add(offering.Length == 0
-                ? new AiElected(verb, null, "none", $"No referenced AI connector offers {verb}.",
-                    "Reference a Koan AI connector that offers it.")
-                : new AiElected(verb, null, "none",
-                    $"No source that offers {verb} is usable here: " +
-                    string.Join("; ", offering.Select(static candidate =>
-                        $"{candidate.Provider.Id}: {candidate.Detail ?? "not usable"}")),
-                    offering.Select(static candidate => candidate.Correction).FirstOrDefault(static text => text is not null)
-                        ?? $"Configure one of: {string.Join(", ", offering.Select(static candidate => candidate.Provider.Id))}."));
+            var elected = ElectOne(verb, offering.Where(static candidate => AiCallerReach.Serves(candidate.Provider.Ai)).ToArray(), choice);
+            var withheld = offering
+                .Where(static candidate => candidate.Usable && !AiCallerReach.Serves(candidate.Provider.Ai))
+                .ToArray();
+            records.Add(elected.Source is not null || elected.Reason == "refused" || withheld.Length == 0
+                ? elected
+                : new AiElected(verb, null, "refused",
+                    $"{string.Join(", ", withheld.Select(static candidate => $"'{candidate.Provider.Id}'"))} can act on the host " +
+                    $"and take{(withheld.Length == 1 ? "s" : "")} only the application's prompts",
+                    string.Join(" ", withheld.Select(static candidate => AiCallerReach.Remedy(candidate.Provider)))));
         }
 
         return records;
+    }
+
+    // One verb's record among the sources that offer it: the configured choice, else the usable sources, a subscription
+    // CLI first, then the rest by priority (Ai§7, steps 2 and 3).
+    private static AiElected ElectOne(AiVerb verb, IReadOnlyList<Candidate> offering, Choice? choice)
+    {
+        if (choice is not null)
+        {
+            return choice.Provider is null
+                ? new AiElected(verb, null, "refused", choice.Why!, choice.Correction)
+                : new AiElected(verb, choice.Provider, "configured", $"configured by {choice.Key}", null);
+        }
+
+        var usable = offering
+            .Where(static candidate => candidate.Usable)
+            .OrderByDescending(static candidate => candidate.Provider.Ai.Transport == AiTransport.Subscription)
+            .ThenByDescending(static candidate => candidate.Provider.Ai.Priority)
+            .ThenBy(static candidate => candidate.Provider.Id, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (usable is not null)
+        {
+            // An installed CLI that is not signed in says so, so a key that wins over it is no surprise.
+            var unusable = offering
+                .Where(static candidate => candidate.SignedOut)
+                .Select(static candidate => $"{candidate.Provider.Id}: {candidate.Detail ?? "not usable"}")
+                .ToArray();
+            return usable.Provider.Ai.Transport == AiTransport.Subscription
+                ? new AiElected(verb, usable.Provider.Id, "signed-in-cli", "a usable, signed-in subscription CLI goes first", null)
+                : new AiElected(verb, usable.Provider.Id, "priority",
+                    $"the highest priority ({usable.Provider.Ai.Priority}) among usable sources, with no usable CLI" +
+                    (unusable.Length == 0 ? "" : $" ({string.Join("; ", unusable)})"), null);
+        }
+
+        return offering.Count == 0
+            ? new AiElected(verb, null, "none", $"No referenced AI connector offers {verb}.",
+                "Reference a Koan AI connector that offers it.")
+            : new AiElected(verb, null, "none",
+                $"No source that offers {verb} is usable here: " +
+                string.Join("; ", offering.Select(static candidate =>
+                    $"{candidate.Provider.Id}: {candidate.Detail ?? "not usable"}")),
+                offering.Select(static candidate => candidate.Correction).FirstOrDefault(static text => text is not null)
+                    ?? $"Configure one of: {string.Join(", ", offering.Select(static candidate => candidate.Provider.Id))}.");
     }
 
     // ---- declaration --------------------------------------------------------------------------------------------

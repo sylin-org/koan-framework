@@ -230,7 +230,9 @@ public sealed class DataSourceNodeLifecycleSpec
         var settings = new Dictionary<string, string?>
         {
             ["Koan:Providers:Data"] = "inmemory",
-            ["Koan:Data:Sources:Gated:Adapter"] = GatedFactory.ProviderKey
+            ["Koan:Data:Sources:Gated:Adapter"] = GatedFactory.ProviderKey,
+            // This assembly declares classified fixtures; the gate under test here is provisioning.
+            ["Koan:Data:AllowUnencryptedClassified"] = "true"
         };
         if (extra is not null)
         {

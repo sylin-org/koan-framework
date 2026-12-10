@@ -33,9 +33,9 @@ dotnet new koan-web -o TodoApi
 cd TodoApi
 ```
 
-Template projects ship pre-wired: `.claude/settings.json` already registers Koan's marketplace,
-enables the skills, and allows read-only fetches of the capability docs. Opening the folder in
-Claude Code offers the plugin on first launch; accept it once.
+Template projects ship `AGENTS.md` but register no plugin marketplace and pre-allow no fetches. In
+Claude Code, add the skills once: `/plugin marketplace add sylin-org/koan-framework`, then
+`/plugin install koan@koan`.
 
 Any other harness - one command from anywhere:
 

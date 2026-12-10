@@ -37,6 +37,14 @@ internal static class Constants
         public const string Failed = "provider-failed";
     }
 
+    /// <summary>AI-0050: the Problem word of a caller's prompt the router would not send to a source that can act on its
+    /// host.</summary>
+    internal static class ReachProblem
+    {
+        public const string Word = "ai-reach-refused";
+        public const string Source = "source";
+    }
+
     /// <summary>The sentences a Problem carries outside Development, where the corrective detail is withheld.</summary>
     internal static class ProviderProblemMessages
     {

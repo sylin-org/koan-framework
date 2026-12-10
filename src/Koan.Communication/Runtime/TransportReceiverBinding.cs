@@ -36,7 +36,8 @@ internal abstract class TransportReceiverBinding : CommunicationTargetBinding
                     $"Transport receiver '{HandlerType.FullName}' received a non-Transport envelope.");
             }
 
-            var entity = envelope.Payload.FromJson<TEntity>()
+            // SEC-0045 §4: the snapshot is the message form; a classified member is restored through the host's transform.
+            var entity = Koan.Data.Core.EntityMessageForm.Deserialize<TEntity>(envelope.Payload, services)
                 ?? throw new InvalidOperationException(
                     $"The Transport snapshot for Entity '{typeof(TEntity).FullName}' deserialized to null.");
             var handler = (IReceiveEntity<TEntity>)ResolveHandler(services);

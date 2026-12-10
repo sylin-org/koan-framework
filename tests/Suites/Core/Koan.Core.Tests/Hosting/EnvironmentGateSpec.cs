@@ -24,7 +24,7 @@ public sealed class EnvironmentGateSpec
     [InlineData("Development", MagicVerdict.Allowed)]
     [InlineData("Staging", MagicVerdict.AllowedWithNotice)]
     [InlineData("Test", MagicVerdict.AllowedWithNotice)]
-    [InlineData("", MagicVerdict.AllowedWithNotice)]
+    [InlineData("CI", MagicVerdict.AllowedWithNotice)]
     public void Below_production_the_convenience_runs(string environment, MagicVerdict expected)
     {
         // Gating on IsDevelopment() instead would refuse Test, Staging and CI, which is a functionality block

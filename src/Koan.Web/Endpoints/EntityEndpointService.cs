@@ -193,8 +193,13 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             }.Save(context.CancellationToken).ConfigureAwait(false);
         }
 
-        private Task<AuthorizeDecision?> Gate(EntityRequestContext context, string action)
-            => EntityAuthorization.Decide(context, _authorize, action, typeof(TEntity));
+        // SEC-0043: the endpoint is the entity gate's first consumer. Its decision and row bounds are the admission's; the
+        // gate keeps the decision on the request, so asking again for an action does not run the ladder twice.
+        private Task<Admission<TEntity>> Judge(EntityRequestContext context, string action)
+            => EntityGate.Admit<TEntity>(context, _authorize, action);
+
+        private async Task<AuthorizeDecision?> Gate(EntityRequestContext context, string action)
+            => (await Judge(context, action).ConfigureAwait(false)).Decision;
 
         private async Task AnnotateAccess(EntityRequestContext context)
         {
@@ -257,6 +262,20 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             foreach (var member in writes) fields.DemandWritePath(member);
         }
 
+        // SEC-0044: a wire-bound candidate keeps every server-owned member the stored row holds (null stored: a create).
+        private static Task<IActionResult?> AdmitServerOwned(EntityRequestContext context, TEntity candidate, TEntity? stored)
+            => AdmitFields(context, fields =>
+            {
+                if (fields.HasServerOwned) fields.DemandServerOwned(candidate, stored);
+            });
+
+        private static async Task<bool> HasServerOwned(EntityRequestContext context)
+        {
+            var owned = false;
+            await AdmitFields(context, fields => owned = fields.HasServerOwned).ConfigureAwait(false);
+            return owned;
+        }
+
         private static Task<IActionResult?> AdmitFieldOutput(EntityRequestContext context, object? payload)
             => AdmitFields(context, fields =>
             {
@@ -279,12 +298,6 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             fields.DemandShape(options.Shape);
         }
 
-        private static EntityAccess<TEntity>? ResolveAccessor(EntityRequestContext context)
-            => EntityAccess<TEntity>.For(context);
-
-        private static AccessFilter<TEntity> ConstrainFor(EntityAccess<TEntity> accessor, AccessAction action)
-            => accessor.Constraint(action);
-
         private bool RaisesDeleteHooks(EntityRequestContext context)
             => _hookPipeline is not DefaultEntityHookPipeline<TEntity> pipeline || pipeline.HasModelHooks || context.Owner is IModelHook<TEntity>;
 
@@ -301,9 +314,6 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (!await _hookPipeline.AfterDelete(hookContext, row)) return false;
             return true;
         }
-
-        private static Filter? DeleteBound(EntityAccess<TEntity> accessor)
-            => ConstrainFor(accessor, AccessAction.Delete).Filter ?? ConstrainFor(accessor, AccessAction.Read).Filter;
 
         private static async Task<List<TEntity>> RowsInBound(IReadOnlyCollection<TKey> ids, Filter? bound, CancellationToken ct)
         {
@@ -346,16 +356,19 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             return await Data<TEntity, TKey>.DeleteMany(ids, ct);
         }
 
-        private (AccessFilter<TEntity>? Create, AccessFilter<TEntity>? Update) MutationConstraints(EntityRequestContext context)
+        private static (AccessFilter<TEntity>? Create, AccessFilter<TEntity>? Update) MutationConstraints(Admitted<TEntity> admitted)
         {
-            var accessor = ResolveAccessor(context);
-            if (accessor is null) return (null, null);
-            var create = ConstrainFor(accessor, AccessAction.Create);
-            var update = ConstrainFor(accessor, AccessAction.Update);
+            if (admitted.Accessor is null) return (null, null);
+            var create = admitted.Constraint(AccessAction.Create)!;
+            var update = admitted.Constraint(AccessAction.Update)!;
             return create.HasStamps || create.Filter is not null || update.HasStamps || update.Filter is not null
                 ? (create, update)
                 : (null, null);
         }
+
+        // SEC-0043 §3: a write reaches only a row the caller's read constraint lets it see, as a removal already does.
+        private static Task<bool> WithinReadFloor(Admitted<TEntity> admitted, TEntity row, CancellationToken ct)
+            => admitted.Within(row, admitted.ReadFloor, ct);
 
         private async Task<bool> CoarseAllows(EntityRequestContext context, string action)
             => _authorize is null || await Gate(context, action).ConfigureAwait(false) is null;
@@ -369,12 +382,14 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var coarseRemove = !readOnly && await CoarseAllows(context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
 
             var gate = _gateCache?.GetOrCompile(typeof(TEntity)) ?? AccessGate.Open;
-            var accessor = ResolveAccessor(context);
+            // The row bounds are the read admission's; the coarse verbs above were each decided by the gate.
+            var admitted = (await Judge(context, EntityAuthorizeActions.Read).ConfigureAwait(false)).Admitted;
+            var accessor = admitted?.Accessor;
             var authed = context.User.Identity?.IsAuthenticated == true;
             var owner = accessor?.OwnerExpression?.Compile();
 
-            var writeFilter = accessor is null ? null : ConstrainFor(accessor, AccessAction.Update).Filter;
-            var removeFilter = accessor is null ? null : ConstrainFor(accessor, AccessAction.Delete).Filter;
+            var writeFilter = accessor is null ? null : admitted!.Constraint(AccessAction.Update)!.Filter;
+            var removeFilter = accessor is null ? null : admitted!.Constraint(AccessAction.Delete)!.Filter;
             var removeFollowsRead = accessor is not null && removeFilter is null;
 
             return new RowProjection<TEntity>(gate, context.User, coarseRead, coarseWrite, coarseRemove,
@@ -756,7 +771,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.GetById;
             ApplyRelationshipRequest(context.Options, request.With);
-            if (await Gate(context, EntityAuthorizeActions.Read).ConfigureAwait(false) is { } denied) return ModelDenied(context, denied);
+            var admission = await Judge(context, EntityAuthorizeActions.Read).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return ModelDenied(context, denied);
+            var admitted = admission.Admitted!;
             await AnnotateAccess(context).ConfigureAwait(false);
             var repo = _dataService.GetRepository<TEntity, TKey>();
             context.Capabilities = Capabilities(repo);
@@ -812,7 +829,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 return new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing)));
             }
 
-            if (_authorize is not null && ResolveAccessor(context) is not null)
+            if (_authorize is not null && admitted.Accessor is not null)
             {
                 var projector = await CreateProjector(context, frozenReadFilter, proof).ConfigureAwait(false);
                 context.Headers["Koan-Access"] = string.Join(", ", projector.Can(model));
@@ -860,7 +877,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.Upsert;
             if (request.ExpectedVersion is not null) context.Items[IfMatchSuppliedKey] = true;
-            if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is { } denied) return ModelDenied(context, denied);
+            var admission = await Judge(context, EntityAuthorizeActions.Write).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return ModelDenied(context, denied);
+            var admitted = admission.Admitted!;
             if (await AdmitFields(context, fields => Admit(fields, request.Writes)) is { } fieldDenied)
                 return new EntityModelResult<TEntity>(context, null, null, fieldDenied);
             await AnnotateAccess(context).ConfigureAwait(false);
@@ -886,12 +905,21 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
             var (saved, answer) = await Write(context, "upsert", async () =>
             {
-                var mutation = MutationConstraints(context);
+                var mutation = MutationConstraints(admitted);
                 var id = GetTypedId(request.Model);
                 var before = id is not null && !EqualityComparer<TKey>.Default.Equals(id, default!)
                     ? await Data<TEntity, TKey>.Get(id, context.CancellationToken)
                     : null;
                 Prior(context, before, before is null ? "create" : "update");
+
+                // SEC-0043 §3: replacing a row the caller cannot read is absent to it, before anything of the row is weighed.
+                if (before is not null && !request.Insert
+                    && !await WithinReadFloor(admitted, before, context.CancellationToken).ConfigureAwait(false))
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+
+                // SEC-0044: a declared insert is a create, so it sends back no stored value.
+                if (await AdmitServerOwned(context, request.Model, request.Insert ? null : before).ConfigureAwait(false) is { } owned)
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, owned));
 
                 var taken = request.Insert && before is not null;
                 if (mutation.Create is not null && !taken)
@@ -934,7 +962,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (!await _hookPipeline.BeforeSave(hookContext, request.Model))
                     return await Stopped(context, hookContext);
                 if (taken)
-                    return Ended(new EntityModelResult<TEntity>(context, null, null, await InsertConflict(context, id!)));
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, await InsertConflict(admitted, context, id!)));
 
                 if (request.DryRun)
                 {
@@ -949,7 +977,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 {
                     var inserted = await ((IInsertOnlyRepository<TEntity, TKey>)repo).Insert(request.Model, context.CancellationToken);
                     if (inserted.Outcome == MutationOutcome.Conflict)
-                        return Ended(new EntityModelResult<TEntity>(context, null, null, await InsertConflict(context, GetTypedId(request.Model))));
+                        return Ended(new EntityModelResult<TEntity>(context, null, null, await InsertConflict(admitted, context, GetTypedId(request.Model))));
                     written = inserted.Entity!;
                 }
                 else written = await request.Model.Upsert<TEntity, TKey>(context.CancellationToken);
@@ -966,7 +994,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         {
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.UpsertMany;
-            if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is { } denied) return Denied(context, denied);
+            var admission = await Judge(context, EntityAuthorizeActions.Write).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return Denied(context, denied);
+            var admitted = admission.Admitted!;
             if (await AdmitFields(context, fields => fields.DemandReplacement()) is { } fieldDenied)
                 return new EntityEndpointResult(context, null, fieldDenied);
             await AnnotateAccess(context).ConfigureAwait(false);
@@ -987,9 +1017,38 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
             using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
 
+            var reconcileOwned = await HasServerOwned(context).ConfigureAwait(false);
             return await WriteBatch(context, "upsertMany", async () =>
             {
-                var mutation = MutationConstraints(context);
+                // SEC-0043 §3: a batch that would replace a row the caller cannot read is refused whole, before any item is weighed.
+                if (admitted.ReadFloor is not null)
+                {
+                    foreach (var model in list)
+                    {
+                        var id = GetTypedId(model);
+                        var stored = id is not null && !EqualityComparer<TKey>.Default.Equals(id, default!)
+                            ? await Data<TEntity, TKey>.Get(id, context.CancellationToken)
+                            : null;
+                        if (stored is not null && !await WithinReadFloor(admitted, stored, context.CancellationToken).ConfigureAwait(false))
+                            return Ended(new EntityEndpointResult(context, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+                    }
+                }
+
+                if (reconcileOwned)
+                {
+                    // SEC-0044: each item keeps the server-owned members its stored row holds.
+                    foreach (var model in list)
+                    {
+                        var id = GetTypedId(model);
+                        var stored = id is not null && !EqualityComparer<TKey>.Default.Equals(id, default!)
+                            ? await Data<TEntity, TKey>.Get(id, context.CancellationToken)
+                            : null;
+                        if (await AdmitServerOwned(context, model, stored).ConfigureAwait(false) is { } owned)
+                            return Ended(new EntityEndpointResult(context, null, owned));
+                    }
+                }
+
+                var mutation = MutationConstraints(admitted);
                 if (mutation.Create is not null)
                 {
                     var containsCreate = false;
@@ -1054,15 +1113,15 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.Delete;
             if (request.ExpectedVersion is not null) context.Items[IfMatchSuppliedKey] = true;
-            if (await Gate(context, EntityAuthorizeActions.Remove).ConfigureAwait(false) is { } denied) return ModelDenied(context, denied);
+            var admission = await Judge(context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return ModelDenied(context, denied);
             await AnnotateAccess(context).ConfigureAwait(false);
             var repo = _dataService.GetRepository<TEntity, TKey>();
             context.Capabilities = Capabilities(repo);
 
             var key = CoerceKey(request.Id);
             var hookContext = _hookPipeline.CreateContext(context);
-            var accessor = ResolveAccessor(context);
-            var bound = accessor is null ? null : DeleteBound(accessor);
+            var bound = admission.Admitted!.RemoveBound;
 
             using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
             var (deleted, answer) = await Write(context, "delete", async () =>
@@ -1112,14 +1171,16 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         {
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.DeleteMany;
-            if (await Gate(context, EntityAuthorizeActions.Remove).ConfigureAwait(false) is { } denied) return Denied(context, denied);
+            var admission = await Judge(context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return Denied(context, denied);
             await AnnotateAccess(context).ConfigureAwait(false);
             var repo = _dataService.GetRepository<TEntity, TKey>();
             context.Headers["Koan-Write-Capabilities"] = WriteCapabilitiesHeader(repo);
 
             using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
-            var accessor = ResolveAccessor(context);
-            var bound = accessor is null ? null : DeleteBound(accessor);
+            var admitted = admission.Admitted!;
+            var accessor = admitted.Accessor;
+            var bound = admitted.RemoveBound;
             var hooked = RaisesDeleteHooks(context);
             var hookContext = _hookPipeline.CreateContext(context);
             return await WriteBatch(context, "deleteMany", async () =>
@@ -1157,7 +1218,8 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         public async Task<EntityEndpointResult> DeleteByQuery(EntityDeleteByQueryRequest request)
         {
             request.Context.Operation = EntityEndpointOperationKind.DeleteByQuery;
-            if (await Gate(request.Context, EntityAuthorizeActions.Remove).ConfigureAwait(false) is { } denied) return Denied(request.Context, denied);
+            var admission = await Judge(request.Context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return Denied(request.Context, denied);
             await AnnotateAccess(request.Context).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(request.Query))
             {
@@ -1179,8 +1241,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             if (await AdmitFields(request.Context, fields => fields.DemandFilter(filter)) is { } fieldDenied)
                 return new EntityEndpointResult(request.Context, null, fieldDenied);
 
-            var accessor = ResolveAccessor(request.Context);
-            var bound = accessor is null ? null : DeleteBound(accessor);
+            var bound = admission.Admitted!.RemoveBound;
             if (bound is not null)
             {
                 filter = Filter.And(filter, bound) ?? filter;
@@ -1216,12 +1277,12 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         public async Task<EntityEndpointResult> DeleteAll(EntityDeleteAllRequest request)
         {
             request.Context.Operation = EntityEndpointOperationKind.DeleteAll;
-            if (await Gate(request.Context, EntityAuthorizeActions.Remove).ConfigureAwait(false) is { } denied) return Denied(request.Context, denied);
+            var admission = await Judge(request.Context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return Denied(request.Context, denied);
             await AnnotateAccess(request.Context).ConfigureAwait(false);
             using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
 
-            var accessor = ResolveAccessor(request.Context);
-            var bound = accessor is null ? null : DeleteBound(accessor);
+            var bound = admission.Admitted!.RemoveBound;
             var hooked = RaisesDeleteHooks(request.Context);
             if (bound is null && !hooked && request.DryRun)
             {
@@ -1265,7 +1326,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.Patch;
             if (request.ExpectedVersion is not null) context.Items[IfMatchSuppliedKey] = true;
-            if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is { } denied) return ModelDenied(context, denied);
+            var admission = await Judge(context, EntityAuthorizeActions.Write).ConfigureAwait(false);
+            if (admission.Decision is { } denied) return ModelDenied(context, denied);
+            var admitted = admission.Admitted!;
             if (await AdmitFields(context, fields =>
             {
                 if (request.Patch is IReadOnlyList<PatchOp> ops)
@@ -1283,8 +1346,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
             var key = CoerceKey(request.Id);
             var hookContext = _hookPipeline.CreateContext(context);
-            var accessor = ResolveAccessor(context);
-            var constrain = accessor is null ? null : ConstrainFor(accessor, AccessAction.Update);
+            var constrain = admitted.Constraint(AccessAction.Update);
 
             try
             {
@@ -1304,6 +1366,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
                 if (constrain is not null && !PassesRequestPredicates(original, constrain.Filter))
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+
+                // SEC-0043 §3: a patch reaches only a row the caller's read constraint lets it see.
+                if (!await WithinReadFloor(admitted, original, context.CancellationToken).ConfigureAwait(false))
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
                 if (request.ExpectedVersion is { } expectedVersion && EntityDescriptor.For<TEntity>().Version is { } vtBefore)
@@ -1393,6 +1459,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     return Ended(new EntityModelResult<TEntity>(context, null, null,
                         Answers.Refused(context.User, Reason.Conflict(KoanWebConstants.Codes.Patch.IdMismatch, "Route id does not match payload id."))));
 
+                // SEC-0044: a patch moves no server-owned member (a state member moves through its transition).
+                if (await AdmitServerOwned(context, working, original).ConfigureAwait(false) is { } owned)
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, owned));
+
                 if (request.ExpectedVersion is { } expectedAfter && EntityDescriptor.For<TEntity>().Version is { } vtAfter)
                 {
                     var workingVersion = vtAfter.Get(working);
@@ -1448,6 +1518,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
             if (await gate.Admit().ConfigureAwait(false) is { } denied)
                 return ModelDenied(context, denied);
+            // The transition gate decided the write on this request, so the entity gate answers from it.
+            var writeAdmission = await Judge(context, EntityAuthorizeActions.Write).ConfigureAwait(false);
+            if (writeAdmission.Decision is { } writeDenied) return ModelDenied(context, writeDenied);
+            var admitted = writeAdmission.Admitted!;
 
             if (request.Body is { Count: > 0 } bodyObj)
             {
@@ -1473,7 +1547,8 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (original is null)
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
-                if (!gate.Reaches(original))
+                if (!gate.Reaches(original)
+                    || !await WithinReadFloor(admitted, original, context.CancellationToken).ConfigureAwait(false))
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
                 if (await gate.AdmitRow(original).ConfigureAwait(false) is { } rowDenied)
@@ -1534,6 +1609,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (newId is not null && !Equals(newId, key))
                     return Ended(new EntityModelResult<TEntity>(context, null, null,
                         Answers.Refused(context.User, Reason.Conflict(KoanWebConstants.Codes.Patch.IdMismatch, "Route id does not match payload id."))));
+
+                // SEC-0044: the transition's body moves no server-owned member; the transition itself sets the state below.
+                if (await AdmitServerOwned(context, working, original).ConfigureAwait(false) is { } owned)
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, owned));
 
                 if (request.ExpectedVersion is { } expectedAfter && EntityDescriptor.For<TEntity>().Version is { } vtAfter)
                 {
@@ -1880,10 +1959,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             "This connector or identity shape cannot guarantee atomic insertion. Select a connector and identity shape that support insert-only writes.",
             KoanWebConstants.Codes.Mutation.InsertUnsupported).ToResult();
 
-        private static async Task<IActionResult> InsertConflict(EntityRequestContext context, TKey id)
+        private static async Task<IActionResult> InsertConflict(Admitted<TEntity> admitted, EntityRequestContext context, TKey id)
         {
-            var read = ResolveAccessor(context) is { } accessor ? ConstrainFor(accessor, AccessAction.Read).Filter : null;
-            return (await RowsInBound([id], read, context.CancellationToken)).Count > 0
+            return (await RowsInBound([id], admitted.ReadFloor, context.CancellationToken)).Count > 0
                 ? Answers.Refused(context.User, Reason.Conflict(KoanWebConstants.Codes.Mutation.IdTaken, "Something already has this id, so nothing was written."))
                 : Answers.Refused(context.User, Reason.Absent(Answers.Nothing));
         }

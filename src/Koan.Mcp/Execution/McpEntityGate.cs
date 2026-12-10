@@ -105,6 +105,27 @@ public static class McpEntityGate
         return AccessGateEvaluator.Describe(actionGate);
     }
 
+    /// <summary>ARCH-0155 — every gate that must hold for <paramref name="tool"/>, as the call is judged: a domain method's own <c>[Access]</c>
+    /// replaces the entity's, and a transition answers to the entity's and its own. Principal-independent, so a host can state what it
+    /// exposes before any caller arrives.</summary>
+    public static IReadOnlyList<ActionGate> GatesOf(IAccessGateCache gateCache, Type entityType, McpToolDefinition tool)
+    {
+        if (gateCache is null) throw new ArgumentNullException(nameof(gateCache));
+        if (entityType is null) throw new ArgumentNullException(nameof(entityType));
+        if (tool is null) throw new ArgumentNullException(nameof(tool));
+
+        var action = ActionFor(tool);
+        if (tool.DomainMethod is { } domainMethod && domainMethod.GetCustomAttribute<AccessAttribute>(inherit: true) is { } methodAccess)
+        {
+            return [AccessGateParser.Parse(domainMethod.Name, methodAccess.Read, methodAccess.Write, methodAccess.Remove, methodAccess.All).For(action)];
+        }
+
+        var entityGate = gateCache.GetOrCompile(entityType).For(action);
+        return tool.TransitionVerb is not null && !string.IsNullOrWhiteSpace(tool.TransitionAccess)
+            ? [entityGate, AccessGateParser.ParseValue(tool.TransitionAccess, entityType.Name, tool.TransitionVerb)]
+            : [entityGate];
+    }
+
     /// <summary>Maps a tool definition (CRUD, semantic search, or domain verb) to the gate's action.</summary>
     public static string ActionFor(McpToolDefinition tool)
     {

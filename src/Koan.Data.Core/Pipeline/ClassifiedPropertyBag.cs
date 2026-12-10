@@ -5,7 +5,8 @@ namespace Koan.Data.Abstractions.Pipeline;
 
 /// <summary>
 /// One entity type's classified fields, read from its descriptor: each <c>[Classified]</c> member (incl. the
-/// <c>[Pii]</c> / <c>[Phi]</c> / <c>[Pci]</c> / <c>[Secret]</c> sugar) with its category and the member table's accessors.
+/// <c>[Pii]</c> / <c>[Phi]</c> / <c>[Pci]</c> / <c>[Secret]</c> sugar) with its category and the member table's accessors,
+/// then each one nested in an owned object or a list element, with the owners its path reaches (SEC-0045).
 /// The host-owned transform plan memoizes one bag per applicable Entity type.
 /// </summary>
 public sealed class ClassifiedPropertyBag
@@ -40,6 +41,21 @@ public sealed class ClassifiedPropertyBag
                 member.Declared<ClassifiedAttribute>()!.Category,
                 member.Get,
                 member.Set));
+        }
+
+        // SEC-0045 §2: a classified member nested in an owned object or a list element, at the path the descriptor folded.
+        foreach (var nested in descriptor.NestedMembers)
+        {
+            if (!nested.Policy.EncryptAtRest || nested.Policy.Category is not { } category) continue;
+            descriptors.Add(new ClassifiedFieldDescriptor(
+                nested.Property,
+                nested.ColumnPath,
+                category,
+                nested.Get,
+                nested.Set)
+            {
+                Owners = nested.Owners,
+            });
         }
 
         Descriptors = descriptors;

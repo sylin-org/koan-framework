@@ -127,7 +127,7 @@ public static class MediaPipelinePlanner
             if (currentKind == MediaKind.Vector)
             {
                 // 4. Forward-derive Rasterize target from the most recent sizing step.
-                var sizing = FindLastSizing(steps);
+                var sizing = FindLastSizing(steps, probe);
                 if (sizing is null)
                 {
                     var rasterError = new PlanError(
@@ -210,13 +210,22 @@ public static class MediaPipelinePlanner
     /// forward-derive a Rasterize target when a Vector reaches the
     /// encoder boundary.
     /// </summary>
-    private static ResizeStep? FindLastSizing(IReadOnlyList<MediaStep> steps)
+    private static ResizeStep? FindLastSizing(IReadOnlyList<MediaStep> steps, MediaInfo probe)
     {
         for (var i = steps.Count - 1; i >= 0; i--)
         {
             if (steps[i] is ResizeStep rz && rz.Width.HasValue && rz.Height.HasValue)
             {
                 return rz;
+            }
+            // One edge named: the other follows the intrinsic aspect ratio, so the
+            // rasterize target is always both dimensions and never the intrinsic size.
+            if (steps[i] is ResizeStep one && (one.Width.HasValue || one.Height.HasValue)
+                && probe.Width > 0 && probe.Height > 0)
+            {
+                return one.Width is { } w
+                    ? one with { Height = (int)Math.Clamp(Math.Round(w * (double)probe.Height / probe.Width), 1, int.MaxValue) }
+                    : one with { Width = (int)Math.Clamp(Math.Round(one.Height!.Value * (double)probe.Width / probe.Height), 1, int.MaxValue) };
             }
             if (steps[i] is ShapeStep ss && ss.Crop is { } crop
                 && (crop.Kind == CropSpecKind.Pixels || crop.Kind == CropSpecKind.PixelsWithOffset))

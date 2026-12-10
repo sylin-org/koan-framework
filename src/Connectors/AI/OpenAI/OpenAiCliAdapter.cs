@@ -95,6 +95,8 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IChatStream, IN
             Risk: "Koan invokes the locally installed 'codex' CLI subprocess using local developer credentials.",
             Remedy: $"set {Constants.Cli.Section}:AllowInProduction=true or configure OPENAI_API_KEY for the Cloud API",
             Consent: _options.AllowInProduction),
+        Reach = AiReach.HostAgent,
+        CallerPrompts = CallerPromptsConsent(Constants.Cli.Executable, Constants.Cli.Section, _options.AllowCallerPrompts),
         Routes = string.IsNullOrWhiteSpace(_options.Executable) ? [] : [_options.Executable],
         RouteSetting = Constants.Cli.Section + ":Executable",
         Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions(Constants.Section + ":ApiKey", _apiKey) },
@@ -249,11 +251,13 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IChatStream, IN
 
     /// <summary>One image from codex's built-in image tool, which has no model of its own to name: the run is driven
     /// by the CLI's chat model. Codex writes the file into the sandbox or into its own cache under the run's thread
-    /// id, and names the path in its answer; the cache entry is removed once read.</summary>
+    /// id, and names the path in its answer; the cache entry is removed once read. The run has write access to its
+    /// sandbox and no approvals, so it needs the options' <see cref="OpenAiCliOptions.AllowImagine"/> (AI-0050).</summary>
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+        if (!_options.AllowImagine) throw WriteAccessRefused("Imagine", $"{Constants.Cli.Section}:{nameof(OpenAiCliOptions.AllowImagine)}");
 
         using var sandbox = new CliAttachmentSandbox([]);
         List<string> args =

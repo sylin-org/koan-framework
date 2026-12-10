@@ -38,7 +38,7 @@ public class CompositionLockfileSpec
 
             var resolved = KoanCompositionSnapshot.BuildFromServices(host.Services);
 
-            resolved.Schema.Should().Be(2);
+            resolved.Schema.Should().Be(3, "the resolved twin carries the exposure section (ARCH-0155)");
             resolved.Modules.Select(m => m.Id).Should().Contain("Koan.Data.Core");
 
             resolved.Elections.Should().NotBeNull();

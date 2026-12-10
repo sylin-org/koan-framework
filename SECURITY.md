@@ -8,11 +8,14 @@ seriously and handled quietly.
 
 | Version | Supported |
 |---|---|
-| 1.x (latest patch on nuget.org) | yes |
-| older 1.0.x patches | best effort — the train moves fast; update first |
+| 2.x (latest published version of each package on nuget.org) | yes |
+| 1.x and earlier | no — update to the 2.x train first |
 
-Koan is pre-announcement; there is no long-term-support fork. The stabilization train is the
-support surface.
+Koan 2.x is the stable .NET 10 release train. Each package owns its own published version, so fixes
+ship as new versions of the packages that changed; there is no long-term-support fork.
+
+Before exposing a host, read the [security hardening checklist](docs/guides/security-hardening.md):
+several defaults favour a fast first run and need an explicit decision in production.
 
 ## Reporting a vulnerability
 
@@ -26,7 +29,8 @@ on this repository. Include:
 - a minimal reproduction and the composition facts (`/.well-known/Koan/facts`) if runtime
   behavior is involved.
 
-You will get an acknowledgment, a triage decision, and a coordinated fix-and-release plan.
+What to expect: the report stays private to the advisory until a fixed package version is published;
+we acknowledge it, triage it, and coordinate disclosure with you in the advisory thread.
 We credit reporters in the release notes by default — say so if you prefer otherwise.
 
 ## Scope notes

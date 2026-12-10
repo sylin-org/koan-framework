@@ -43,10 +43,15 @@ public sealed class AccessGateCache : IAccessGateCache
     private readonly ILogger<AccessGateCache>? _logger;
     private readonly Func<Type, Type?>? _realizationFor;
 
-    public AccessGateCache(ILogger<AccessGateCache>? logger = null, Func<Type, Type?>? realizationFor = null)
+    private readonly IReadOnlySet<Type> _controllerFloors;
+
+    /// <param name="controllerFloors">The entities whose controller declares a bare <c>[Authorize]</c> (SEC-0043,
+    /// <see cref="AccessGateRegistrar.Validate()"/>), lowered here as "authenticated" for the actions the Entity does not declare.</param>
+    public AccessGateCache(ILogger<AccessGateCache>? logger = null, Func<Type, Type?>? realizationFor = null, IReadOnlySet<Type>? controllerFloors = null)
     {
         _logger = logger;
         _realizationFor = realizationFor;
+        _controllerFloors = controllerFloors ?? new HashSet<Type>();
     }
 
     public AccessGate GetOrCompile(Type entityType) => _cache.GetOrAdd(entityType, Compile1);
@@ -141,7 +146,7 @@ public sealed class AccessGateCache : IAccessGateCache
             }
         }
 
-        var gate = Compile(entityType, realizationGate);
+        var gate = Compile(entityType, realizationGate, _controllerFloors.Contains(entityType));
 
         // The owner-inert warning only applies when NO realization exists — with a realization, Constrain (Slice B)
         // makes `owner` honest at the row level, so the gate-time degrade is expected and silent.
@@ -161,14 +166,16 @@ public sealed class AccessGateCache : IAccessGateCache
 
     /// <summary>Compile with precedence: realization gate (highest) &gt; explicit <c>[Access]</c> (and its <c>all</c>)
     /// &gt; lowered legacy floor &gt; open.</summary>
-    internal static AccessGate Compile(Type entityType, AccessGate? realizationGate)
+    internal static AccessGate Compile(Type entityType, AccessGate? realizationGate, bool controllerFloor = false)
     {
         var access = entityType.GetCustomAttribute<AccessAttribute>(inherit: true);
         var explicitGate = access is null
             ? null
             : AccessGateParser.Parse(entityType.Name, access.Read, access.Write, access.Remove, access.All);
 
-        var legacy = LowerLegacyFloor(entityType);
+        // The entity's own floor sugar is the stricter-or-equal declaration; a controller's bare [Authorize] fills what neither names.
+        var legacy = LowerLegacyFloor(entityType)
+                     ?? (controllerFloor ? EntityWide(new ActionGate([new AccessBag(Array.Empty<string>(), Array.Empty<Grant>(), RequiresOwner: false, Anyone: false, Authenticated: true)])) : null);
 
         if (realizationGate is null && explicitGate is null && legacy is null) return AccessGate.Open;
 

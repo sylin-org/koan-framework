@@ -117,13 +117,16 @@ public interface IMediaSource
 /// <summary>
 /// Stream-free metadata returned by <see cref="IMediaSource.Head"/>.
 /// Carries validators, content type, and optional byte length without opening the source stream.
+/// <paramref name="Private"/> is true when the source judged the caller against a declared read restriction (SEC-0043),
+/// so the response must not be stored by a shared cache.
 /// </summary>
 public sealed record MediaSourceHead(
     string Id,
     string ContentHashHex,
     DateTimeOffset? LastModified,
     string ContentType = "application/octet-stream",
-    long? ContentLength = null);
+    long? ContentLength = null,
+    bool Private = false);
 
 /// <summary>
 /// Source handle returned by <see cref="IMediaSource.Open"/>.

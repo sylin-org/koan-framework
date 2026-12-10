@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
@@ -13,6 +13,7 @@ using Koan.Core.Security;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Core.Commands;
 using Koan.Data.Core.Pipeline;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
@@ -236,79 +237,22 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
     }
 
     private sealed class EntityStreamHandler<TEntity>(SseEntityChangeHub changeHub) : IEntityStreamHandler
-        where TEntity : class
+        where TEntity : class, IEntity
     {
-        private static readonly Func<MemberInfo, bool> ExcludePrivileged =
-            static member => member.IsDefined(typeof(PrivilegedAttribute), inherit: true);
+        // A stream re-admits its caller on this interval, so a revoked or narrowed caller stops receiving within it.
+        private static readonly TimeSpan ReadmitEvery = TimeSpan.FromSeconds(60);
 
         public async Task Handle(HttpContext httpContext)
         {
             var ct = httpContext.RequestAborted;
             var services = httpContext.RequestServices;
-            var contextBuilder = services.GetRequiredService<EntityRequestContextBuilder>();
-            var queryOptions = new QueryOptions();
-            var requestContext = contextBuilder.Build(queryOptions, ct, httpContext, httpContext.User);
 
-            if (requestContext.AuthenticationRejected)
+            var admission = await services.GetRequiredService<IEntityGate>()
+                .Admit<TEntity>(httpContext.User, EntityAuthorizeActions.Read, ct).ConfigureAwait(false);
+            if (admission.Admitted is not { } admitted)
             {
-                await WriteDenied(httpContext, AuthorizeDecision.Challenged(), ct).ConfigureAwait(false);
+                await WriteRefused(httpContext, admission.Refused!, ct).ConfigureAwait(false);
                 return;
-            }
-
-            var authorize = services.GetService<IAuthorize>();
-            var decision = await EntityAuthorization.Decide(
-                authorize,
-                requestContext.User,
-                EntityAuthorizeActions.Read,
-                typeof(TEntity),
-                ct).ConfigureAwait(false);
-
-            if (decision is not null)
-            {
-                await WriteDenied(httpContext, decision, ct).ConfigureAwait(false);
-                return;
-            }
-
-            Func<TEntity, bool>? rowFilter = null;
-            var hooks = services.GetService<IEntityHookPipeline<TEntity>>();
-            if (hooks is not null)
-            {
-                var hookCtx = hooks.CreateContext(requestContext);
-                if (!await hooks.BuildOptions(hookCtx, queryOptions).ConfigureAwait(false))
-                {
-                    if (hookCtx.ShortCircuitResult is { } actionResult)
-                    {
-                        await actionResult.ExecuteResultAsync(new ActionContext(httpContext, new RouteData(), new()))
-                            .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await WriteProblem(
-                            httpContext,
-                            new Problem(StatusCodes.Status403Forbidden, "This isn't open to you."),
-                            ct).ConfigureAwait(false);
-                    }
-
-                    return;
-                }
-            }
-
-            var effectiveFilter = Filter.And(queryOptions.Filter, Koan.Web.Context.WebContext.CurrentReadFilter(typeof(TEntity)));
-            if (effectiveFilter is not null)
-            {
-                try
-                {
-                    Filter.RequireRowOnly(effectiveFilter, "SSE entity change filtering");
-                    rowFilter = InMemoryFilterEvaluator.Compile<TEntity>(effectiveFilter);
-                }
-                catch (NotSupportedException ex)
-                {
-                    await WriteProblem(
-                        httpContext,
-                        new Problem(StatusCodes.Status403Forbidden, ex.Message),
-                        ct).ConfigureAwait(false);
-                    return;
-                }
             }
 
             IReadOnlyList<ScopeBinding> subscriberScope;
@@ -326,17 +270,7 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
                 return;
             }
 
-            var baseFieldAccess = await FieldAccess.Prepare(
-                typeof(TEntity),
-                services,
-                requestContext.User,
-                ct,
-                excludeOutput: ExcludePrivileged).ConfigureAwait(false);
-            var baseEntityJsonOptions = baseFieldAccess.CreateSerializerOptions(KoanJson.WireOptions);
-            var subtypeOptionsCache = new ConcurrentDictionary<Type, JsonSerializerOptions>();
-            subtypeOptionsCache[typeof(TEntity)] = baseEntityJsonOptions;
-
-            var readerKey = AuthSubject.Id(requestContext.User) is { Length: > 0 } subjectId
+            var readerKey = AuthSubject.Id(admitted.Caller) is { Length: > 0 } subjectId
                 ? $"user:{subjectId}"
                 : $"anon:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "local"}";
 
@@ -354,10 +288,8 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
             var sseResult = Sse.Stream(StreamEnvelopes(
                 connection,
                 subscriberScope,
-                rowFilter,
+                admitted,
                 services,
-                requestContext.User,
-                subtypeOptionsCache,
                 ct));
 
             try
@@ -373,25 +305,42 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
         private static async IAsyncEnumerable<SseEnvelope> StreamEnvelopes(
             SseConnection<EntityChange> connection,
             IReadOnlyList<ScopeBinding> subscriberScope,
-            Func<TEntity, bool>? rowFilter,
+            Admitted<TEntity> admitted,
             IServiceProvider services,
-            ClaimsPrincipal principal,
-            ConcurrentDictionary<Type, JsonSerializerOptions> optionsCache,
             [EnumeratorCancellation] CancellationToken ct)
         {
+            // A change stream pushes rows the caller did not ask for one by one, so it is stricter than a REST read: no
+            // privileged member leaves on it, whatever its wire policy. Options are built per runtime type, on first use.
+            var optionsCache = new Dictionary<Type, JsonSerializerOptions>();
+            var admittedAt = Stopwatch.GetTimestamp();
+
             await foreach (var change in connection.Queue.ReadAllAsync(ct).ConfigureAwait(false))
             {
+                if (Stopwatch.GetElapsedTime(admittedAt) >= ReadmitEvery)
+                {
+                    // A caller whose access was revoked stops here; one whose access narrowed is judged anew below.
+                    if ((await admitted.Readmit(ct).ConfigureAwait(false)).Admitted is not { } renewed)
+                    {
+                        yield break;
+                    }
+
+                    admitted = renewed;
+                    admittedAt = Stopwatch.GetTimestamp();
+                    optionsCache.Clear();
+                }
+
                 if (!MatchesScope(subscriberScope, change.ScopeBindings))
                 {
                     continue;
                 }
 
-                if (rowFilter is not null)
+                // A removal that carries no row can only be judged by the bound alone: it reaches every reader when there is none.
+                var reached = change.Entity is TEntity typedEntity
+                    ? await admitted.Reaches(typedEntity, ct).ConfigureAwait(false)
+                    : change.Entity is null && admitted.Rows is null;
+                if (!reached)
                 {
-                    if (change.Entity is not TEntity typedEntity || !rowFilter(typedEntity))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 JsonNode? entityNode = null;
@@ -403,9 +352,9 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
                         var access = await FieldAccess.Prepare(
                             runtimeType,
                             services,
-                            principal,
+                            admitted.Caller,
                             ct,
-                            excludeOutput: ExcludePrivileged).ConfigureAwait(false);
+                            excludeOutput: static member => FieldPolicy.Resolve(member).IsPrivileged).ConfigureAwait(false);
                         jsonOptions = access.CreateSerializerOptions(KoanJson.WireOptions);
                         optionsCache[runtimeType] = jsonOptions;
                     }
@@ -460,15 +409,12 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
             return true;
         }
 
-        private static Task WriteDenied(HttpContext httpContext, AuthorizeDecision decision, CancellationToken ct)
+        private static Task WriteRefused(HttpContext httpContext, Reason reason, CancellationToken ct)
         {
-            var problem = decision switch
-            {
-                AuthorizeDecision.Absent => new Problem(StatusCodes.Status404NotFound, "Nothing matched that."),
-                AuthorizeDecision.Challenge => new Problem(StatusCodes.Status401Unauthorized, "Sign in to do this."),
-                AuthorizeDecision.Refuse refuse => new Problem(StatusCodes.Status403Forbidden, refuse.Reason.Text, refuse.Reason.Word),
-                _ => new Problem(StatusCodes.Status403Forbidden, "This isn't open to you.")
-            };
+            var problem = new Problem(
+                Answers.Status(httpContext, reason),
+                reason.Kind == ReasonKind.Absent ? Answers.Nothing : reason.Text,
+                reason.Word);
 
             if (problem.Status == StatusCodes.Status401Unauthorized
                 && !httpContext.Response.Headers.ContainsKey(HeaderNames.WWWAuthenticate))

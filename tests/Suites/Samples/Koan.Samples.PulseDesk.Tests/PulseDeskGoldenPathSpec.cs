@@ -115,7 +115,8 @@ public sealed class PulseDeskGoldenPathSpec(PulseDeskFixture fixture) : IClassFi
         quarantineDoc.RootElement.GetProperty("ticket").GetProperty("status").GetString().Should().Be(nameof(TicketStatus.Quarantined));
         quarantineDoc.RootElement.GetProperty("resolution").GetProperty("quarantined").GetBoolean().Should().BeTrue();
         var quarantineSteps = quarantineDoc.RootElement.GetProperty("receipt").GetProperty("steps").EnumerateArray().ToArray();
-        quarantineSteps.Should().ContainSingle();
+        // The status is a vector facet, so moving to Quarantined refreshes the stored vector; the gate itself is one step.
+        quarantineSteps.Where(s => s.GetProperty("kind").GetString() != "Embed").Should().ContainSingle();
         quarantineSteps.Select(s => s.GetProperty("kind").GetString()).Should().NotContain("Tool");
 
         // 4. Multi-tenant isolation: tickets created under 'acme' are invisible under 'globex'.

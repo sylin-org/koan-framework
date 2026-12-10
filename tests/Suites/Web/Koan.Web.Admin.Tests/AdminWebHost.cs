@@ -38,6 +38,8 @@ internal sealed class AdminWebHost : IAsyncDisposable
         {
             ["Koan:Environment"] = environment,
             ["Koan:BackgroundServices:Enabled"] = "false",
+            // SEC-0045: this assembly's classified fixtures are consented to where a case runs in Production.
+            ["Koan:Data:AllowUnencryptedClassified"] = "true",
             ["Logging:LogLevel:Default"] = "Warning"
         };
         if (settings is not null)

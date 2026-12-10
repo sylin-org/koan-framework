@@ -76,13 +76,13 @@ public sealed class SearchFacet : IEntityFacet
             : null;
     }
 
-    // A text member search reads without being named: a persisted string that is not the identity, not privileged and
-    // not left out of embeddings.
+    // A text member search reads without being named: a persisted string that is not the identity, that may leave to an
+    // index (SEC-0045) and that is not left out of embeddings.
     private static bool IsSearchText(EntityDescriptor descriptor, EntityMember member)
         => member.ClrType == typeof(string)
            && member != descriptor.Identity
            && !string.Equals(member.Name, "Id", StringComparison.Ordinal)
-           && !member.Has(EntityMemberFlags.Privileged)
+           && member.Policy.MayLeave(Egress.Index)
            && !member.Has(EntityMemberFlags.Ignored)
            && !member.Has(EntityMemberFlags.EmbeddingIgnored);
 

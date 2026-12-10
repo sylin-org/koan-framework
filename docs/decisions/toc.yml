@@ -80,6 +80,8 @@
       href: AI-0048-ai-pipeline-middleware-reasoning-options-and-capability-election-facts.md
     - name: AI-0049 Serve Ai.Rerank in-process on CPU from the ONNX connector, with a zero-config bi-encoder default and an optional dedicated cross-encoder
       href: AI-0049-in-process-cpu-rerank-in-the-onnx-connector.md
+    - name: AI-0050 A prompt carries who authored it, a source declares what it can reach, and the route is not a wire field
+      href: AI-0050-a-prompt-carries-its-author-and-a-source-declares-its-reach.md
     - name: AI-0015 Canonical source member architecture
       href: AI-0015-canonical-source-member-architecture.md
     - name: AI-0016 LM Studio adapter for Koan AI
@@ -266,6 +268,10 @@
       href: ARCH-0152-data-kernel-one-binding-and-pillar-facets.md
     - name: ARCH-0153 Express each data-plane decision once - a variant is an explicit state machine, scope identity is a value object, facets are pillar compilers, the pipeline is split by reason to change, conformance composes, options and provenance share one schema, naming is a service, and failure translation uses codes
       href: ARCH-0153-data-plane-decisions-expressed-once.md
+    - name: ARCH-0154 Environment posture is a closed vocabulary; an unrecognised or absent name is Production
+      href: ARCH-0154-posture-is-a-closed-vocabulary.md
+    - name: ARCH-0155 What a host exposes, and under which gate, is a composition fact that can be diffed
+      href: ARCH-0155-exposure-is-a-composition-fact.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
@@ -848,3 +854,9 @@
       href: SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md
     - name: SEC-0042 Enforce EntityAccess<T> and row-level read/write constraints uniformly across MCP domain verbs, Analytics, Vector search, SSE delete streams, and [Writes] inputs
       href: SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md
+    - name: SEC-0043 A projection reaches entity data through one admission, issued by the entity gate
+      href: SEC-0043-a-projection-is-admitted-by-the-entity-gate.md
+    - name: SEC-0044 A server-owned member is shown on the wire and never bound from it
+      href: SEC-0044-a-server-owned-member-is-read-from-the-wire-never-bound.md
+    - name: SEC-0045 A classified member needs a realization, is found wherever it is nested, and leaves through one egress policy
+      href: SEC-0045-a-classified-member-needs-a-realization-and-one-egress-policy.md

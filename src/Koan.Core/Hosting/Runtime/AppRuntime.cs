@@ -245,9 +245,14 @@ internal sealed class AppRuntime : IAppRuntime
             var lockedPath = string.IsNullOrEmpty(contentRoot) ? null : Path.Combine(contentRoot!, "koan.lock.json");
             var locked = lockedPath is null ? null : Composition.KoanLockfileSerializer.TryReadFile(lockedPath);
             var comparison = Composition.KoanLockfileComparer.Compare(locked, resolved);
-            return new CompositionReport(
-                comparison.Format(resolved.Modules.Count),
-                result.Facts.Append(comparison.ToFact(resolved.Modules.Count)).ToArray());
+
+            // ARCH-0155: what the host exposes is retained for the start check, and compared with the project's reviewed file where it keeps one.
+            var exposure = resolved.Exposure ?? [];
+            _sp.GetService<Composition.KoanExposureRecord>()?.Set(exposure);
+            var exposurePath = string.IsNullOrEmpty(contentRoot) ? null : Path.Combine(contentRoot!, Constants.Composition.ExposureFileName);
+            var facts = result.Facts.Append(comparison.ToFact(resolved.Modules.Count));
+            if (Composition.KoanExposureFile.Compare(exposurePath, exposure) is { } exposureFact) facts = facts.Append(exposureFact);
+            return new CompositionReport(comparison.Format(resolved.Modules.Count), facts.ToArray());
         }
         catch (Exception ex)
         {

@@ -97,9 +97,31 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
     private void Load()
     {
         if (_loaded) return;
-        _loaded = true;
-        if (!File.Exists(_path)) return;
+        if (!File.Exists(_path))
+        {
+            _loaded = true;
+            return;
+        }
 
+        // A failed load stays failed: _loaded flips only after the whole file is accepted, so a retry reads the
+        // same file and fails the same way instead of minting a key and overwriting the keyring.
+        try
+        {
+            LoadFile();
+            _loaded = true;
+        }
+        catch
+        {
+            foreach (var material in _byKeyId.Values) CryptographicOperations.ZeroMemory(material);
+            _byKeyId.Clear();
+            _activeByScope.Clear();
+            _keyScopes.Clear();
+            throw;
+        }
+    }
+
+    private void LoadFile()
+    {
         Keyring? keyring;
         try
         {
@@ -107,20 +129,29 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // Refusing here is the honest outcome: silently starting a fresh keyring would make every existing
-            // row undecryptable while appearing to work.
-            throw new InvalidOperationException(
-                $"Koan Classification could not read its keyring at '{_path}'. Repair or remove the file — " +
-                "removing it discards custody of everything already encrypted under those keys.", ex);
+            throw Unreadable(ex);
         }
 
-        if (keyring is null) return;
+        // A literal `null` document parses to nothing; treating it as empty would re-key over an existing file.
+        if (keyring is null) throw Unreadable(null);
+
         foreach (var (keyId, encoded) in keyring.Keys ?? new Dictionary<string, string>())
         {
-            var material = Convert.FromBase64String(encoded);
+            byte[] material;
+            try
+            {
+                material = Convert.FromBase64String(encoded);
+            }
+            catch (FormatException ex)
+            {
+                throw Unreadable(ex);
+            }
+
             if (material.Length != AesGcmFieldCipher.KeySize)
                 throw new InvalidOperationException(
-                    $"Keyring entry '{keyId}' in '{_path}' is {material.Length} bytes; AES-256 requires {AesGcmFieldCipher.KeySize}.");
+                    $"Keyring entry '{keyId}' in '{_path}' is {material.Length} bytes; AES-256 requires {AesGcmFieldCipher.KeySize}. " +
+                    "Restore the keyring from backup, or delete the file deliberately to re-key " +
+                    "(deleting it discards custody of everything already encrypted under those keys).");
             _byKeyId[keyId] = material;
         }
 
@@ -139,6 +170,10 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
         }
     }
 
+    private InvalidOperationException Unreadable(Exception? inner) => new(
+        $"Koan Classification could not read its keyring at '{_path}'. Restore the file from backup, or delete it " +
+        "deliberately to re-key (deleting it discards custody of everything already encrypted under those keys).", inner);
+
     private void Save()
     {
         var directory = Path.GetDirectoryName(_path);
@@ -152,25 +187,18 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
         };
 
         // Write through a temporary file so an interrupted write cannot truncate custody of live data.
-        var temporary = _path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(keyring, KeyringContext.Default.Keyring));
-        RestrictToOwner(temporary);
-        File.Move(temporary, _path, overwrite: true);
-        RestrictToOwner(_path);
-    }
+        // Its own name each time: two hosts over one keyring never collide on the temporary file, and the owner-only
+        // create mode always applies to a fresh file. NTFS inherits the directory ACL, and setting a Unix mode throws there.
+        var temporary = $"{_path}.{Guid.NewGuid():N}.tmp";
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using (var stream = new FileStream(temporary, options))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(JsonSerializer.Serialize(keyring, KeyringContext.Default.Keyring));
+        }
 
-    private static void RestrictToOwner(string path)
-    {
-        if (OperatingSystem.IsWindows()) return;   // NTFS inherits the directory ACL; no POSIX mode to set.
-        try
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-        {
-            // Best effort. A filesystem that cannot express owner-only permissions is a custody limitation to
-            // report, not a reason to refuse to start.
-        }
+        File.Move(temporary, _path, overwrite: true);
     }
 
 }

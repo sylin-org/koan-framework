@@ -56,6 +56,7 @@ public sealed class ImpersonationController : ControllerBase
     public async Task<ActionResult<ImpersonationGrant>> Approve([FromRoute] string grantId, [FromBody] ApproveBody body, CancellationToken ct)
     {
         if (Actor is null) return Unauthorized();
+        if (ImpersonationGuard.IsBlocked(User, "impersonate.approve")) return StatusCode(403, new { error = "approving an impersonation grant while impersonating is blocked" });
         var ttl = TimeSpan.FromMinutes(Math.Clamp(body.TtlMinutes, 1, 480));
         try
         {

@@ -16,8 +16,10 @@ namespace Koan.Canon
         private CanonState _state = CanonState.Default;
 
         /// <summary>
-        /// Canon metadata describing sources, policies, and lineage for this entity.
+        /// Canon metadata describing sources, policies, and lineage for this entity. The runtime establishes it, so it is
+        /// server-owned on the wire (SEC-0044): an intake body that names it is refused.
         /// </summary>
+        [Koan.Data.Abstractions.Annotations.ServerOwned]
         public CanonMetadata Metadata
         {
             get => _metadata;

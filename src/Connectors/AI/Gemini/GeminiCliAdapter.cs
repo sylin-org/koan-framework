@@ -58,6 +58,8 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IChatStream, IImagine
                 Risk: "Koan invokes the locally installed 'gemini' CLI subprocess using local developer credentials.",
                 Remedy: $"set {Constants.Cli.Section}:AllowInProduction=true or configure GEMINI_API_KEY for the Cloud API",
                 Consent: options.AllowInProduction),
+            Reach = AiReach.HostAgent,
+            CallerPrompts = CallerPromptsConsent(Constants.Cli.Executable, Constants.Cli.Section, options.AllowCallerPrompts),
             Routes = string.IsNullOrWhiteSpace(options.Executable) ? [] : [options.Executable],
             RouteSetting = Constants.Cli.Section + ":Executable",
             Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions(Constants.Section + ":ApiKey", apiKey) },
@@ -176,11 +178,13 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IChatStream, IImagine
             : AiInstructed.JsonMode(request.Options);
 
     /// <summary>One image, which gemini writes into the sandbox as a file: the run names no image model, it is driven
-    /// by the CLI's chat model.</summary>
+    /// by the CLI's chat model. The run approves every action (<c>--yolo</c>), so it needs the options'
+    /// <see cref="GeminiCliOptions.AllowImagine"/> (AI-0050).</summary>
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+        if (!_options.AllowImagine) throw WriteAccessRefused("Imagine", $"{Constants.Cli.Section}:{nameof(GeminiCliOptions.AllowImagine)}");
 
         using var sandbox = new CliAttachmentSandbox([]);
         List<string> args = ["-p", "", "--output-format", "json", "--yolo"];

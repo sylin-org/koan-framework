@@ -274,12 +274,38 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
             Host = uri.Host,
             Port = uri.Port > 0 ? uri.Port : cockroach ? 26257 : 5432
         };
-        if (cockroach) builder.SslMode = SslMode.Disable;
+        // A local insecure CockroachDB node is the only silent default: a remote host keeps Npgsql's own SslMode.
+        if (cockroach && uri.IsLoopback) builder.SslMode = SslMode.Disable;
         var user = uri.UserInfo.Split(':', 2);
         if (user.Length > 0 && user[0].Length > 0) builder.Username = Uri.UnescapeDataString(user[0]);
         if (user.Length > 1) builder.Password = Uri.UnescapeDataString(user[1]);
         if (uri.AbsolutePath.Length > 1) builder.Database = Uri.UnescapeDataString(uri.AbsolutePath[1..]);
+        ApplyQuery(builder, uri.Query);
         return builder;
+    }
+
+    private static void ApplyQuery(NpgsqlConnectionStringBuilder builder, string query)
+    {
+        foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            var key = Uri.UnescapeDataString(parts[0].Replace('+', ' '));
+            var value = parts.Length > 1 ? Uri.UnescapeDataString(parts[1].Replace('+', ' ')) : string.Empty;
+            try
+            {
+                // A URI spells keywords the libpq way (application_name); Npgsql spells them with spaces.
+                var keyword = !builder.TryGetValue(key, out _) && key.Contains('_') ? key.Replace('_', ' ') : key;
+                builder[keyword] = value;
+            }
+            catch (Exception error) when (error is ArgumentException or FormatException)
+            {
+                throw new ArgumentException(
+                    $"The connection URI option '{key}' is not a PostgreSQL-wire connection option Npgsql accepts. " +
+                    "Remove it from the URI or use a documented Npgsql keyword such as sslmode, search_path or timeout.",
+                    nameof(query),
+                    error);
+            }
+        }
     }
 
     private static string NormalizeConnectionString(string value)

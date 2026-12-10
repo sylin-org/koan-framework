@@ -1,5 +1,7 @@
 using Koan.Data.Core;
 using Koan.Media.Abstractions.Recipes;
+using Koan.Web.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -9,17 +11,59 @@ namespace Koan.Media.Web.Routing;
 /// The default <see cref="IMediaSource"/> for a <see cref="MediaEntity"/>-derived
 /// content type. Resolves media ids through the entity layer (<c>Data&lt;TEntity, string&gt;.Get</c>)
 /// so active read predicates (tenant isolation and Web-contributed context) apply structurally.
+///
+/// <para>Media delivery is a capability surface: an id gives its content, bounded by the tenant and partition the request
+/// runs in. The one exception is a media Entity that itself declares a read restriction (SEC-0043): inside an HTTP request,
+/// its bytes, metadata and derivations are served only to a caller the entity gate admits to read that row, a refusal
+/// answers as an unknown id, and the response is private. An Entity without such a declaration makes no gate call.</para>
 /// </summary>
 /// <typeparam name="TEntity">The app's <see cref="MediaEntity"/>-derived content type.</typeparam>
 public class MediaEntitySource<TEntity> : IMediaSource
     where TEntity : MediaEntity
 {
+    private readonly IHttpContextAccessor? _http;
+    private readonly EntityReadRestrictions? _restrictions;
+
+    /// <param name="http">The current request, which supplies the caller the gate judges. Outside a request the source is an
+    /// ordinary Entity projection: in-process code is trusted.</param>
+    /// <param name="restrictions">Answers whether <typeparamref name="TEntity"/> declares a read restriction.</param>
+    public MediaEntitySource(IHttpContextAccessor? http = null, EntityReadRestrictions? restrictions = null)
+    {
+        _http = http;
+        _restrictions = restrictions;
+    }
+
+    // The request whose caller the entity gate must admit, or false when this Entity serves as an open capability surface
+    // (it declares no read restriction) or no request is in flight.
+    private bool Gated([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HttpContext? http)
+    {
+        http = _http?.HttpContext;
+        return http is not null && _restrictions is not null && _restrictions.Declared(typeof(TEntity));
+    }
+
+    // The row of id as this caller may read it, and whether the entity gate judged it (its response is then private).
+    private async Task<(TEntity? Row, bool Gated)> Read(string id, CancellationToken ct)
+    {
+        if (!Gated(out var http))
+            return (await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false), false);
+
+        var gate = http.RequestServices.GetRequiredService<IEntityGate>();
+        var admission = await gate.Admit<TEntity>(http.User, EntityAuthorizeActions.Read, ct).ConfigureAwait(false);
+        return admission.Admitted is not { } admitted
+            ? (null, true)
+            : (await admitted.Get(id, ct).ConfigureAwait(false), true);
+    }
+
+    // A derivation is the source row's own, so it is reached only by a caller who reaches the row.
+    private async Task<bool> Reaches(string sourceId, CancellationToken ct)
+        => !Gated(out _) || (await Read(sourceId, ct).ConfigureAwait(false)).Row is not null;
+
     /// <inheritdoc />
     public async Task<MediaSourceHead?> Head(string id, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
 
-        var entity = await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false);
+        var (entity, gated) = await Read(id, ct).ConfigureAwait(false);
         if (entity is null) return null;
 
         long? contentLength = entity.Size > 0 ? entity.Size : null;
@@ -47,7 +91,8 @@ public class MediaEntitySource<TEntity> : IMediaSource
             ContentHashHex: hash,
             LastModified: lastModified,
             ContentType: string.IsNullOrEmpty(contentType) ? "application/octet-stream" : contentType,
-            ContentLength: contentLength);
+            ContentLength: contentLength,
+            Private: gated);
     }
 
     /// <inheritdoc />
@@ -55,7 +100,7 @@ public class MediaEntitySource<TEntity> : IMediaSource
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
 
-        var entity = await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false);
+        var (entity, _) = await Read(id, ct).ConfigureAwait(false);
         if (entity is null) return null;
 
         var bytes = await entity.OpenRead(ct).ConfigureAwait(false);
@@ -73,20 +118,27 @@ public class MediaEntitySource<TEntity> : IMediaSource
     }
 
     /// <inheritdoc />
-    public Task<MediaDerivationHead?> HeadDerivation(
+    public async Task<MediaDerivationHead?> HeadDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.Head(sourceId, recipeFingerprint, ct);
+        => await Reaches(sourceId, ct).ConfigureAwait(false)
+            ? await MediaDerivationStore.Head(sourceId, recipeFingerprint, ct).ConfigureAwait(false)
+            : null;
 
     /// <inheritdoc />
-    public Task<MediaDerivationHandle?> OpenDerivation(
+    public async Task<MediaDerivationHandle?> OpenDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.Open(sourceId, recipeFingerprint, ct);
+        => await Reaches(sourceId, ct).ConfigureAwait(false)
+            ? await MediaDerivationStore.Open(sourceId, recipeFingerprint, ct).ConfigureAwait(false)
+            : null;
 
     /// <inheritdoc />
-    public Task TryStoreDerivation(
+    public async Task TryStoreDerivation(
         string sourceId, string recipeFingerprint, MediaOutput output,
         string? recipeName, string? recipeVersion, CancellationToken ct = default)
-        => MediaDerivationStore.TryStore(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct);
+    {
+        if (await Reaches(sourceId, ct).ConfigureAwait(false))
+            await MediaDerivationStore.TryStore(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct).ConfigureAwait(false);
+    }
 }
 
 /// <summary>Describes one registered media source participating in <see cref="IMediaSourceResolver"/>.</summary>

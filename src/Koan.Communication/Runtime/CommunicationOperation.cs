@@ -42,13 +42,17 @@ internal sealed class CommunicationOperation
 
     /// <summary>Reads the source now, inside its scope, into copies that a later change to the entities does not reach, and ends this operation as one that
     /// awaits its scope's commit. The publication is a second operation then, whose failure the scope logs, since the commit stands.</summary>
-    public async Task<IReadOnlyList<string>> AwaitCommit<TEntity>(IAsyncEnumerable<TEntity> source, CancellationToken ct)
+    /// <remarks>Each copy is the entity's message form (SEC-0045): an outbox entry made from it holds no classified plaintext.</remarks>
+    public async Task<IReadOnlyList<string>> AwaitCommit<TEntity>(
+        IAsyncEnumerable<TEntity> source,
+        Func<TEntity, string> encode,
+        CancellationToken ct)
     {
         var copies = new List<string>();
         await foreach (var entity in source.WithCancellation(ct).ConfigureAwait(false))
         {
             MarkEnumerated();
-            copies.Add(entity!.ToJson());
+            copies.Add(encode(entity));
         }
 
         Volatile.Write(ref _settlementObservable, 0);
@@ -57,9 +61,9 @@ internal sealed class CommunicationOperation
         return copies;
     }
 
-    public static async IAsyncEnumerable<TEntity> Copies<TEntity>(IReadOnlyList<string> copies)
+    public static async IAsyncEnumerable<TEntity> Copies<TEntity>(IReadOnlyList<string> copies, Func<string, TEntity> decode)
     {
-        foreach (var copy in copies) yield return copy.FromJson<TEntity>()!;
+        foreach (var copy in copies) yield return decode(copy);
         await Task.CompletedTask.ConfigureAwait(false);
     }
     public void MarkRejected() => Interlocked.Increment(ref _rejected);

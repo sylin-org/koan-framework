@@ -24,8 +24,38 @@ internal static class EmbeddingWriter
         ArgumentNullException.ThrowIfNull(metadata);
 
         var text = metadata.BuildEmbeddingText(entity);
-        var signature = EmbeddingMetadata.ComputeSignature($"v{metadata.Version}:{text}");
+        var signature = EmbeddingMetadata.ComputeSignature(
+            $"v{metadata.Version}:{text}\n{FacetFingerprint(VectorFilterableMetadata.Extract(entity))}");
         return new EmbeddingContent(text, signature);
+    }
+
+    // The stored vector carries the facet projection, so a facet change must change the signature
+    // even when the embedding text does not. Member order is fixed so equal facets hash equally.
+    private static string FacetFingerprint(IReadOnlyDictionary<string, object>? facets)
+    {
+        if (facets is null) return string.Empty;
+
+        var builder = new System.Text.StringBuilder();
+        foreach (var name in facets.Keys.Order(StringComparer.Ordinal))
+        {
+            builder.Append(name).Append('=');
+            if (facets[name] is System.Collections.IEnumerable items and not string)
+            {
+                foreach (var item in items)
+                    builder.Append(Format(item)).Append('\u001f');
+            }
+            else
+            {
+                builder.Append(Format(facets[name]));
+            }
+
+            builder.Append('\u001e');
+        }
+
+        return builder.ToString();
+
+        static string Format(object? value)
+            => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
     }
 
     internal static async ValueTask<EmbeddingWrite> Write<TEntity>(

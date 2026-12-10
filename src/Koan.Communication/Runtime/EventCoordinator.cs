@@ -13,10 +13,19 @@ namespace Koan.Communication.Runtime;
 internal sealed class EventCoordinator(
     CommunicationContextPlan contextPlan,
     CommunicationRouter router,
+    IServiceProvider services,
     KoanOutboxWriter? outboxWriter = null,
     TimeProvider? time = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    // SEC-0045 §4: a snapshot travels in its message form, a classified member as its stored ciphertext.
+    private string Encode<TValue>(TValue value) => EntityMessageForm.Serialize(value, services);
+
+    private TEntity Decode<TEntity>(string copy)
+        => EntityMessageForm.Deserialize<TEntity>(copy, services)
+           ?? throw new InvalidOperationException($"A committed Event copy of '{typeof(TEntity).Name}' deserialized to null.");
+
     public async Task<EventAcceptance> Raise<TEntity, TEvent>(
         IAsyncEnumerable<TEntity> source,
         TEvent? details,
@@ -46,7 +55,7 @@ internal sealed class EventCoordinator(
         {
             try
             {
-                detailsPayload = details!.ToJson();
+                detailsPayload = Encode(details!);
             }
             catch (Exception error)
             {
@@ -82,7 +91,7 @@ internal sealed class EventCoordinator(
             // What a write in a scope did has not happened until the scope commits, and a rollback means it never did. It publishes under the context it was raised in.
             if (EntityContext.UncommittedScope is { } scope)
             {
-                var copies = await operation.AwaitCommit(source, ct).ConfigureAwait(false);
+                var copies = await operation.AwaitCommit(source, Encode<TEntity>, ct).ConfigureAwait(false);
                 if (copies.Count == 0)
                     return new EventAcceptance(operation.Snapshot());
 
@@ -133,7 +142,7 @@ internal sealed class EventCoordinator(
                 }
 
                 EventCommitOutbox.For(scope).Enqueue(token => Publish<TEntity, TEvent>(
-                    CommunicationOperation.Copies<TEntity>(copies), hasDetails, detailsPayload, route, contract, new CommunicationOperation(route), capturedContext, token));
+                    CommunicationOperation.Copies<TEntity>(copies, Decode<TEntity>), hasDetails, detailsPayload, route, contract, new CommunicationOperation(route), capturedContext, token));
                 return new EventAcceptance(operation.Snapshot());
             }
 
@@ -143,7 +152,7 @@ internal sealed class EventCoordinator(
                 string entityPayload;
                 try
                 {
-                    entityPayload = entity.ToJson();
+                    entityPayload = Encode(entity);
                 }
                 catch (Exception error)
                 {

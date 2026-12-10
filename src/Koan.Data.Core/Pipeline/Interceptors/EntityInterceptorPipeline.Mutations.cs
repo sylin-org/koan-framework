@@ -1402,7 +1402,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         catch (ScopeRequiredException)
         {
-            return 0;
+            // The purge service reports this once per Entity; returning 0 here would hide that rows are out of reach.
+            throw;
         }
         catch (InvalidOperationException)
         {

@@ -67,6 +67,8 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
                 Risk: "Koan invokes the locally installed 'claude' CLI subprocess using local developer credentials.",
                 Remedy: $"set {Constants.Cli.Section}:AllowInProduction=true or configure ANTHROPIC_API_KEY for the Cloud API",
                 Consent: options.AllowInProduction),
+            Reach = AiReach.HostAgent,
+            CallerPrompts = CallerPromptsConsent(Constants.Cli.Executable, Constants.Cli.Section, options.AllowCallerPrompts),
             Routes = string.IsNullOrWhiteSpace(options.Executable) ? [] : [options.Executable],
             RouteSetting = Constants.Cli.Section + ":Executable",
             Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions(Constants.Section + ":ApiKey", apiKey) },

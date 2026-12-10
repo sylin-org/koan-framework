@@ -20,7 +20,7 @@ namespace Koan.Web.Authorization;
 
 /// <summary>Operation-bound property admission shared by Web and protocol adapters. Application declarations use Access.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class FieldAccess
+public sealed partial class FieldAccess
 {
     private static readonly JsonSerializerOptions MetadataOptions = CreateMetadataOptions();
     private static readonly ConcurrentDictionary<Type, Metadata> MetadataCache = new();
@@ -58,10 +58,13 @@ public sealed class FieldAccess
     public bool HasRestrictions => _decisions.Count != 0 || _types.SelectMany(type => Describe(type).Members)
         .Any(member => _excludeInput?.Invoke(member) == true
             || _excludeOutput?.Invoke(member) == true
-            || FieldPolicy.Resolve(member).IsWireReadDenied);
+            || !FieldPolicy.Resolve(member).MayLeave(Egress.Wire));
 
-    /// <summary>Unknown declared runtime types need the same guarded serializer as known conditional members.</summary>
-    public bool RequiresGuardedSerialization => HasRestrictions || _types.Any(IsUnresolved);
+    /// <summary>
+    /// Unknown declared runtime types need the same guarded serializer as known conditional members, and so does an
+    /// intake body that binds a server-owned member (SEC-0044): there a server-owned member counts as conditional.
+    /// </summary>
+    public bool RequiresGuardedSerialization => HasRestrictions || _types.Any(IsUnresolved) || RefusesIntakeMembers;
 
     private static bool IsUnresolved(Type type)
     {
@@ -91,7 +94,7 @@ public sealed class FieldAccess
             if (!visited.Add(type)) continue;
             var metadata = Describe(type);
             if (metadata.Members.Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
-                || FieldPolicy.Resolve(member).IsWireReadDenied))
+                || !FieldPolicy.Resolve(member).MayLeave(Egress.Wire)))
                 throw new NotSupportedException("Conditional fields require a request-bound serializer. Use the governed endpoint or custom tool operation.");
             foreach (var child in metadata.Children) pending.Push(child);
         }
@@ -127,9 +130,9 @@ public sealed class FieldAccess
             {
                 var hasAccess = member.GetCustomAttribute<AccessAttribute>(true) is not null;
                 var policy = FieldPolicy.Resolve(member);
-                if (!hasAccess && !policy.IsWireReadDenied) continue;
+                if (!hasAccess && policy.MayLeave(Egress.Wire)) continue;
 
-                var readAllowed = !policy.IsWireReadDenied;
+                var readAllowed = policy.MayLeave(Egress.Wire);
                 var writeAllowed = true;
                 if (hasAccess)
                 {
@@ -150,6 +153,7 @@ public sealed class FieldAccess
             }
             foreach (var child in metadata.Children) pending.Push(child);
         }
+        access.FoldStateMembers(services);
         return access;
     }
 
@@ -186,9 +190,9 @@ public sealed class FieldAccess
     {
         var policy = FieldPolicy.Resolve(member);
         if (member is not PropertyInfo property || property.GetCustomAttribute<AccessAttribute>(true) is null)
-            return (!policy.IsWireReadDenied, true);
+            return (policy.MayLeave(Egress.Wire), true);
         if (_decisions.TryGetValue((containingType, property), out var decision))
-            return (decision.Read && !policy.IsWireReadDenied, decision.Write);
+            return (decision.Read && policy.MayLeave(Egress.Wire), decision.Write);
         throw new NotSupportedException($"Conditional field access for {property.DeclaringType?.Name}.{property.Name} was not prepared. Return a concrete typed contract instead of a polymorphic or dynamic governed value.");
     }
 
@@ -341,7 +345,7 @@ public sealed class FieldAccess
                     var member = Member(property);
                     if (HasCustomPropertyConverter(member)
                         && (member?.GetCustomAttribute<AccessAttribute>(true) is not null
-                            || (member is not null && FieldPolicy.Resolve(member).IsWireReadDenied)
+                            || (member is not null && !FieldPolicy.Resolve(member).MayLeave(Egress.Wire))
                             || ContainsRestriction(property.PropertyType, [])))
                     {
                         throw new NotSupportedException($"A custom property converter on {type.Name} bypasses conditional field access.");
@@ -402,12 +406,18 @@ public sealed class FieldAccess
                 var wireName = property.Name;
                 property.Set = (_, _) => throw new JsonException($"Caller cannot write field '{wireName}'.");
             }
+            else if (IsIntakeRefused(member, typeInfo.Type))
+            {
+                var refusal = IntakeRefusal(member, property.Name, typeInfo.Type);
+                property.Set = (_, _) => throw new JsonException(refusal);
+            }
         }
     }
 
     private string DecisionSignature()
     {
         var sb = new StringBuilder(_root.AssemblyQualifiedName ?? _root.FullName ?? _root.Name);
+        AppendIntakeSignature(sb);
         if (_decisions.Count == 0) return sb.ToString();
 
         var ordered = _decisions
@@ -471,7 +481,7 @@ public sealed class FieldAccess
         if (!visited.Add(type)) return false;
         var metadata = Describe(type);
         return IsUnresolved(type) || metadata.Members.Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
-                || FieldPolicy.Resolve(member).IsWireReadDenied
+                || !FieldPolicy.Resolve(member).MayLeave(Egress.Wire)
                 || _excludeInput?.Invoke(member) == true || _excludeOutput?.Invoke(member) == true)
             || metadata.Children.Any(child => ContainsRestriction(child, visited));
     }
@@ -541,7 +551,7 @@ public sealed class FieldAccess
         {
             if (type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
                 .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
-                    || FieldPolicy.Resolve(member).IsWireReadDenied))
+                    || !FieldPolicy.Resolve(member).MayLeave(Egress.Wire)))
             {
                 throw new NotSupportedException($"Conditional members on {type.Name} require a standard System.Text.Json object contract; custom serialization cannot bypass their gates.");
             }
@@ -551,7 +561,7 @@ public sealed class FieldAccess
         var typeInfo = MetadataOptions.GetTypeInfo(type);
         if (typeInfo.Kind != JsonTypeInfoKind.Object && type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
             .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
-                || FieldPolicy.Resolve(member).IsWireReadDenied))
+                || !FieldPolicy.Resolve(member).MayLeave(Egress.Wire)))
         {
             throw new NotSupportedException($"Conditional members on {type.Name} require a standard System.Text.Json object contract; custom serialization cannot bypass their gates.");
         }
@@ -577,7 +587,7 @@ public sealed class FieldAccess
                 foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
                 {
                     if (prop.GetIndexParameters().Length != 0) continue;
-                    if ((prop.GetCustomAttribute<AccessAttribute>(true) is not null || FieldPolicy.Resolve(prop).IsWireReadDenied) && seen.Add(prop))
+                    if ((prop.GetCustomAttribute<AccessAttribute>(true) is not null || !FieldPolicy.Resolve(prop).MayLeave(Egress.Wire)) && seen.Add(prop))
                     {
                         members.Add(prop);
                         children.Add(prop.PropertyType);

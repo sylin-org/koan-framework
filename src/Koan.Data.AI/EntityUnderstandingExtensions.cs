@@ -199,7 +199,7 @@ public static class EntityUnderstandingExtensions
         }
 
         var policy = FieldPolicy.Resolve(member);
-        if (!policy.IsPrivileged)
+        if (policy.MayLeave(Egress.Agent))
         {
             return false;
         }

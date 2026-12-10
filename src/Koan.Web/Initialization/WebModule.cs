@@ -109,8 +109,13 @@ public sealed class WebModule : KoanModule
         // with no realization is a no-op in every consumer (the backward-compat contract).
         var accessRegistry = Authorization.EntityAccessRegistry.FromDiscovery();
         services.TryAddSingleton(accessRegistry);
+        // SEC-0004: fail fast at boot — compile every [Access] declaration now and aggregate all malformed ones
+        // into one exception, so a typo can never reach production as a silently-open or silently-denied gate.
+        // SEC-0043: a controller's [Authorize] the gate cannot express stops the host here.
+        var controllerFloors = Authorization.AccessGateRegistrar.Validate();
         services.TryAddSingleton<IAccessGateCache>(sp =>
-            new AccessGateCache(sp.GetService<ILogger<AccessGateCache>>(), accessRegistry.For));
+            new AccessGateCache(sp.GetService<ILogger<AccessGateCache>>(), accessRegistry.For, controllerFloors));
+        services.TryAddSingleton<Authorization.EntityReadRestrictions>();
         foreach (var (entity, realization) in accessRegistry.All())
         {
             services.TryAddScoped(typeof(Authorization.EntityAccess<>).MakeGenericType(entity), realization);
@@ -119,17 +124,16 @@ public sealed class WebModule : KoanModule
             typeof(Koan.Web.Hooks.IRequestOptionsHook<>), typeof(Authorization.EntityAccessConstrainHook<>)));
 
         services.TryAddScoped<IAuthorize, Authorizer>();
+        // SEC-0043: the entity gate, the one admission every framework projection of an Entity reaches its data through.
+        services.TryAddScoped<IEntityGate, EntityGate>();
         // SEC-0005: server-side AgentGrants enrich the gate decision on the token-denied path. Scoped = memoized per
         // request (fresh each request → Remove()/expiry revoke on the next call). No grants declared = inert.
         services.TryAddScoped<IAgentGrantStore, AgentGrantStore>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationProvider, EntityFloorAuthorizationProvider>());
 
-        // SEC-0004: fail fast at boot — compile every [Access] declaration now and aggregate all malformed ones
-        // into one exception, so a typo can never reach production as a silently-open or silently-denied gate.
         // This host's access evaluators. A host that composes Data without Web registers none.
         services.TryAddSingleton<Koan.Data.Core.Lifecycle.IEntityTransitionAccessEvaluator, EntityTransitionAccessEvaluator>();
         services.TryAddSingleton<Koan.Data.Core.Model.IEntityFieldAccessEvaluator, EntityFieldAccessEvaluator>();
-        Authorization.AccessGateRegistrar.Validate();
 
         // Ensure MVC discovers controllers from this assembly and projects [Command] endpoints
         services.AddKoanControllersFrom<Controllers.HealthController>();
@@ -192,6 +196,14 @@ public sealed class WebModule : KoanModule
             keyRing.Statement,
             keyRing.FactReason,
             typeof(WebModule).FullName ?? nameof(WebModule));
+
+        // ARCH-0155: every routed action is an exposure, under the gate the Entity's access resolves to. Last, so a host that
+        // cannot enumerate its actions still states what is above.
+        if (services.GetService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>() is { } actions
+            && services.GetService<IAccessGateCache>() is { } gates)
+        {
+            RouteExposure.Report(composition, actions, gates, decision);
+        }
     }
 
     public override void Report(global::Koan.Core.Provenance.ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

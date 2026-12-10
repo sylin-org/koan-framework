@@ -174,10 +174,6 @@ $allowlist = @(
        Why = 'Closed over the [Understand<T>] target type alone; value-type targets are refused first when dynamic code is unavailable.'
        RequiredGuard = 'if (!RuntimeFeature.IsDynamicCodeSupported && target.TargetType.IsValueType)' }
 
-    # Koan.Data.Analytics.Web
-    @{ Path = 'src/Koan.Data.Analytics.Web/Controllers/AnalyticsAccessGuard.cs'; Call = 'AuthorizeAndScopeReadTypedMethod.MakeGenericMethod(type)'
-       Why = 'Closed over the Entity type alone (a reference type); the key never appears.' }
-
     # Koan.Jobs
     @{ Path = 'src/Koan.Jobs/JobTypeBinding.cs'; Call = '.MakeGenericMethod(workType)'
        Why = 'BindGeneric<T> where T : Entity, IKoanJob<T> - a reference type.' }
@@ -185,8 +181,6 @@ $allowlist = @(
     # Koan.Mcp: every closed definition takes the Entity type alone.
     @{ Path = 'src/Koan.Mcp/Execution/EndpointToolExecutor.cs'; Call = 'typeof(IEntityEndpointService<>).MakeGenericType(registration.EntityType)'
        Why = 'IEntityEndpointService<TEntity> over the Entity type alone (a reference type).' }
-    @{ Path = 'src/Koan.Mcp/Execution/EndpointToolExecutor.cs'; Call = '.MakeGenericMethod(registration.EntityType)'
-       Why = 'Closed over the Entity type alone (a reference type).' }
     @{ Path = 'src/Koan.Mcp/Execution/RequestTranslator.cs'; Call = 'typeof(EntityUpsertRequest<>).MakeGenericType(registration.EntityType)'
        Why = 'EntityUpsertRequest<TEntity> over the Entity type alone (a reference type).' }
     @{ Path = 'src/Koan.Mcp/Execution/RequestTranslator.cs'; Call = 'typeof(EntityUpsertManyRequest<>).MakeGenericType(registration.EntityType)'

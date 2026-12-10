@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Koan.Core;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Storage;
@@ -15,7 +16,9 @@ namespace Koan.Storage.Model
     /// <summary>Base class for storage-backed entities with static creation and key-access extensions.</summary>
     public abstract class StorageEntity : Entity, IStorageObject
 {
-    // IStorageObject properties (minimal baseline, derived types may add more fields)
+    // IStorageObject properties (minimal baseline, derived types may add more fields). Key, Provider and Container name
+    // the stored object removal deletes, so they are server-owned on the wire (SEC-0044).
+    [ServerOwned]
     public string Key { get; set; } = "";
     public string? Name { get; set; }
     public string? ContentType { get; set; }
@@ -23,7 +26,9 @@ namespace Koan.Storage.Model
     public string? ContentHash { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
+    [ServerOwned]
     public string? Provider { get; set; }
+    [ServerOwned]
     public string? Container { get; set; }
     public IReadOnlyDictionary<string, string>? Tags { get; set; }
 

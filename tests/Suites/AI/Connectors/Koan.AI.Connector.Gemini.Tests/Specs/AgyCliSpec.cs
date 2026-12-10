@@ -208,7 +208,7 @@ public sealed class AgyCliSpec : IDisposable
         }
     }
 
-    private AgyCliAdapter Adapter(ICliProcessRunner runner) => new(new AgyOptions { Executable = _agy.Path }, null, runner, _home.Path);
+    private AgyCliAdapter Adapter(ICliProcessRunner runner) => new(new AgyOptions { Executable = _agy.Path, AllowImagine = true }, null, runner, _home.Path);
 
     private async Task<AdapterFailureException> Fail(ICliProcessRunner runner)
     {

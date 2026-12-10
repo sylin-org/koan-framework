@@ -228,6 +228,8 @@ public sealed class AiController : ControllerBase
         await file.CopyToAsync(ms, ct);
         var imageBytes = ms.ToArray();
 
+        // AI-0050: the image is the caller's, so the prompt that carries it is too.
+        using var author = Ai.AsCaller();
         var text = await Ai.Ocr(imageBytes, new Contracts.Options.OcrOptions
         {
             MimeType = file.ContentType
@@ -254,9 +256,16 @@ public sealed class AiController : ControllerBase
     [HttpPost(Constants.Routes.Chat)]
     public async Task<ActionResult<AiChatResponse>> Chat([FromBody] AiChatRequest request, CancellationToken ct)
     {
-        var res = await _ai.Prompt(request, ct);
+        var res = await _ai.Prompt(FromCaller(request), ct);
         return Ok(res);
     }
+
+    /// <summary>
+    /// AI-0050: a request bound from HTTP is the caller's prompt, whatever its body says: the author is set here, after
+    /// binding, and the body has no member that sets it.
+    /// </summary>
+    private static AiChatRequest FromCaller(AiChatRequest request)
+        => request with { Context = (request.Context ?? new AiConversationContext()) with { Author = AiAuthor.Caller } };
 
     /// <summary>
     /// Streams text deltas over server-sent events. The first delta is read before the response opens, so a provider
@@ -264,7 +273,7 @@ public sealed class AiController : ControllerBase
     /// </summary>
     [HttpPost(Constants.Routes.ChatStream)]
     public IActionResult ChatStream([FromBody] AiChatRequest request, CancellationToken ct)
-        => new AiPrimedStreamResult(StreamDeltas(request, ct));
+        => new AiPrimedStreamResult(StreamDeltas(FromCaller(request), ct));
 
     private async IAsyncEnumerable<string> StreamDeltas(
         AiChatRequest request,

@@ -151,7 +151,10 @@ internal static class AiAgentRunner
                     Latency: TimeSpan.Zero));
 
                 var sw = Stopwatch.StartNew();
-                var result = await toolProvider.ExecuteTool(call.Name, call.ArgumentsJson, user, ct).ConfigureAwait(false);
+                var result = tools is not null && tools.Any(tool => string.Equals(tool.Name, call.Name, StringComparison.Ordinal))
+                    ? await toolProvider.ExecuteTool(call.Name, call.ArgumentsJson, user, ct).ConfigureAwait(false)
+                    : $"Tool '{call.Name}' was not offered to this agent and was not run. Offered tools: " +
+                      $"{(tools is null ? "(none)" : string.Join(", ", tools.Select(static tool => tool.Name)))}.";
                 sw.Stop();
 
                 AiTraceScope.Record(new AiStepReceipt(

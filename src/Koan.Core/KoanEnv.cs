@@ -37,9 +37,9 @@ public static partial class KoanEnv
             ?? Configuration.Read<string?>(configuration, Infrastructure.Constants.Configuration.Env.DotnetEnvironment, null)
             ?? Configuration.Read<string?>(configuration, Infrastructure.Constants.Configuration.Env.AspNetCoreEnvironment, null)
             ?? "";
-        bool isDev = env?.IsDevelopment() ?? string.Equals(envName, Environments.Development, StringComparison.OrdinalIgnoreCase);
-        bool isProd = env?.IsProduction() ?? string.Equals(envName, Environments.Production, StringComparison.OrdinalIgnoreCase);
-        bool isStg = env?.IsStaging() ?? string.Equals(envName, Environments.Staging, StringComparison.OrdinalIgnoreCase);
+        bool isDev = string.Equals(envName, Environments.Development, StringComparison.OrdinalIgnoreCase);
+        bool isStg = string.Equals(envName, Environments.Staging, StringComparison.OrdinalIgnoreCase);
+        var (isProd, posture) = ResolvePosture(envName, DeclaredLowerEnvironments(configuration));
 
         // Deployment evidence is a process fact; a host's configuration may add evidence of its own, never remove it.
         var evidence = process.Evidence | ReadEvidence(key => Configuration.Read<string?>(configuration, key, null));
@@ -51,7 +51,51 @@ public static partial class KoanEnv
         var identity = ApplicationIdentityDefaults.Resolve(configuration, env);
 
         return new SnapshotData(envName, isDev, isProd, isStg, evidence.Container, evidence.Ci, magic, process.Start,
-            orchestrationMode, sessionId, identity);
+            orchestrationMode, sessionId, identity, posture);
+    }
+
+    private static readonly string[] RecognisedLowerEnvironments = [Environments.Development, "Test", "CI", Environments.Staging];
+
+    /// <summary>
+    /// Posture is a closed vocabulary (ARCH-0154): only the recognised lower environments and the names an application
+    /// declares are lower. Production, an unrecognised name, and an absent name are all Production.
+    /// </summary>
+    internal static (bool IsProduction, string Posture) ResolvePosture(string? name, IReadOnlyCollection<string>? declaredLower = null)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return (true, PostureAbsent);
+        if (string.Equals(name, Environments.Production, StringComparison.OrdinalIgnoreCase)) return (true, PostureRecognised);
+        if (RecognisedLowerEnvironments.Contains(name, StringComparer.OrdinalIgnoreCase)) return (false, PostureRecognised);
+        if (declaredLower is not null && declaredLower.Contains(name, StringComparer.OrdinalIgnoreCase)) return (false, PostureDeclaredLower);
+        return (true, PostureUnrecognised);
+    }
+
+    /// <summary>
+    /// Posture of an injected host environment, which carries a name but no configuration. The declaration belongs to the
+    /// host in flow, so it applies only to the name that host runs under; any other name keeps the closed vocabulary.
+    /// </summary>
+    internal static (bool IsProduction, string Posture) ResolveInjectedPosture(string? name)
+    {
+        var resolved = ResolvePosture(name);
+        var host = Current;
+        return resolved.IsProduction
+            && host.Posture == PostureDeclaredLower
+            && string.Equals(host.EnvironmentName, name, StringComparison.OrdinalIgnoreCase)
+            ? (false, PostureDeclaredLower)
+            : resolved;
+    }
+
+    internal const string PostureRecognised = "recognised";
+    internal const string PostureDeclaredLower = "declared lower";
+    internal const string PostureUnrecognised = "unrecognised, treated as Production";
+    internal const string PostureAbsent = "absent, treated as Production";
+
+    // A list binds from indexed children (appsettings) or from one comma-separated value (an environment variable).
+    private static string[] DeclaredLowerEnvironments(IConfiguration configuration)
+    {
+        var section = configuration.GetSection(Infrastructure.Constants.Configuration.Koan.EnvironmentLower);
+        return section.GetChildren().Select(child => child.Value).Append(section.Value)
+            .SelectMany(value => (value ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .ToArray();
     }
 
     private static OrchestrationMode? ForcedOrchestrationMode(IConfiguration configuration)
@@ -125,7 +169,8 @@ public static partial class KoanEnv
         data.OrchestrationMode,
         data.SessionId,
         AssemblyCache.Instance.GetKoanAssemblies().Length,
-        data.Identity);
+        data.Identity)
+    { Posture = data.Posture };
 
     public static KoanEnvironmentSnapshot CurrentSnapshot => ToSnapshot(Current);
 
@@ -152,7 +197,8 @@ public static partial class KoanEnv
         DateTimeOffset ProcessStart,
         OrchestrationMode OrchestrationMode,
         string SessionId,
-        ApplicationIdentitySnapshot Identity);
+        ApplicationIdentitySnapshot Identity,
+        string Posture);
 
     private sealed record ProcessFacts(DeploymentEvidence Evidence, DateTimeOffset Start, string SessionId);
 
@@ -221,5 +267,8 @@ public readonly record struct KoanEnvironmentSnapshot(
     int AssemblyCount,
     ApplicationIdentitySnapshot Application)
 {
+    /// <summary>How <see cref="IsProduction"/> was reached: recognised, declared lower, unrecognised, or absent (ARCH-0154).</summary>
+    public string Posture { get; init; } = "";
+
     public TimeSpan Uptime => DateTimeOffset.UtcNow - ProcessStart;
 }

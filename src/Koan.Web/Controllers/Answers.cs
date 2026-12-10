@@ -151,9 +151,15 @@ public static class Answers
     {
         AuthorizeDecision.Refuse refuse => Refused(http, refuse.Reason),
         AuthorizeDecision.Absent => new Problem(StatusCodes.Status404NotFound, Nothing).ToResult(),
-        AuthorizeDecision.Challenge => new Problem(StatusCodes.Status401Unauthorized, "Sign in to do this.").ToResult(),
-        _ => new Problem(StatusCodes.Status403Forbidden, "This isn't open to you.").ToResult(),
+        AuthorizeDecision.Challenge => new Problem(StatusCodes.Status401Unauthorized, SignIn).ToResult(),
+        _ => new Problem(StatusCodes.Status403Forbidden, NotOpen).ToResult(),
     };
+
+    /// <summary>What a gate that wants a signed-in caller says.</summary>
+    internal const string SignIn = "Sign in to do this.";
+
+    /// <summary>What a gate an authority closed says.</summary>
+    internal const string NotOpen = "This isn't open to you.";
 
     /// <summary>What a request whose binding failed answers: a body past its route's limit is too large, since ASP.NET's form provider
     /// reports one as a model error and its length says which it was; otherwise each field binding could not take.</summary>

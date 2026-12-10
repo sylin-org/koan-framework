@@ -25,9 +25,21 @@ public sealed class AiElection
 
     private IReadOnlyDictionary<AiVerb, AiElected> _current = Empty;
     private IReadOnlyDictionary<AiVerb, AiElected> _composed = Empty;
+    private IReadOnlyDictionary<AiVerb, AiElected> _callers = Empty;
 
     /// <summary>The record of every verb compose decided, as it stands now.</summary>
     public IReadOnlyDictionary<AiVerb, AiElected> Current => Volatile.Read(ref _current);
+
+    /// <summary>
+    /// AI-0050: the record of <paramref name="verb"/> for a prompt a remote caller wrote, read when <see cref="For"/>
+    /// names a source that does not take one: compose's choice among the sources that do, by the same rules. A runtime
+    /// selection does not change it.
+    /// </summary>
+    internal AiElected ForCaller(AiVerb verb)
+        => Volatile.Read(ref _callers).TryGetValue(verb, out var elected)
+            ? elected
+            : new AiElected(verb, null, "none", $"no source that takes a caller's prompt serves {verb} in this host",
+                null);
 
     /// <summary>The record of <paramref name="verb"/>; a <c>none</c> record when nothing was decided for it.</summary>
     public AiElected For(AiVerb verb)
@@ -43,10 +55,11 @@ public sealed class AiElection
             .Select(static elected => elected.Verb)
             .ToHashSet();
 
-    internal void Compose(IEnumerable<AiElected> records)
+    internal void Compose(IEnumerable<AiElected> records, IEnumerable<AiElected>? callers = null)
     {
         ArgumentNullException.ThrowIfNull(records);
         var composed = records.ToDictionary(static elected => elected.Verb);
+        Volatile.Write(ref _callers, callers?.ToDictionary(static elected => elected.Verb) ?? Empty);
         Volatile.Write(ref _composed, composed);
         Volatile.Write(ref _current, composed);
     }

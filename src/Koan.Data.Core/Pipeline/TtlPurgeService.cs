@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Registry;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,7 @@ public sealed class TtlPurgeService(
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<Type, Exception> _unpurgeable = new();
+    private readonly ConcurrentDictionary<Type, bool> _unscoped = new();
     private readonly Lazy<Type[]> _ttlEntities = new(() =>
         KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))
             .Where(static t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false })
@@ -69,16 +71,26 @@ public sealed class TtlPurgeService(
         long total = 0;
 
         using var hostScope = AppHost.PushScope(services);
-        foreach (var entityType in entities)
+
+        // Background work has no caller to name a scope, so it runs once inside each scope the host's axes partition rows by.
+        async Task Sweep(CancellationToken scopeToken)
         {
-            ct.ThrowIfCancellationRequested();
-            // The Entity's generated operations resolve its repository under its own key type, so no generic method is
-            // closed over the key at run time (ARCH-0150).
-            total += await PurgeEntity(entityType, async token =>
-                EntityOperations.For(entityType).GetRepositoryUntyped(dataService) is ITtlPurgeableRepository purgeable
-                    ? await purgeable.PurgeExpired(now, batchSize, token).ConfigureAwait(false)
-                    : 0, ct).ConfigureAwait(false);
+            foreach (var entityType in entities)
+            {
+                scopeToken.ThrowIfCancellationRequested();
+                // The Entity's generated operations resolve its repository under its own key type, so no generic method is
+                // closed over the key at run time (ARCH-0150).
+                total += await PurgeEntity(entityType, async token =>
+                    EntityOperations.For(entityType).GetRepositoryUntyped(dataService) is ITtlPurgeableRepository purgeable
+                        ? await purgeable.PurgeExpired(now, batchSize, token).ConfigureAwait(false)
+                        : 0, scopeToken).ConfigureAwait(false);
+            }
         }
+
+        if (services.GetService<IMaintenanceScopes>() is { } scopes)
+            await scopes.ForEach(Sweep, ct).ConfigureAwait(false);
+        else
+            await Sweep(ct).ConfigureAwait(false);
 
         return total;
     }
@@ -98,6 +110,20 @@ public sealed class TtlPurgeService(
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (ScopeRequiredException ex)
+        {
+            // The Entity's rows are partitioned by an axis the maintenance scope did not supply, so they cannot be purged
+            // here. Retried each pass (a scope may appear), reported once.
+            if (_unscoped.TryAdd(entityType, true))
+            {
+                logger?.LogWarning(ex,
+                    "TTL purge cannot reach entity {EntityType}: {Failure} Its expired rows stay in storage until the purge runs " +
+                    "inside that scope; register an IMaintenanceScopes that yields it (Koan.Tenancy does for tenants).",
+                    entityType.Name, ex.Message);
+            }
+
+            return 0;
         }
         catch (Exception ex) when (Axes.DataAxisPreflight.IsMissingRuntimeCode(ex))
         {

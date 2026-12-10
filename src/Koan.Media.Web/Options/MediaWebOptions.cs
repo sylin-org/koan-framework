@@ -56,4 +56,11 @@ public sealed class MediaWebOptions
     /// </summary>
     public string DefaultCacheControl { get; set; } = "public, max-age=3600, stale-while-revalidate=86400";
 
+    /// <summary>
+    /// The one storage container <c>/media/ref/{key}</c> serves from (SEC-0043 §7). Unset (default), it is the default
+    /// storage profile's container, where <c>MediaRef.Upload</c> stores. A request that names any other container through
+    /// <c>?container=</c> is answered 404; the route never addresses a container the caller chooses.
+    /// </summary>
+    public string? RefContainer { get; set; }
+
 }

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Pipeline;
 
 namespace Koan.AI;
 
@@ -223,8 +224,7 @@ public sealed class AiConversationBuilder
             Augmentations = _augmentations.Count > 0
                 ? new List<AiAugmentationInvocation>(_augmentations)
                 : new List<AiAugmentationInvocation>(),
-            OverrideUrl = _overrideUrl,
-            OverrideProvider = _overrideProvider,
+            UrlRoute = _overrideUrl is null ? null : new AiUrlRoute(_overrideUrl, _overrideProvider ?? "ollama"),
         };
 
         return request;

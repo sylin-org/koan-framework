@@ -21,12 +21,28 @@ namespace Koan.Web.Authorization;
 /// </summary>
 internal static class AccessGateRegistrar
 {
-    public static void Validate() => Validate(AssemblyCache.Instance.GetAllAssemblies());
+    /// <summary>Compiles every declaration, and returns the entities whose controller's bare <c>[Authorize]</c> is lowered into their gate
+    /// as "authenticated" (SEC-0043): the gate cache applies it to every action the entity does not declare.</summary>
+    public static IReadOnlySet<Type> Validate() => Validate(AssemblyCache.Instance.GetAllAssemblies());
 
-    internal static void Validate(IEnumerable<Assembly> assemblies)
+    internal static IReadOnlySet<Type> Validate(IEnumerable<Assembly> assemblies)
     {
         var failures = new List<string>();
-        foreach (var declaration in DiscoverAccessDeclarations(assemblies))
+        var floors = new HashSet<Type>();
+        var types = LoadTypes(assemblies).ToArray();
+        foreach (var type in types)
+        {
+            try
+            {
+                if (EntityControllerFloor.Lower(type) is { } entity) floors.Add(entity);
+            }
+            catch (AccessGateException ex)
+            {
+                failures.Add(ex.Message);
+            }
+        }
+
+        foreach (var declaration in DiscoverAccessDeclarations(types))
         {
             try
             {
@@ -52,7 +68,7 @@ internal static class AccessGateRegistrar
             }
         }
 
-        if (failures.Count == 0) return;
+        if (failures.Count == 0) return floors;
 
         var sb = new StringBuilder();
         sb.Append(failures.Count).AppendLine(" malformed [Access] declaration(s) found at boot:");
@@ -60,7 +76,7 @@ internal static class AccessGateRegistrar
         throw new AccessGateException(sb.ToString());
     }
 
-    private static IEnumerable<MemberInfo> DiscoverAccessDeclarations(IEnumerable<Assembly> assemblies)
+    private static IEnumerable<Type> LoadTypes(IEnumerable<Assembly> assemblies)
     {
         var attributeAssembly = typeof(AccessAttribute).Assembly;
         var attributeAssemblyName = attributeAssembly.GetName();
@@ -105,19 +121,24 @@ internal static class AccessGateRegistrar
             }
 
             foreach (var type in types)
-            {
-                if (type is null) continue;
-                if (type.GetCustomAttribute<AccessAttribute>(inherit: false) is not null
-                    || type.IsDefined(typeof(CommandAttribute), inherit: false)
-                    || DeclaresEntityFloor(type))
-                    yield return type;
-                foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-                    if (property.GetCustomAttribute<AccessAttribute>(inherit: false) is not null)
-                        yield return property;
-                foreach (var verb in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-                    if (verb.IsDefined(typeof(AccessAttribute), false))
-                        yield return verb;
-            }
+                if (type is not null) yield return type;
+        }
+    }
+
+    private static IEnumerable<MemberInfo> DiscoverAccessDeclarations(IEnumerable<Type> types)
+    {
+        foreach (var type in types)
+        {
+            if (type.GetCustomAttribute<AccessAttribute>(inherit: false) is not null
+                || type.IsDefined(typeof(CommandAttribute), inherit: false)
+                || DeclaresEntityFloor(type))
+                yield return type;
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                if (property.GetCustomAttribute<AccessAttribute>(inherit: false) is not null)
+                    yield return property;
+            foreach (var verb in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                if (verb.IsDefined(typeof(AccessAttribute), false))
+                    yield return verb;
         }
     }
 

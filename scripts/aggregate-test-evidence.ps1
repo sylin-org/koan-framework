@@ -18,6 +18,12 @@
   JSON array written by the ratchet: project, lane, tier, exitCode, elapsedSeconds, startedUtc, trx. `tier` is the
   project's KoanTestTier; every test in the assembly inherits it as the KoanTier trait.
 
+.PARAMETER SelectedTiers
+  The KoanTier values the run selected. A readable-TRX project that executed zero tests is listed under
+  aggregate.zeroTestProjects: `outsideSelectedTiers` when its tier is known and not selected (expected), and
+  `selectedButRanNothing` otherwise (a defect: selected, or tier unknown, yet nothing executed). Empty means every
+  tier was selected. Projects with no readable TRX stay in unreportedProjects.
+
 .PARAMETER OutputPath
   Where to write the manifest.
 
@@ -31,7 +37,8 @@ param(
     [string]$Configuration = 'Debug',
     [int]$Concurrency = 0,
     [string]$HangTimeout = '',
-    [string]$StartedUtc = ''
+    [string]$StartedUtc = '',
+    [string[]]$SelectedTiers = @()
 )
 
 Set-StrictMode -Version Latest
@@ -52,7 +59,7 @@ function ConvertTo-RepoRelative([string]$path) {
 # Sorted by project path so two runs of the same set produce byte-identical ordering regardless of which
 # host finished first. Completion order is recoverable from startedUtc + elapsedSeconds.
 $projects = foreach ($record in ($records | Sort-Object project)) {
-    $total = $null; $passed = $null; $failed = $null; $skipped = $null
+    $total = $null; $passed = $null; $failed = $null; $skipped = $null; $executed = $null
     $trxState = 'missing'
     $timings = @()
 
@@ -95,6 +102,7 @@ $projects = foreach ($record in ($records | Sort-Object project)) {
         passed         = $passed
         failed         = $failed
         skipped        = $skipped
+        executed       = $executed
         trx            = $trxState
         timings        = $timings
     }
@@ -140,6 +148,14 @@ function Measure-Column([string]$name) {
 $unreported = @($projects | Where-Object { $_.trx -in @('missing', 'unreadable') } | ForEach-Object project)
 $failedProjects = @($projects | Where-Object status -eq 'FAIL' | ForEach-Object project)
 
+# A readable TRX with nothing executed is indistinguishable from a healthy run in the totals. Split it: the tier
+# filter legitimately selects none of a project whose tier was not selected; any other empty project is a defect.
+$zeroTest = @($projects | Where-Object { $null -ne $_.executed -and $_.executed -eq 0 })
+$outsideSelectedTiers = @($zeroTest | Where-Object {
+        $SelectedTiers.Count -gt 0 -and $_.tier -ne 'Unclassified' -and $_.tier -notin $SelectedTiers
+    } | ForEach-Object project)
+$selectedButRanNothing = @($zeroTest | Where-Object { $_.project -notin $outsideSelectedTiers } | ForEach-Object project)
+
 $manifest = [ordered]@{
     schemaVersion = 2
     configuration = $Configuration
@@ -157,6 +173,11 @@ $manifest = [ordered]@{
         elapsedSecondsSum  = [Math]::Round([double](Get-Sum $projects 'elapsedSeconds'), 3)
         failedProjects     = $failedProjects
         unreportedProjects = $unreported
+        selectedTiers      = @($SelectedTiers)
+        zeroTestProjects   = [ordered]@{
+            outsideSelectedTiers  = $outsideSelectedTiers
+            selectedButRanNothing = $selectedButRanNothing
+        }
     }
     tiers         = $tiers
     projects      = $projects
@@ -186,6 +207,13 @@ if ($failedProjects.Count -gt 0) {
 }
 if ($unreported.Count -gt 0) {
     Write-Host "[ratchet] TEST-UNREPORTED-PROJECTS|$($unreported -join ',')" -ForegroundColor Yellow
+}
+
+if ($outsideSelectedTiers.Count -gt 0) {
+    Write-Host "[ratchet] TEST-ZERO-OUTSIDE-SELECTED-TIERS|$($outsideSelectedTiers -join ',')"
+}
+if ($selectedButRanNothing.Count -gt 0) {
+    Write-Host "[ratchet] TEST-ZERO-SELECTED-RAN-NOTHING|$($selectedButRanNothing -join ',')" -ForegroundColor Red
 }
 
 # Describing a failed run is a successful aggregation. The ratchet decides the verdict.

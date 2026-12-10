@@ -17,6 +17,7 @@ internal sealed record JobsOutboxPayload(
 internal sealed class JobsOutboxHandler(
     IJobCoordinator coordinator,
     JobTypeRegistry registry,
+    IServiceProvider services,
     KoanContextCarrierRegistry? contextCarriers = null) : IKoanOutboxHandler
 {
     public const string KindName = "jobs.enqueue";
@@ -31,9 +32,6 @@ internal sealed class JobsOutboxHandler(
             ?? throw new InvalidDataException($"Outbox entry '{entry.Id}' had empty jobs payload.");
 
         var binding = registry.Require(payload.WorkType);
-        var job = JsonSerializer.Deserialize(payload.JobJson, binding.ClrType, KoanJson.WireOptions)
-            ?? throw new InvalidDataException($"Outbox entry '{entry.Id}' could not deserialize job '{payload.WorkType}'.");
-
         TimeSpan? after = payload.AfterTicks is { } ticks ? TimeSpan.FromTicks(ticks) : null;
 
         IDisposable? carrierScope = null;
@@ -44,6 +42,11 @@ internal sealed class JobsOutboxHandler(
 
         try
         {
+            // SEC-0045 §4: the job travels in its message form; read back under the context it was enqueued in, so a
+            // classified member is restored through the host's transform before the job is submitted and saved again.
+            var job = EntityMessageForm.Deserialize(payload.JobJson, binding.ClrType, services)
+                ?? throw new InvalidDataException($"Outbox entry '{entry.Id}' could not deserialize job '{payload.WorkType}'.");
+
             // DATA-0184: the outbox delivers at-least-once (a crash between dispatch and settle replays the entry), so the
             // submission is keyed by the entry id and a replay finds the job the first dispatch appended.
             if (coordinator is JobCoordinator owned)

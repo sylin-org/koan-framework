@@ -22,6 +22,10 @@ public interface IEntityAccessRealization
     /// <summary>True when <c>Constrain(Create)</c> contributes a <c>Where</c> predicate but no <c>Stamp</c> — a
     /// likely footgun (a Where on create is a no-op, so a forged owner is NOT overwritten). Probed at boot.</summary>
     bool IsCreateUnstamped();
+
+    /// <summary>True when <c>Constrain(Read)</c> declares a row filter, probed on an unbound instance (an anonymous
+    /// principal), so a constraint that depends on the caller counts as declared.</summary>
+    bool ConstrainsRead();
 }
 
 /// <summary>
@@ -104,6 +108,13 @@ public abstract class EntityAccess<TEntity> : IEntityAccessRealization
         var filter = new AccessFilter<TEntity>();
         Constrain(filter, AccessAction.Create);
         return filter.Filter is not null && !filter.HasStamps;
+    }
+
+    bool IEntityAccessRealization.ConstrainsRead()
+    {
+        var filter = new AccessFilter<TEntity>();
+        Constrain(filter, AccessAction.Read);
+        return filter.Filter is not null;
     }
 
     /// <summary>Bind the per-request principal/services before Owner/Constrain run (called by the endpoint/hook).</summary>

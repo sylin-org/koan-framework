@@ -99,31 +99,52 @@ internal sealed class ClassificationFieldTransform : IFieldTransform
 
         foreach (var entry in _entries)
         {
-            if (entry.Descriptor.Getter(entity) is not string plaintext) continue;
-            if (rawTransfer && plaintext.StartsWith(FieldCipherEnvelope.Magic, StringComparison.Ordinal))
+            // A nested member (SEC-0045) is written on copies of the objects its path reaches, never on the caller's.
+            if (entry.Descriptor.Owners is { } owners)
             {
-                if (!FieldCipherEnvelope.TryParse(plaintext, out _))
-                    throw new ClassificationIntegrityException("Classified field uses the reserved envelope prefix but is malformed.");
+                foreach (var owner in owners(entity, true))
+                    Encrypt(entry, owner, rawTransfer, in context, ref scopeKey, ref scopeBytes, ref activeKey, stackAad);
                 continue;
             }
 
-            scopeKey ??= ResolveScopeKey(in context, "classification field write");
-            scopeBytes ??= Encoding.UTF8.GetBytes(scopeKey);
-            activeKey ??= _keys.GetActiveKey(scopeKey);
+            Encrypt(entry, entity, rawTransfer, in context, ref scopeKey, ref scopeBytes, ref activeKey, stackAad);
+        }
+    }
 
-            var totalAadLength = entry.AadPrefix.Length + 4 + scopeBytes.Length;
-            var rented = totalAadLength > stackAad.Length ? ArrayPool<byte>.Shared.Rent(totalAadLength) : null;
-            try
-            {
-                var aad = rented is not null ? rented.AsSpan(0, totalAadLength) : stackAad[..totalAadLength];
-                WriteAad(entry.AadPrefix, scopeBytes, aad);
-                var envelope = _cipher.Encrypt(Encoding.UTF8.GetBytes(plaintext), activeKey.Value, aad);
-                entry.Descriptor.Setter(entity, envelope.Serialize());
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+    private void Encrypt(
+        Entry entry,
+        object owner,
+        bool rawTransfer,
+        in FieldTransformContext context,
+        ref string? scopeKey,
+        ref byte[]? scopeBytes,
+        ref ClassificationDataKey? activeKey,
+        Span<byte> stackAad)
+    {
+        if (entry.Descriptor.Getter(owner) is not string plaintext) return;
+        if (rawTransfer && plaintext.StartsWith(FieldCipherEnvelope.Magic, StringComparison.Ordinal))
+        {
+            if (!FieldCipherEnvelope.TryParse(plaintext, out _))
+                throw new ClassificationIntegrityException("Classified field uses the reserved envelope prefix but is malformed.");
+            return;
+        }
+
+        scopeKey ??= ResolveScopeKey(in context, "classification field write");
+        scopeBytes ??= Encoding.UTF8.GetBytes(scopeKey);
+        activeKey ??= _keys.GetActiveKey(scopeKey);
+
+        var totalAadLength = entry.AadPrefix.Length + 4 + scopeBytes.Length;
+        var rented = totalAadLength > stackAad.Length ? ArrayPool<byte>.Shared.Rent(totalAadLength) : null;
+        try
+        {
+            var aad = rented is not null ? rented.AsSpan(0, totalAadLength) : stackAad[..totalAadLength];
+            WriteAad(entry.AadPrefix, scopeBytes, aad);
+            var envelope = _cipher.Encrypt(Encoding.UTF8.GetBytes(plaintext), activeKey.Value, aad);
+            entry.Descriptor.Setter(owner, envelope.Serialize());
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
         }
     }
 
@@ -137,27 +158,45 @@ internal sealed class ClassificationFieldTransform : IFieldTransform
 
         foreach (var entry in _entries)
         {
-            if (entry.Descriptor.Getter(entity) is not string stored) continue;
-            if (!stored.StartsWith(FieldCipherEnvelope.Magic, StringComparison.Ordinal)) continue;
-            if (!FieldCipherEnvelope.TryParse(stored, out var envelope))
-                throw new ClassificationIntegrityException("Classified field envelope is malformed.");
-
-            scopeKey ??= ResolveScopeKey(in context, "classification field read");
-            scopeBytes ??= Encoding.UTF8.GetBytes(scopeKey);
-
-            var totalAadLength = entry.AadPrefix.Length + 4 + scopeBytes.Length;
-            var rented = totalAadLength > stackAad.Length ? ArrayPool<byte>.Shared.Rent(totalAadLength) : null;
-            try
+            if (entry.Descriptor.Owners is { } owners)
             {
-                var aad = rented is not null ? rented.AsSpan(0, totalAadLength) : stackAad[..totalAadLength];
-                WriteAad(entry.AadPrefix, scopeBytes, aad);
-                var plaintext = _cipher.Decrypt(envelope, _keys.GetForDecrypt(envelope.KeyId, scopeKey), aad);
-                entry.Descriptor.Setter(entity, Encoding.UTF8.GetString(plaintext));
+                foreach (var owner in owners(entity, false))
+                    Decrypt(entry, owner, in context, ref scopeKey, ref scopeBytes, stackAad);
+                continue;
             }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+
+            Decrypt(entry, entity, in context, ref scopeKey, ref scopeBytes, stackAad);
+        }
+    }
+
+    private void Decrypt(
+        Entry entry,
+        object owner,
+        in FieldTransformContext context,
+        ref string? scopeKey,
+        ref byte[]? scopeBytes,
+        Span<byte> stackAad)
+    {
+        if (entry.Descriptor.Getter(owner) is not string stored) return;
+        if (!stored.StartsWith(FieldCipherEnvelope.Magic, StringComparison.Ordinal)) return;
+        if (!FieldCipherEnvelope.TryParse(stored, out var envelope))
+            throw new ClassificationIntegrityException("Classified field envelope is malformed.");
+
+        scopeKey ??= ResolveScopeKey(in context, "classification field read");
+        scopeBytes ??= Encoding.UTF8.GetBytes(scopeKey);
+
+        var totalAadLength = entry.AadPrefix.Length + 4 + scopeBytes.Length;
+        var rented = totalAadLength > stackAad.Length ? ArrayPool<byte>.Shared.Rent(totalAadLength) : null;
+        try
+        {
+            var aad = rented is not null ? rented.AsSpan(0, totalAadLength) : stackAad[..totalAadLength];
+            WriteAad(entry.AadPrefix, scopeBytes, aad);
+            var plaintext = _cipher.Decrypt(envelope, _keys.GetForDecrypt(envelope.KeyId, scopeKey), aad);
+            entry.Descriptor.Setter(owner, Encoding.UTF8.GetString(plaintext));
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
         }
     }
 

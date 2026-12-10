@@ -172,7 +172,7 @@ public sealed class JobContext
 
             return cp.IsVoid || cp.ValueJson is null
                 ? default!
-                : JsonSerializer.Deserialize<TStep>(cp.ValueJson, KoanJson.WireOptions)!;
+                : Koan.Data.Core.EntityMessageForm.Deserialize<TStep>(cp.ValueJson, Services)!;
         }
 
         var stepNumber = await ReportStepStarted(name, token).ConfigureAwait(false);
@@ -189,7 +189,8 @@ public sealed class JobContext
             aiSink?.OnStepCompleted(name, "Step", sw.Elapsed);
             if (durable)
             {
-                var valueJson = isVoid ? null : JsonSerializer.Serialize(result, KoanJson.WireOptions);
+                // SEC-0045 §4: a checkpoint holds the step value's message form, never a classified member in the clear.
+                var valueJson = isVoid ? null : Koan.Data.Core.EntityMessageForm.Serialize(result, Services);
                 await SaveStepCheckpointAndProgress(stepNumber, name, valueJson, isVoid, sw.Elapsed, token).ConfigureAwait(false);
             }
             else

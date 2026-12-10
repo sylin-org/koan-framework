@@ -32,6 +32,12 @@ internal sealed class SqlServerDiscoveryAdapter(
             builder.InitialCatalog = Value(parameters, "database") ??
                                      _configuration[Constants.Configuration.Database] ??
                                      EmptyAs(builder.InitialCatalog, "Koan");
+
+            // The operator's own connection string keeps its TLS settings and credentials; the emulator
+            // defaults belong only to a candidate this adapter discovered as a local container.
+            if (string.Equals(baseUrl, ReadExplicitConfiguration(), StringComparison.Ordinal))
+                return builder.ConnectionString;
+
             builder.UserID = Value(parameters, "userId") ??
                              _configuration[Constants.Configuration.UserId] ??
                              EmptyAs(builder.UserID, "sa");

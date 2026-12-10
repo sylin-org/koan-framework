@@ -1,6 +1,9 @@
 # AI-0035 - URL override for ad-hoc inference targeting
 
 **Status:** Proposed, 2026-05-18
+amended_by: AI-0050
+
+> **Amended by [AI-0050](AI-0050-a-prompt-carries-its-author-and-a-source-declares-its-reach.md) (2026-12-09):** the URL override stays an in-code choice on the conversation builder. It is no longer a member of the request types, so a request body cannot name the URL or the provider.
 
 > Allow a caller to send one AI request to a specific URL without registering a source first. For callers that own the routing concerns themselves (admin-managed inference pools, per-call experimentation), the source/member registry is overhead, not infrastructure.
 

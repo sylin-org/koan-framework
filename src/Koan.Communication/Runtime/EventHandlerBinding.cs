@@ -39,7 +39,8 @@ internal abstract class EventHandlerBinding : CommunicationTargetBinding
                     $"Event handler '{HandlerType.FullName}' received an incompatible occurrence envelope.");
             }
 
-            var entity = eventEnvelope.Payload.FromJson<TEntity>()
+            // SEC-0045 §4: the snapshot is the message form; a classified member is restored through the host's transform.
+            var entity = Koan.Data.Core.EntityMessageForm.Deserialize<TEntity>(eventEnvelope.Payload, services)
                 ?? throw new InvalidOperationException(
                     $"The Event snapshot for Entity '{typeof(TEntity).FullName}' deserialized to null.");
             TEvent? details = null;

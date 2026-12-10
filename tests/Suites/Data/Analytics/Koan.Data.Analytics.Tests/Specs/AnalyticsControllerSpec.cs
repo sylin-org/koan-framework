@@ -52,7 +52,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
 
         var controller = ControllerFor(host.Services);
 
-        var sheet = controller.Recipes();
+        var sheet = await controller.Recipes();
         var sheetJson = System.Text.Json.JsonSerializer.Serialize(((ObjectResult)sheet).Value!);
         sheetJson.Should().Contain($"ctl-{tag}-count");
 

@@ -106,6 +106,9 @@ public static partial class CliExecutableResolver
         return ResolveInstalled(trimmed, installDirectories, home, searchDirs);
     }
 
+    /// <summary>The request that runs <paramref name="resolution"/> with <paramref name="arguments"/>: the child starts with
+    /// the environment the CLI sub-layer declares (<see cref="CliAdapterBase.DeclaredEnvironment"/>), with
+    /// <paramref name="environmentVariables"/>, the run's secrets and its home, laid over it (AI-0050).</summary>
     public static CliProcessRequest BuildRequest(
         CliExecutableResolution resolution,
         IReadOnlyList<string> arguments,
@@ -127,7 +130,8 @@ public static partial class CliExecutableResolver
             WorkingDirectory: workingDirectory,
             StandardInput: standardInput,
             EnvironmentVariables: environmentVariables,
-            Timeout: timeout);
+            Timeout: timeout,
+            DeclaredEnvironment: CliAdapterBase.DeclaredEnvironment(Environment.GetEnvironmentVariable));
     }
 
     private static IReadOnlyList<string> GetSearchDirectories()

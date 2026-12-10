@@ -22,4 +22,17 @@ public sealed class GeminiCliOptions
 
     /// <summary>Whether the CLI, which runs with a developer's local credentials, may run in Production. Default is false.</summary>
     public bool AllowInProduction { get; set; } = Constants.Cli.AllowInProduction;
+
+    /// <summary>
+    /// Whether a prompt a remote caller wrote (over Koan's HTTP or MCP projection) may go to the CLI, which can read
+    /// files and run tools on this host (AI-0050). Default is false, in every environment: the application's own
+    /// prompts reach it either way.
+    /// </summary>
+    public bool AllowCallerPrompts { get; set; }
+
+    /// <summary>
+    /// Whether <c>Imagine</c> may run: gemini then approves every action itself (<c>--yolo</c>) (AI-0050). Default is
+    /// false; a caller's prompt never reaches it either way.
+    /// </summary>
+    public bool AllowImagine { get; set; }
 }

@@ -100,6 +100,8 @@ public enum EntityMemberFlags
     EmbeddingIgnored = 1 << 13,
     /// <summary>A reference-typed member the compiler annotates as not nullable (structural, from its type).</summary>
     NonNullableReference = 1 << 14,
+    /// <summary><c>[ServerOwned]</c>: shown on the wire, never bound from it (SEC-0044).</summary>
+    ServerOwned = 1 << 15,
 }
 
 /// <summary>
@@ -145,7 +147,7 @@ public sealed class EntityMember
         PriorNames = FoldPriorNames(Declarations);
         ExplicitColumnName = ProjectionResolver.DeclaredColumnName(Declarations);
         ColumnName = ExplicitColumnName ?? Name;
-        Policy = FieldPolicy.Of(Declared<PrivilegedAttribute>());
+        Policy = FieldPolicy.Of(Declared<PrivilegedAttribute>(), Declared<ServerOwnedAttribute>());
         Stored = FoldStored(Declared<StoredAttribute>(), ClrType, enumCodes);
     }
 
@@ -209,6 +211,7 @@ public sealed class EntityMember
                 Koan.Data.Abstractions.Annotations.TimestampAttribute { OnSave: true } => EntityMemberFlags.TimestampOnSave,
                 Koan.Data.Abstractions.Annotations.TimestampAttribute => EntityMemberFlags.Timestamp,
                 IEmbeddingIgnoreAttribute => EntityMemberFlags.EmbeddingIgnored,
+                ServerOwnedAttribute => EntityMemberFlags.ServerOwned,
                 _ => EntityMemberFlags.None,
             };
         }
@@ -407,6 +410,9 @@ public sealed partial class EntityDescriptor
         // what a host composed, so the host's EntityCatalog holds them.
         ValidationPlan = EntityValidationPlan.Compile(this);
         TypeId = StoredTypeId(entityType);
+        // SEC-0045 §2: classified members nested in owned objects and list elements, folded once; one the at-rest
+        // transform cannot reach refuses the build, as a get-only top-level one does.
+        NestedMembers = FoldNestedMembers(entityType, _declared);
     }
 
     /// <summary>

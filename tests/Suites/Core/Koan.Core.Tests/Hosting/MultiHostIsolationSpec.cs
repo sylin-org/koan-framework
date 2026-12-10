@@ -78,7 +78,7 @@ public sealed class MultiHostIsolationSpec
         // Out of every host: no deployment input, only process facts, and those stay put between reads.
         AppHost.Current.Should().BeNull();
         KoanEnv.EnvironmentName.Should().BeEmpty();
-        KoanEnv.IsProduction.Should().BeFalse();
+        KoanEnv.IsProduction.Should().BeTrue("an absent name is Production posture (ARCH-0154)");
         KoanEnv.AllowMagicInProduction.Should().BeFalse();
         KoanEnv.SessionId.Should().Be(KoanEnv.SessionId);
         KoanEnv.ProcessStart.Should().Be(KoanEnv.ProcessStart);

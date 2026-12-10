@@ -33,12 +33,6 @@ namespace Koan.Mcp.Execution;
 
 public sealed class EndpointToolExecutor
 {
-    private static readonly MethodInfo ExecuteSemanticSearchCoreMethod = typeof(EndpointToolExecutor)
-        .GetMethod(nameof(ExecuteSemanticSearchCore), BindingFlags.Static | BindingFlags.NonPublic)!;
-
-    private static readonly MethodInfo ExecuteSearchCoreMethod = typeof(EndpointToolExecutor)
-        .GetMethod(nameof(ExecuteSearchCore), BindingFlags.Static | BindingFlags.NonPublic)!;
-
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly McpEntityRegistry _registry;
     private readonly RequestTranslator _requestTranslator;
@@ -89,9 +83,7 @@ public sealed class EndpointToolExecutor
                 ct: cancellationToken).ConfigureAwait(false);
             if (decision is not AuthorizeDecision.Allow)
             {
-                var context = provider.GetRequiredService<EntityRequestContextBuilder>()
-                    .Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
-                return await _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, decision)).ConfigureAwait(false);
+                return await Denied(provider, registration, tool, decision, user, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -191,7 +183,7 @@ public sealed class EndpointToolExecutor
         }
     }
 
-    private async Task<McpToolExecutionResult> ExecuteSemanticSearch(
+    private Task<McpToolExecutionResult> ExecuteSemanticSearch(
         IServiceProvider provider,
         McpEntityRegistration registration,
         McpToolDefinition tool,
@@ -202,138 +194,15 @@ public sealed class EndpointToolExecutor
         var semanticSearch = provider.GetService<IEntitySemanticSearchProvider>();
         if (semanticSearch is null || !semanticSearch.CanSearch(registration.EntityType))
         {
-            return McpToolExecutionResult.Failure(
+            return Task.FromResult(McpToolExecutionResult.Failure(
                 McpErrorCodes.ServiceUnavailable,
-                $"Semantic search is not available for '{registration.DisplayName}'.");
+                $"Semantic search is not available for '{registration.DisplayName}'."));
         }
 
-        var builder = provider.GetRequiredService<EntityRequestContextBuilder>();
-        var context = builder.Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
-
-        var authorize = provider.GetService<IAuthorize>();
-        var denied = await EntityAuthorization.Decide(authorize, context.User, EntityAuthorizeActions.Read, registration.EntityType, cancellationToken)
-            .ConfigureAwait(false);
-        if (denied is not null)
-        {
-            return await _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, denied)).ConfigureAwait(false);
-        }
-
-        var args = arguments ?? new JsonObject();
-        var query = McpJson.AsString(McpJson.TryGet(args, "query"));
-        if (string.IsNullOrWhiteSpace(query))
-        {
-            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Missing required 'query' parameter.");
-        }
-
-        var topK = 10;
-        if (McpJson.TryGet(args, "topK") is { } topKNode && topKNode.GetValueKind() != JsonValueKind.Null)
-        {
-            if (!McpJson.TryGetInt32(topKNode, out topK))
-                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'topK' must be an integer.");
-        }
-        topK = Math.Clamp(topK, 1, 100);
-
-        double? minScore = null;
-        if (McpJson.TryGet(args, "minScore") is { } minScoreNode && minScoreNode.GetValueKind() != JsonValueKind.Null)
-        {
-            if (minScoreNode is not JsonValue jv || !TryReadDouble(jv, out var parsedScore) || !double.IsFinite(parsedScore))
-                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'minScore' must be a finite number.");
-            minScore = parsedScore;
-        }
-
-        try
-        {
-            var searchTask = (Task<object>)ExecuteSemanticSearchCoreMethod
-                .MakeGenericMethod(registration.EntityType)
-                .Invoke(null, [provider, context, semanticSearch, query, topK, minScore, cancellationToken])!;
-            var visibleHits = await searchTask.ConfigureAwait(false);
-
-            var payload = await McpJson.FromApplicationObject(visibleHits, context.Services, context.User, cancellationToken).ConfigureAwait(false);
-            var headers = context.Headers.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-            var warnings = context.Warnings.ToArray();
-            var diagnostics = new JsonObject
-            {
-                ["entity"] = registration.DisplayName,
-                ["operation"] = "SemanticSearch",
-                ["shortCircuited"] = false
-            };
-
-            return McpToolExecutionResult.SuccessResult(payload, null, headers, warnings, diagnostics);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or NotSupportedException)
-        {
-            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, ex.Message);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Semantic search tool {Tool} failed.", tool.Name);
-            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, ex.Message);
-        }
+        return Search(provider, registration, tool, arguments, cancellationToken, user, "SemanticSearch", partitioned: false);
     }
 
-    private static async Task<object> ExecuteSemanticSearchCore<TEntity>(
-        IServiceProvider provider,
-        EntityRequestContext context,
-        IEntitySemanticSearchProvider semanticSearch,
-        string query,
-        int topK,
-        double? minScore,
-        CancellationToken ct)
-        where TEntity : class, IEntity
-    {
-        var pipeline = provider.GetService<IEntityHookPipeline<TEntity>>();
-        if (pipeline is not null)
-        {
-            var hookContext = pipeline.CreateContext(context);
-            if (!await pipeline.BuildOptions(hookContext, context.Options).ConfigureAwait(false))
-            {
-                return new List<SemanticSearchHitDto<TEntity>>();
-            }
-        }
-
-        if (context.Options.Filter is null)
-        {
-            var accessor = provider.GetService<EntityAccess<TEntity>>();
-            if (accessor is not null)
-            {
-                accessor.Bind(context);
-                var accessFilter = new AccessFilter<TEntity>();
-                accessor.Constrain(accessFilter, AccessAction.Read);
-                context.Options.Filter = accessFilter.Filter;
-            }
-        }
-
-        var rowConstraint = Filter.Snapshot(context.Options.Filter);
-        var hits = await semanticSearch.Search(
-            typeof(TEntity),
-            query,
-            topK,
-            minScore,
-            rowConstraint,
-            ct).ConfigureAwait(false);
-
-        Func<TEntity, bool>? rowFilter = rowConstraint is not null && !Filter.HasCounterpart(rowConstraint)
-            ? InMemoryFilterEvaluator.Compile<TEntity>(rowConstraint)
-            : null;
-
-        var visible = new List<SemanticSearchHitDto<TEntity>>(hits.Count);
-        foreach (var hit in hits)
-        {
-            if (hit.Entity is not TEntity entity) continue;
-            if (rowFilter is not null && !rowFilter(entity)) continue;
-            visible.Add(new SemanticSearchHitDto<TEntity>(entity, hit.Score));
-        }
-
-        return visible;
-    }
-
-    private sealed record SemanticSearchHitDto<TEntity>(TEntity Item, double Score);
-
-    private async Task<McpToolExecutionResult> ExecuteSearch(
+    private Task<McpToolExecutionResult> ExecuteSearch(
         IServiceProvider provider,
         McpEntityRegistration registration,
         McpToolDefinition tool,
@@ -347,65 +216,96 @@ public sealed class EndpointToolExecutor
             || searchDescriptor.Search is null
             || !searchProvider.CanSearch(registration.EntityType))
         {
-            return McpToolExecutionResult.Failure(
+            return Task.FromResult(McpToolExecutionResult.Failure(
                 McpErrorCodes.ServiceUnavailable,
-                $"Search is not available for '{registration.DisplayName}'.");
+                $"Search is not available for '{registration.DisplayName}'."));
         }
 
-        var builder = provider.GetRequiredService<EntityRequestContextBuilder>();
-        var context = builder.Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
+        return Search(provider, registration, tool, arguments, cancellationToken, user, "Search", partitioned: true);
+    }
 
-        var authorize = provider.GetService<IAuthorize>();
-        var denied = await EntityAuthorization.Decide(authorize, context.User, EntityAuthorizeActions.Read, registration.EntityType, cancellationToken)
-            .ConfigureAwait(false);
-        if (denied is not null)
+    // SEC-0043: a search tool reaches the Entity's rows only through the admission the entity gate issues for a read, so the
+    // read constraint, the request-option hooks and the caller's fields are the gate's, not this executor's.
+    // ARCH-0150: (TEntity, TKey) come from the Entity's generated operations; no MakeGenericMethod over the Entity.
+    private Task<McpToolExecutionResult> Search(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        JsonObject? arguments,
+        CancellationToken cancellationToken,
+        ClaimsPrincipal? user,
+        string operation,
+        bool partitioned)
+        => EntityOperations.For(registration.EntityType).Accept(new SearchDispatch(
+            this, provider, registration, tool, arguments ?? new JsonObject(), operation, partitioned,
+            EntityRequestContextBuilder.NonHttpPrincipal(user), cancellationToken));
+
+    private sealed class SearchDispatch(
+        EndpointToolExecutor owner,
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        JsonObject args,
+        string operation,
+        bool partitioned,
+        ClaimsPrincipal caller,
+        CancellationToken cancellationToken) : IEntityKeyVisitor<Task<McpToolExecutionResult>>
+    {
+        public Task<McpToolExecutionResult> Visit<TEntity, TKey>()
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => owner.SearchTyped<TEntity>(provider, registration, tool, args, operation, partitioned, caller, cancellationToken);
+    }
+
+    private async Task<McpToolExecutionResult> SearchTyped<TEntity>(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        JsonObject args,
+        string operation,
+        bool partitioned,
+        ClaimsPrincipal caller,
+        CancellationToken cancellationToken)
+        where TEntity : class, IEntity
+    {
+        var admission = await provider.GetRequiredService<IEntityGate>()
+            .Admit<TEntity>(caller, EntityAuthorizeActions.Read, cancellationToken).ConfigureAwait(false);
+        if (admission.Admitted is not { } admitted)
         {
-            return await _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, denied)).ConfigureAwait(false);
+            return await Denied(provider, registration, tool, admission.Decision!, caller, cancellationToken).ConfigureAwait(false);
         }
 
-        var args = arguments ?? new JsonObject();
-        var query = McpJson.AsString(McpJson.TryGet(args, "query"));
-        if (string.IsNullOrWhiteSpace(query))
+        if (!TryReadSearchArguments(args, out var query, out var topK, out var minScore, out var invalid))
         {
-            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Missing required 'query' parameter.");
+            return invalid!;
         }
 
-        var topK = 10;
-        if (McpJson.TryGet(args, "topK") is { } topKNode && topKNode.GetValueKind() != JsonValueKind.Null)
-        {
-            if (!McpJson.TryGetInt32(topKNode, out topK))
-                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'topK' must be an integer.");
-        }
-        topK = Math.Clamp(topK, 1, 100);
-
-        double? minScore = null;
-        if (McpJson.TryGet(args, "minScore") is { } minScoreNode && minScoreNode.GetValueKind() != JsonValueKind.Null)
-        {
-            if (minScoreNode is not JsonValue jv || !TryReadDouble(jv, out var parsedScore) || !double.IsFinite(parsedScore))
-                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'minScore' must be a finite number.");
-            minScore = parsedScore;
-        }
-
-        var partition = RequestTranslator.Partition(args);
+        var partition = partitioned ? RequestTranslator.Partition(args) : null;
+        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.With(partition: partition);
 
         try
         {
-            var searchTask = (Task<object>)ExecuteSearchCoreMethod
-                .MakeGenericMethod(registration.EntityType)
-                .Invoke(null, [provider, context, searchProvider, query, topK, minScore, partition, cancellationToken])!;
-            var visibleHits = await searchTask.ConfigureAwait(false);
+            var hits = await admitted.Search(query, topK, minScore, partition, cancellationToken).ConfigureAwait(false);
+            var visible = new List<SearchHitDto<TEntity>>(hits.Count);
+            foreach (var hit in hits)
+            {
+                if (hit.Entity is TEntity entity) visible.Add(new SearchHitDto<TEntity>(entity, hit.Score, hit.Snippet));
+            }
 
-            var payload = await McpJson.FromApplicationObject(visibleHits, context.Services, context.User, cancellationToken).ConfigureAwait(false);
-            var headers = context.Headers.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-            var warnings = context.Warnings.ToArray();
+            var payload = await McpJson.FromApplicationObject(visible, provider, caller, cancellationToken).ConfigureAwait(false);
             var diagnostics = new JsonObject
             {
                 ["entity"] = registration.DisplayName,
-                ["operation"] = "Search",
+                ["operation"] = operation,
                 ["shortCircuited"] = false
             };
 
-            return McpToolExecutionResult.SuccessResult(payload, null, headers, warnings, diagnostics);
+            return McpToolExecutionResult.SuccessResult(
+                payload,
+                shortCircuit: null,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                [],
+                diagnostics);
         }
         catch (OperationCanceledException)
         {
@@ -422,72 +322,66 @@ public sealed class EndpointToolExecutor
         }
     }
 
-    private static async Task<object> ExecuteSearchCore<TEntity>(
-        IServiceProvider provider,
-        EntityRequestContext context,
-        IEntitySearchProvider searchProvider,
-        string query,
-        int topK,
-        double? minScore,
-        string? partition,
-        CancellationToken ct)
-        where TEntity : class, IEntity
+    private static bool TryReadSearchArguments(
+        JsonObject args,
+        out string query,
+        out int topK,
+        out double? minScore,
+        out McpToolExecutionResult? invalid)
     {
-        using var partitionScope = string.IsNullOrWhiteSpace(partition)
-            ? null
-            : EntityContext.With(partition: partition);
+        query = McpJson.AsString(McpJson.TryGet(args, "query")) ?? "";
+        topK = 10;
+        minScore = null;
+        invalid = null;
 
-        var pipeline = provider.GetService<IEntityHookPipeline<TEntity>>();
-        if (pipeline is not null)
+        if (string.IsNullOrWhiteSpace(query))
         {
-            var hookContext = pipeline.CreateContext(context);
-            if (!await pipeline.BuildOptions(hookContext, context.Options).ConfigureAwait(false))
+            invalid = McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Missing required 'query' parameter.");
+            return false;
+        }
+
+        if (McpJson.TryGet(args, "topK") is { } topKNode && topKNode.GetValueKind() != JsonValueKind.Null)
+        {
+            if (!McpJson.TryGetInt32(topKNode, out topK))
             {
-                return new List<SearchHitDto<TEntity>>();
+                invalid = McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'topK' must be an integer.");
+                return false;
             }
         }
+        topK = Math.Clamp(topK, 1, 100);
 
-        if (context.Options.Filter is null)
+        if (McpJson.TryGet(args, "minScore") is { } minScoreNode && minScoreNode.GetValueKind() != JsonValueKind.Null)
         {
-            var accessor = provider.GetService<EntityAccess<TEntity>>();
-            if (accessor is not null)
+            if (minScoreNode is not JsonValue jv || !TryReadDouble(jv, out var parsedScore) || !double.IsFinite(parsedScore))
             {
-                accessor.Bind(context);
-                var accessFilter = new AccessFilter<TEntity>();
-                accessor.Constrain(accessFilter, AccessAction.Read);
-                context.Options.Filter = accessFilter.Filter;
+                invalid = McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'minScore' must be a finite number.");
+                return false;
             }
+            minScore = parsedScore;
         }
 
-        var rowConstraint = Filter.Snapshot(context.Options.Filter);
-        var hits = await searchProvider.Search(
-            typeof(TEntity),
-            query,
-            topK,
-            minScore,
-            filter: rowConstraint,
-            partition: partition,
-            ct: ct).ConfigureAwait(false);
-
-        Func<TEntity, bool>? rowFilter = rowConstraint is not null && !Filter.HasCounterpart(rowConstraint)
-            ? InMemoryFilterEvaluator.Compile<TEntity>(rowConstraint)
-            : null;
-
-        var visible = new List<SearchHitDto<TEntity>>(hits.Count);
-        foreach (var hit in hits)
-        {
-            if (hit.Entity is not TEntity entity) continue;
-            if (rowFilter is not null && !rowFilter(entity)) continue;
-            visible.Add(new SearchHitDto<TEntity>(entity, hit.Score, hit.Snippet));
-        }
-
-        return visible;
+        return true;
     }
 
     private sealed record SearchHitDto<TEntity>(
         TEntity Item,
         double Score,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Snippet = null);
+
+    // A refusal is rendered as the tool's own refusal (the door signpost included), so the call needs the request shape the
+    // translator reads it from; it reaches no data.
+    private Task<McpToolExecutionResult> Denied(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        AuthorizeDecision decision,
+        ClaimsPrincipal? user,
+        CancellationToken cancellationToken)
+    {
+        var context = provider.GetRequiredService<EntityRequestContextBuilder>()
+            .Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
+        return _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, decision));
+    }
 
     private static bool TryReadDouble(JsonValue jv, out double value)
     {
@@ -532,7 +426,9 @@ public sealed class EndpointToolExecutor
         return result;
     }
 
-    private async Task<McpToolExecutionResult> ExecuteDomainVerb(
+    // ARCH-0150: the Entity's generated operations supply (TEntity, TKey) statically, so a value-type key
+    // (Entity<Guid>, Entity<long>) has native code under NativeAOT; no MakeGenericMethod over the key.
+    private Task<McpToolExecutionResult> ExecuteDomainVerb(
         IServiceProvider provider,
         McpEntityRegistration registration,
         McpToolDefinition tool,
@@ -540,48 +436,66 @@ public sealed class EndpointToolExecutor
         JsonObject? arguments,
         CancellationToken cancellationToken,
         ClaimsPrincipal? user)
+        => EntityOperations.For(registration.EntityType).Accept(new DomainVerbDispatch(
+            this, provider, registration, tool, domainMethod, arguments ?? new JsonObject(),
+            EntityRequestContextBuilder.NonHttpPrincipal(user), cancellationToken));
+
+    private sealed class DomainVerbDispatch(
+        EndpointToolExecutor owner,
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        MethodInfo domainMethod,
+        JsonObject args,
+        ClaimsPrincipal caller,
+        CancellationToken cancellationToken) : IEntityKeyVisitor<Task<McpToolExecutionResult>>
     {
-        var caller = EntityRequestContextBuilder.NonHttpPrincipal(user);
-        var action = McpEntityGate.ActionFor(tool);
+        public Task<McpToolExecutionResult> Visit<TEntity, TKey>()
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => owner.ExecuteDomainVerbTyped<TEntity, TKey>(
+                provider,
+                registration,
+                tool,
+                domainMethod,
+                args,
+                caller,
+                cancellationToken);
+    }
 
-        if (domainMethod.GetCustomAttribute<AccessAttribute>(inherit: true) is { } methodAccess)
-        {
-            var actionGate = AccessGateParser.Parse(
-                domainMethod.Name,
-                methodAccess.Read,
-                methodAccess.Write,
-                methodAccess.Remove,
-                methodAccess.All).For(action);
-            var decision = AccessGateEvaluator.Evaluate(actionGate, caller, ownerSatisfied: caller.Identity?.IsAuthenticated == true);
-            if (decision is not AuthorizeDecision.Allow)
-            {
-                return DomainVerbAccessDenied(registration, tool, domainMethod, decision, caller);
-            }
-        }
-        else
-        {
-            var authorize = provider.GetService<IAuthorize>();
-            AuthorizeDecision? denied;
-            if (authorize is not null)
-            {
-                denied = await EntityAuthorization.Decide(authorize, caller, action, registration.EntityType, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                var gateCache = provider.GetService<IAccessGateCache>();
-                var gate = gateCache?.GetOrCompile(registration.EntityType) ?? AccessGateCache.Compile(registration.EntityType);
-                var decision = AccessGateEvaluator.Evaluate(gate.For(action), caller, ownerSatisfied: caller.Identity?.IsAuthenticated == true);
-                denied = decision is AuthorizeDecision.Allow ? null : decision;
-            }
+    private async Task<McpToolExecutionResult> ExecuteDomainVerbTyped<TEntity, TKey>(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        MethodInfo domainMethod,
+        JsonObject args,
+        ClaimsPrincipal caller,
+        CancellationToken cancellationToken)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
+        var partition = RequestTranslator.Partition(args);
+        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.With(partition: partition);
 
-            if (denied is not null)
-            {
-                return DomainVerbAccessDenied(registration, tool, domainMethod, denied, caller);
-            }
+        // SEC-0043: the verb reaches its row only through the admission the entity gate issues for the action the tool maps
+        // to; the verb's own [Access] narrows that admission and never replaces it.
+        var admission = await provider.GetRequiredService<IEntityGate>()
+            .Admit<TEntity>(caller, McpEntityGate.ActionFor(tool), cancellationToken).ConfigureAwait(false);
+        if (admission.Admitted is not { } admitted)
+        {
+            return DomainVerbAccessDenied(registration, tool, domainMethod, admission.Decision!, caller);
         }
 
-        var args = arguments ?? new JsonObject();
         var idNode = McpJson.TryGet(args, "id");
+        var narrowed = await admitted.Narrow(
+            domainMethod,
+            new Dictionary<string, object?> { ["id"] = idNode is null ? null : McpJson.AsString(idNode) },
+            cancellationToken).ConfigureAwait(false);
+        if (narrowed.Admitted is null)
+        {
+            return DomainVerbAccessDenied(registration, tool, domainMethod, narrowed.Decision!, caller);
+        }
+
         if (idNode is null || idNode.GetValueKind() == JsonValueKind.Null)
         {
             return DomainVerbProblem(
@@ -595,11 +509,11 @@ public sealed class EndpointToolExecutor
                     Errors: new Dictionary<string, string[]> { ["id"] = ["'id' is required."] }));
         }
 
-        object typedKey;
+        TKey key;
         try
         {
             var rawKey = ConvertDomainVerbKey(idNode, registration.KeyType);
-            typedKey = EntityDescriptor.For(registration.EntityType).CoerceKey(rawKey);
+            key = (TKey)EntityDescriptor.For(registration.EntityType).CoerceKey(rawKey);
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidCastException or ArgumentException)
         {
@@ -614,88 +528,18 @@ public sealed class EndpointToolExecutor
                     Errors: new Dictionary<string, string[]> { ["id"] = [ex.Message] }));
         }
 
-        // ARCH-0150: the Entity's generated operations supply (TEntity, TKey) statically, so a value-type key
-        // (Entity<Guid>, Entity<long>) has native code under NativeAOT; no MakeGenericMethod over the key.
-        var visitor = new DomainVerbDispatch(this, provider, registration, tool, domainMethod, typedKey, args, caller, cancellationToken);
-        return await EntityOperations.For(registration.EntityType).Accept(visitor).ConfigureAwait(false);
-    }
-
-    private sealed class DomainVerbDispatch(
-        EndpointToolExecutor owner,
-        IServiceProvider provider,
-        McpEntityRegistration registration,
-        McpToolDefinition tool,
-        MethodInfo domainMethod,
-        object typedKey,
-        JsonObject args,
-        ClaimsPrincipal caller,
-        CancellationToken cancellationToken) : IEntityKeyVisitor<Task<McpToolExecutionResult>>
-    {
-        public Task<McpToolExecutionResult> Visit<TEntity, TKey>()
-            where TEntity : class, IEntity<TKey>
-            where TKey : notnull
-            => owner.ExecuteDomainVerbTyped<TEntity, TKey>(
-                provider,
-                registration,
-                tool,
-                domainMethod,
-                (TKey)typedKey,
-                args,
-                caller,
-                cancellationToken);
-    }
-
-    private async Task<McpToolExecutionResult> ExecuteDomainVerbTyped<TEntity, TKey>(
-        IServiceProvider provider,
-        McpEntityRegistration registration,
-        McpToolDefinition tool,
-        MethodInfo domainMethod,
-        TKey key,
-        JsonObject args,
-        ClaimsPrincipal caller,
-        CancellationToken cancellationToken)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
-    {
-        var partition = RequestTranslator.Partition(args);
-        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.With(partition: partition);
-
-        var contextBuilder = provider.GetRequiredService<EntityRequestContextBuilder>();
-        var requestContext = contextBuilder.Build(new QueryOptions(), cancellationToken, httpContext: null, user: caller);
-
-        var pipeline = provider.GetService<IEntityHookPipeline<TEntity>>();
-        var accessor = provider.GetService<EntityAccess<TEntity>>();
-        if (pipeline is not null)
-        {
-            var hookContext = pipeline.CreateContext(requestContext);
-            if (!await pipeline.BuildOptions(hookContext, requestContext.Options).ConfigureAwait(false))
-            {
-                return DomainVerbHookShortCircuit(registration, tool, domainMethod, hookContext);
-            }
-        }
-        else if (accessor is not null)
-        {
-            accessor.Bind(requestContext);
-            var accessFilter = new AccessFilter<TEntity>();
-            accessor.Constrain(accessFilter, AccessAction.Read);
-            requestContext.Options.Filter = Filter.And(requestContext.Options.Filter, accessFilter.Filter);
-        }
-
-        var readFilter = Filter.Snapshot(requestContext.Options.Filter);
         TEntity? entity;
         try
         {
-            if (readFilter is null)
+            entity = await admitted.Get(key, cancellationToken).ConfigureAwait(false);
+
+            // A verb that changes the row reaches only a row the action's own constraint admits (SEC-0013); a row beyond it is
+            // absent to the caller.
+            if (entity is not null
+                && !string.Equals(admitted.Action, EntityAuthorizeActions.Read, StringComparison.OrdinalIgnoreCase)
+                && !await admitted.Reaches(entity, cancellationToken).ConfigureAwait(false))
             {
-                entity = await Data<TEntity, TKey>.Get(key, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                // The caller's row bound is part of the read: the read executor places it, whatever it holds.
-                var query = QueryDefinition.All.ForPartition(partition).WithPagination(1, 1)
-                    .Where(Filter.And(Filter.Eq(nameof(IEntity<TKey>.Id), key), readFilter));
-                var result = await Data<TEntity, TKey>.QueryWithoutCount(query, cancellationToken).ConfigureAwait(false);
-                entity = result.Items.SingleOrDefault();
+                entity = null;
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
@@ -718,67 +562,6 @@ public sealed class EndpointToolExecutor
                 tool,
                 McpErrorCodes.NotFound,
                 problem);
-        }
-
-        var verbAction = McpEntityGate.ActionFor(tool);
-        if (!string.Equals(verbAction, EntityAuthorizeActions.Read, StringComparison.OrdinalIgnoreCase) && accessor is not null)
-        {
-            try
-            {
-                accessor.Bind(requestContext);
-                Filter? mutationFilter;
-                if (string.Equals(verbAction, EntityAuthorizeActions.Remove, StringComparison.OrdinalIgnoreCase))
-                {
-                    var deleteFilter = new AccessFilter<TEntity>();
-                    accessor.Constrain(deleteFilter, AccessAction.Delete);
-                    if (deleteFilter.Filter is null)
-                    {
-                        var fallbackRead = new AccessFilter<TEntity>();
-                        accessor.Constrain(fallbackRead, AccessAction.Read);
-                        mutationFilter = fallbackRead.Filter;
-                    }
-                    else
-                    {
-                        mutationFilter = deleteFilter.Filter;
-                    }
-
-                    if (mutationFilter is not null)
-                    {
-                        Filter.RequireRowOnly(mutationFilter, "Delete access constraint");
-                    }
-                }
-                else
-                {
-                    var updateFilter = new AccessFilter<TEntity>();
-                    accessor.Constrain(updateFilter, AccessAction.Update);
-                    mutationFilter = updateFilter.Filter;
-                    if (mutationFilter is not null)
-                    {
-                        Filter.RequireRowOnly(mutationFilter, "Update access constraint");
-                    }
-                }
-
-                if (mutationFilter is not null && !InMemoryFilterEvaluator.Compile<TEntity>(mutationFilter)(entity))
-                {
-                    var refused = Answers.Refused(caller, Reason.Absent(Answers.Nothing)) as ObjectResult;
-                    var problem = refused?.Value as Problem ?? new Problem(StatusCodes.Status404NotFound, Answers.Nothing);
-                    return DomainVerbProblem(
-                        registration,
-                        domainMethod,
-                        tool,
-                        McpErrorCodes.NotFound,
-                        problem);
-                }
-            }
-            catch (NotSupportedException ex)
-            {
-                return DomainVerbProblem(
-                    registration,
-                    domainMethod,
-                    tool,
-                    McpErrorCodes.InvalidPayload,
-                    new Problem(StatusCodes.Status400BadRequest, ex.Message));
-            }
         }
 
         if (McpJson.TryGet(args, "expectedVersion") is { } versionNode
@@ -1023,37 +806,6 @@ public sealed class EndpointToolExecutor
             new Dictionary<string, string>(),
             [],
             diagnostics);
-    }
-
-    private static McpToolExecutionResult DomainVerbHookShortCircuit<TEntity>(
-        McpEntityRegistration registration,
-        McpToolDefinition tool,
-        MethodInfo domainMethod,
-        HookContext<TEntity> hookContext)
-    {
-        if (hookContext.ShortCircuitResult is ObjectResult { Value: Problem problem } && problem.Status >= StatusCodes.Status400BadRequest)
-        {
-            return DomainVerbProblem(registration, domainMethod, tool, ErrorCodeForStatus(problem.Status), problem);
-        }
-
-        var status = hookContext.ShortCircuitResult switch
-        {
-            ChallengeResult => StatusCodes.Status401Unauthorized,
-            ForbidResult => StatusCodes.Status403Forbidden,
-            NotFoundResult or NotFoundObjectResult => StatusCodes.Status404NotFound,
-            StatusCodeResult sc when sc.StatusCode >= StatusCodes.Status400BadRequest => sc.StatusCode,
-            ObjectResult { StatusCode: >= StatusCodes.Status400BadRequest and var s } => s,
-            _ => StatusCodes.Status403Forbidden,
-        };
-
-        var fallbackProblem = status switch
-        {
-            StatusCodes.Status401Unauthorized => new Problem(StatusCodes.Status401Unauthorized, "Sign in to do this."),
-            StatusCodes.Status404NotFound => new Problem(StatusCodes.Status404NotFound, Answers.Nothing),
-            _ => new Problem(status, "This isn't open to you.")
-        };
-
-        return DomainVerbProblem(registration, domainMethod, tool, ErrorCodeForStatus(status), fallbackProblem);
     }
 
     private McpToolExecutionResult DomainVerbAccessDenied(

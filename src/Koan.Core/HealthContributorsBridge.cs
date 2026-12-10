@@ -11,6 +11,7 @@ internal sealed class HealthContributorsBridge : IHostedService
     private readonly IHealthRegistry _registry;
     private readonly Koan.Core.Observability.Health.IHealthAggregator _agg;
     private readonly List<IDisposable> _subscriptions = new();
+    private readonly HashSet<string> _subscribed = new(StringComparer.OrdinalIgnoreCase);
 
     public HealthContributorsBridge(IHealthRegistry registry, Koan.Core.Observability.Health.IHealthAggregator agg)
     { _registry = registry; _agg = agg; }
@@ -23,6 +24,7 @@ internal sealed class HealthContributorsBridge : IHostedService
             // Run checks synchronously for predictable readiness updates
             var unsub = _agg.Subscribe(c.Name, args => { RunContributorSync(c, args.CancellationToken); });
             _subscriptions.Add(unsub);
+            _subscribed.Add(c.Name);
         }
         // Fallback: listen to broadcast events to run all contributors when no specific targeting is used
         _agg.ProbeRequested += OnProbeRequested;
@@ -37,15 +39,17 @@ internal sealed class HealthContributorsBridge : IHostedService
         var snapshot = _subscriptions.ToArray();
         foreach (var d in snapshot) { try { d.Dispose(); } catch { /* best-effort */ } }
         _subscriptions.Clear();
+        _subscribed.Clear();
         return Task.CompletedTask;
     }
 
     private void OnProbeRequested(object? sender, ProbeRequestedEventArgs e)
     {
         if (e.Component is not null) return; // targeted handled via scoped subscription
-        // Broadcast: run all contributors quickly in background
+        // A broadcast already reached every scoped subscription; only contributors registered after start remain.
         foreach (var c in _registry.All)
         {
+            if (_subscribed.Contains(c.Name)) continue;
             // Synchronous to ensure snapshot reflects latest results when requested
             RunContributorSync(c, e.CancellationToken);
         }

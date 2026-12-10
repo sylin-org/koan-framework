@@ -1,0 +1,59 @@
+# Nightly certification tiers (TEST-0004): Unit + Composition + Contract + Delivery.
+#
+# The PR gate runs only Unit and Composition (green-ratchet.ps1 -CoreOnly) so a pull request stays
+# fast. Contract (real provider containers) and Delivery (nested builds, package-only consumers) are
+# the tiers that catch what a Docker-free run cannot, and a tier nobody has to decide to run is the
+# only kind that does not decay. This workflow runs the ratchet without -CoreOnly -- the same
+# invocation the certification boundary uses -- every night, and release.yml refuses to publish
+# unless a run of it succeeded within the last 72 hours on a commit the release contains.
+#
+# ubuntu-latest ships Docker, which the Contract tier needs. Saturation and Live are never selected
+# by the ratchet. The TRX files and test-manifest.json are uploaded even when the run is red, because
+# the failing or hung project is exactly the evidence that matters most.
+
+name: contract-nightly
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+# One certification run at a time; a manual dispatch queues behind the scheduled one rather than
+# cancelling evidence in flight.
+concurrency:
+  group: contract-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  certify:
+    name: Certification tiers
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout (full history so the ratchet can diff docs against the base branch)
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET (per global.json)
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Certification (build + lockfile + Unit, Composition, Contract and Delivery tiers + docs/tooling lint)
+        shell: pwsh
+        run: |
+          ./scripts/green-ratchet.ps1 -Configuration Release
+
+      - name: Upload test evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ratchet-evidence-${{ github.run_id }}
+          path: artifacts/ratchet
+          if-no-files-found: warn
+          retention-days: 14

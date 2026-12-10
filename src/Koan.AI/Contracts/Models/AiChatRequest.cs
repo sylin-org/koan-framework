@@ -23,18 +23,8 @@ public record AiChatRequest
     public string? InternalConnectionString { get; set; }
 
     /// <summary>
-    /// AI-0035: Caller-supplied URL override. When set, the router bypasses source
-    /// resolution and dispatches directly to this endpoint. The caller assumes ownership of
-    /// the routing concerns (health, enable/disable, capability tracking) that source-backed
-    /// requests inherit from the registry. Pair with <see cref="OverrideProvider"/> to select
-    /// the adapter.
+    /// AI-0050: the in-process URL pin set by <c>AiConversationBuilder.WithUrl</c>. Not public, so no serializer binds
+    /// it from a request body; it is a member so a <c>with</c> copy keeps it.
     /// </summary>
-    public string? OverrideUrl { get; init; }
-
-    /// <summary>
-    /// AI-0035: Provider identifier used to select the adapter when <see cref="OverrideUrl"/>
-    /// is set (e.g. <c>"ollama"</c>, <c>"lmstudio"</c>). Defaults to <c>"ollama"</c> when
-    /// omitted. Must name a source the host composed.
-    /// </summary>
-    public string? OverrideProvider { get; init; }
+    internal Koan.AI.Pipeline.AiUrlRoute? UrlRoute { get; init; }
 }

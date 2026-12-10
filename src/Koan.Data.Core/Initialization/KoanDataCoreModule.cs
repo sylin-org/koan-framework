@@ -47,6 +47,9 @@ public sealed class KoanDataCoreModule : KoanModule
     {
         WarnRefusedEntities(services);
 
+        // SEC-0045 §1: an encrypt-at-rest declaration with no field-transform realization refuses the host.
+        Pipeline.ClassifiedRealization.Demand(services.GetService<Model.EntityCatalog>(), services);
+
         // SEC-0004: a malformed transition access declaration stops this host's start, whatever the module order.
         Lifecycle.TransitionAccessDeclarations.Validate(services.GetServices<Lifecycle.IEntityStateMachineCatalog>(), services);
 

@@ -126,6 +126,22 @@ public sealed class LocalFileKeyProviderSpec : IDisposable
         read.Should().Throw<InvalidOperationException>().WithMessage("*keyring*");
     }
 
+    [Fact(DisplayName = "a failed keyring load stays failed and never re-keys over the file")]
+    public void Failed_keyring_load_stays_failed_and_leaves_the_file_untouched()
+    {
+        const string corrupt = "{ this is not json";
+        Directory.CreateDirectory(Path.GetDirectoryName(Keyring)!);
+        File.WriteAllText(Keyring, corrupt);
+
+        using var provider = new LocalFileClassificationKeyProvider(Keyring);
+        var first = () => provider.GetActiveKey("scope-a");
+        var second = () => provider.GetActiveKey("scope-a");
+
+        first.Should().Throw<InvalidOperationException>().WithMessage("*delete*");
+        second.Should().Throw<InvalidOperationException>("a retry must not mint a key over the unreadable keyring");
+        File.ReadAllText(Keyring).Should().Be(corrupt);
+    }
+
     [Fact(DisplayName = "the keyring is created on first use, under the application's own .koan directory")]
     public void Keyring_is_created_on_first_use()
     {

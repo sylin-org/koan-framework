@@ -119,7 +119,7 @@ internal static class VectorSchemaAutoGenerator
                 continue;
             }
 
-            if (property.IsDefined(typeof(PrivilegedAttribute), inherit: true))
+            if (!FieldPolicy.Resolve(property).MayLeave(Egress.Index))
             {
                 continue;
             }

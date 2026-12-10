@@ -207,6 +207,8 @@ public sealed partial class LocalRoute : IEquatable<LocalRoute>
         /// refuses the rename itself. Any other refusal is thrown as the native failure.</summary>
         public static bool Replace(string temp, string path)
         {
+            temp = Extended(temp);
+            path = Extended(path);
             using var file = CreateFile(temp, Delete, FileShare.Read | FileShare.Write | FileShare.Delete, 0, FileMode.Open, 0, 0);
             if (file.IsInvalid) throw Native(Marshal.GetLastPInvokeError());
 
@@ -221,6 +223,17 @@ public sealed partial class LocalRoute : IEquatable<LocalRoute>
             if (SetFileInformationByHandle(file, FileRenameInfoEx, info, (uint)info.Length)) return true;
             var error = Marshal.GetLastPInvokeError();
             return error is InvalidFunction or NotSupported or InvalidParameter ? false : throw Native(error);
+        }
+
+        // These calls go to the OS as given, without the long-path handling System.IO applies, so a path near or past
+        // MAX_PATH takes the extended-length form here. Shorter paths are passed unchanged.
+        private const int LongPath = 248;
+
+        private static string Extended(string path)
+        {
+            if (path.Length < LongPath || path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
+            var full = System.IO.Path.GetFullPath(path);
+            return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
         }
 
         private static Exception Native(int error) => Marshal.GetExceptionForHR(unchecked((int)(0x80070000 | (uint)error)))!;

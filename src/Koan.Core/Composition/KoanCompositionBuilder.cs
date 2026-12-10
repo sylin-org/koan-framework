@@ -19,6 +19,7 @@ public sealed class KoanCompositionBuilder
     private readonly List<KoanLockEntity> _entities = new();
     private readonly HashSet<string> _configKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, KoanFact> _facts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, KoanExposure> _exposure = new(StringComparer.Ordinal);
 
     /// <summary>Record a resolved election, e.g. <c>data:default</c> → adapter <c>postgres</c>.</summary>
     public void AddElection(
@@ -149,6 +150,40 @@ public sealed class KoanCompositionBuilder
             .ToArray() ?? Array.Empty<string>();
         _entities.Add(new KoanLockEntity(type, list));
     }
+
+    /// <summary>
+    /// Record one thing this host lets a caller reach (ARCH-0155): the <paramref name="surface"/> (<see cref="KoanExposure.Http"/>,
+    /// <see cref="KoanExposure.Mcp"/>, <see cref="KoanExposure.Sse"/>), its <paramref name="address"/>, the <paramref name="entity"/>
+    /// and <paramref name="action"/> it projects, and the effective <paramref name="gate"/> as the access gate describes it
+    /// (<see cref="KoanExposure.OpenGate"/> where nothing judges the caller). Appears in the facts and the resolved lock.
+    /// </summary>
+    public void AddExposure(string surface, string address, string? entity, string action, string gate)
+    {
+        if (string.IsNullOrWhiteSpace(surface) || string.IsNullOrWhiteSpace(address)
+            || string.IsNullOrWhiteSpace(action) || string.IsNullOrWhiteSpace(gate)) return;
+        var exposure = new KoanExposure(surface, address, string.IsNullOrWhiteSpace(entity) ? null : entity, action, gate);
+        var subject = $"{surface} {address} {action}";
+        _exposure[subject] = exposure;
+        AddFact(KoanFact.Create(
+            Constants.Diagnostics.Codes.ExposureObserved,
+            KoanFactKind.Discovery,
+            KoanFactState.Observed,
+            subject,
+            exposure.Line,
+            Constants.Diagnostics.Reasons.ExposureObserved,
+            null,
+            "composition",
+            subject));
+    }
+
+    /// <summary>The exposure recorded so far, ordered, or null when nothing was exposed.</summary>
+    internal IReadOnlyList<KoanExposure>? Exposure => _exposure.Count == 0
+        ? null
+        : _exposure.Values
+            .OrderBy(e => e.Surface, StringComparer.Ordinal)
+            .ThenBy(e => e.Address, StringComparer.Ordinal)
+            .ThenBy(e => e.Action, StringComparer.Ordinal)
+            .ToArray();
 
     /// <summary>Materialize the accumulated sections into the deterministic lockfile shape (internal).</summary>
     internal void ApplyTo(

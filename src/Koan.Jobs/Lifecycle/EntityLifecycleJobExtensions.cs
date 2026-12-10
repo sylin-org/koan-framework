@@ -99,7 +99,8 @@ public static class EntityLifecycleJobExtensions
 
         var payload = new JobsOutboxPayload(
             WorkType: typeof(TJob).FullName ?? typeof(TJob).Name,
-            JobJson: JsonSerializer.Serialize(job, KoanJson.WireOptions),
+            // SEC-0045 §4: the outbox row holds the job's message form, a classified member as its stored ciphertext.
+            JobJson: Koan.Data.Core.EntityMessageForm.Serialize(job, AppHost.Current),
             Action: action ?? "",
             AfterTicks: after?.Ticks,
             CorrelationId: Activity.Current?.TraceId.ToString(),

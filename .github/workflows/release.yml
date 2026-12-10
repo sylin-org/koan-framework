@@ -26,6 +26,9 @@ jobs:
   certify:
     name: Plan, pack, and prove
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       publish_count: ${{ steps.release-plan.outputs.package-count }}
       train: ${{ steps.release-plan.outputs.train }}
@@ -36,6 +39,24 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
+
+      # Scheduled workflows run on the default branch, so the evidence is matched by commit, not by branch name:
+      # the newest green contract-nightly run must be recent and must have tested a commit this release contains.
+      - name: Require recent certification evidence (contract-nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cutoff=$(date -u -d '72 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          read -r created sha < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow contract-nightly.yml --status success --limit 1 --json createdAt,headSha --jq '.[0] | "\(.createdAt // "") \(.headSha // "")"') || true
+          if [ -z "${created:-}" ] || [[ "$created" < "$cutoff" ]]; then
+            echo "::error::Release refused: no successful contract-nightly run since $cutoff (latest: ${created:-none}). Dispatch contract-nightly, wait for it to pass, then release."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" HEAD; then
+            echo "::error::Release refused: the newest green contract-nightly run tested $sha, which this release does not contain. Dispatch contract-nightly on the branch being released."
+            exit 1
+          fi
+          echo "contract-nightly evidence: $created at $sha"
 
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -92,10 +113,21 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  refuse-publish:
+    name: Refuse publication from a non-main ref
+    needs: certify
+    if: ${{ github.ref != 'refs/heads/main' && needs.certify.outputs.publish_count != '0' && inputs.dry_run != true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail the run
+        run: |
+          echo "::error::Packages publish only from refs/heads/main; this run is on '${GITHUB_REF}'. Re-run from main, or dispatch with dry_run enabled to verify this ref without publishing."
+          exit 1
+
   publish:
     name: Publish
     needs: certify
-    if: ${{ needs.certify.outputs.publish_count != '0' && inputs.dry_run != true }}
+    if: ${{ github.ref == 'refs/heads/main' && needs.certify.outputs.publish_count != '0' && inputs.dry_run != true }}
     runs-on: ubuntu-24.04
     environment: nuget-production
     permissions:

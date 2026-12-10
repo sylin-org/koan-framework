@@ -16,16 +16,16 @@ validation:
 
 ## Install
 
-**A new application already has them.** Scaffolding writes a project `.claude/settings.json` that
-registers Koan's marketplace and enables the plugin, so the skills arrive when you trust the folder —
-no commands:
+**A new application scaffolds the files, not the plugin.** Templates write no `.claude/settings.json`,
+so nothing registers a marketplace or allows network fetches without your say-so. Scaffold, then add
+the skills by hand as below:
 
 ```powershell
 dotnet new install Sylin.Koan.Templates
 dotnet new koan-web -o TodoApi
 ```
 
-**An existing application adds them once:**
+**Any application adds them once:**
 
 ```
 /plugin marketplace add sylin-org/koan-framework
@@ -33,8 +33,7 @@ dotnet new koan-web -o TodoApi
 ```
 
 Either way the skills are referenced, not copied, so they follow the framework rather than freezing
-into the project. Update with `/plugin marketplace update koan`; remove the two keys from
-`.claude/settings.json` to opt a scaffolded project out.
+into the project. Update with `/plugin marketplace update koan`.
 
 The same files are readable directly under `.agents/skills/` for a harness that loads a portable
 skill directory.
@@ -129,7 +128,6 @@ TodoApi/
   Todo.cs                the state the application owns
   TodosController.cs     expose Todos over HTTP
   TodoApi.csproj         Sylin.Koan.App + Sylin.Koan.Data.Connector.Sqlite
-  .claude/settings.json  make Koan's skills available to an agent working here
   README.md
 ```
 
@@ -159,8 +157,8 @@ No adapter registration, repository, mapping, or endpoint wiring was written. SQ
 the package reference and the database landed at `.koan/data/Koan.sqlite`. `/health/live` and
 `/health/ready` answer `200`, and `/.well-known/Koan/facts` reports what composed.
 
-`.claude/settings.json` registers Koan's marketplace and enables the plugin, so an agent opening this
-folder already has `$koan`, `$koan-explain`, and `$koan-upgrade`. Delete the file to opt out.
+The template registers no plugin marketplace. To give an agent `$koan`, `$koan-explain`, and
+`$koan-upgrade`, run `/plugin marketplace add sylin-org/koan-framework` and `/plugin install koan@koan`.
 
 ## What to say next
 

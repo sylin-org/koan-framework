@@ -103,6 +103,18 @@ fails loudly.
   tenant without a Classification-specific tenant accessor or configuration.
 - Startup reporting identifies AES-256-GCM, the selected key-provider type, compiled segmentation scope, and current
   exclusions.
+- A classified member nested in an owned object or in an array or `List<T>` element is protected like a top-level one
+  (SEC-0045). A classified member under a dictionary value, or one that is not a writable string, refuses its Entity.
+- Transport, Events, the outbox, job payloads and step checkpoints carry a classified member as its ciphertext; a
+  receiver that shares the key provider restores it. A write-only member that is not encrypted is left out of a message.
+- Without this package, an Entity that declares `[Classified]` (or `[Pii]`, `[Phi]`, `[Pci]`, `[Secret]`) is stored in
+  the clear: the declaration demands encryption at rest and nothing realizes it. Production refuses to start and names
+  the member; a lower environment starts and says so once.
+
+## Migration
+
+- A nested classified member saved before SEC-0045 is plaintext in its stored row. Reads tolerate it; the next save of
+  the Entity encrypts it. Nothing backfills it automatically.
 
 ## Boundaries
 
@@ -110,8 +122,9 @@ fails loudly.
 - The guarantee applies to supported Koan Data/Entity paths. Calling a raw adapter or repository directly bypasses
   the Data facade and its transforms.
 - Existing plaintext values are tolerated on read for migration safety, but they are not backfilled automatically.
-- Ciphertext search, blind indexes, tokenization, caller-facing masking, message/log/vector redaction, backfill, and
-  cryptographic erasure are not current capabilities.
+- Ciphertext search, blind indexes, tokenization, caller-facing masking, log redaction, backfill, and cryptographic
+  erasure are not current capabilities. A mesh whose nodes hold different key rings cannot read each other's classified
+  members from a message.
 - The package is field-at-rest protection, not a complete privacy, compliance, or key-management system.
 
 See [TECHNICAL.md](TECHNICAL.md). Key-provider authors should reference

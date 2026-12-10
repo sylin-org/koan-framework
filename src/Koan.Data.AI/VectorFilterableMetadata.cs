@@ -4,6 +4,7 @@ using System.Reflection;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.AI.Attributes;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.AI;
 
@@ -32,12 +33,13 @@ public static class VectorFilterableMetadata
         if (entity is null) return null;
 
         Dictionary<string, object>? bag = null;
-        foreach (var prop in entity.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        var entityType = entity.GetType();
+        foreach (var prop in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
             if (Excluded.Contains(prop.Name)) continue;
             if (prop.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null) continue;
-            if (prop.IsDefined(typeof(PrivilegedAttribute), inherit: true) ||
+            if (!MayIndex(entityType, prop) ||
                 prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
                 prop.IsDefined(typeof(NotMappedAttribute), inherit: true))
                 continue;
@@ -54,6 +56,16 @@ public static class VectorFilterableMetadata
 
         return bag;
     }
+
+    /// <summary>
+    /// Whether <paramref name="property"/>'s value may leave to an index (vector metadata or search text): the Entity
+    /// member's folded policy when <paramref name="ownerType"/> is an Entity, else the property's own (SEC-0045).
+    /// </summary>
+    internal static bool MayIndex(Type ownerType, PropertyInfo property)
+        => (EntityDescriptor.TryFor(ownerType, out var descriptor) && descriptor.Member(property.Name) is { } member
+                ? member.Policy
+                : FieldPolicy.Resolve(property))
+            .MayLeave(Egress.Index);
 
     private static bool TryFacet(object value, out object? facet)
     {
@@ -150,7 +162,7 @@ public static class VectorFilterableMetadata
         if (prop is null || !prop.CanRead || prop.GetIndexParameters().Length > 0) return false;
 
         if (prop.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null
-            || prop.IsDefined(typeof(PrivilegedAttribute), inherit: true)
+            || !MayIndex(entityType, prop)
             || prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
             || prop.IsDefined(typeof(NotMappedAttribute), inherit: true))
             return false;

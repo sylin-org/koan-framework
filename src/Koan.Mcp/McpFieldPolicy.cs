@@ -15,7 +15,9 @@ internal static class McpFieldPolicy
     /// <summary>True when the member must not be serialized into MCP results.</summary>
     public static bool IsExcludedFromOutput(MemberInfo member)
     {
-        if (member.IsDefined(typeof(PrivilegedAttribute), inherit: true))
+        // SEC-0045: the agent egress question. The predicate takes any member the serializer reaches (nested, or not an
+        // Entity's), so its policy is resolved from the member itself.
+        if (!FieldPolicy.Resolve(member).MayLeave(Egress.Agent))
             return true;
 
         var attribute = member.GetCustomAttribute<McpIgnoreAttribute>(inherit: true);
@@ -25,7 +27,7 @@ internal static class McpFieldPolicy
     /// <summary>True when the member must not appear in input schemas or be set from caller payloads.</summary>
     public static bool IsExcludedFromInput(MemberInfo member)
     {
-        if (member.IsDefined(typeof(PrivilegedAttribute), inherit: true))
+        if (!FieldPolicy.Resolve(member).MayLeave(Egress.Agent))
             return true;
 
         var attribute = member.GetCustomAttribute<McpIgnoreAttribute>(inherit: true);

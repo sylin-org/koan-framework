@@ -2,6 +2,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using Koan.Core;
+using Koan.Core.Composition;
+using Koan.Mcp.CustomTools;
+using Koan.Web.Authorization;
+using Microsoft.Extensions.Options;
 using Koan.Core.Hosting;
 using Koan.Mcp.Options;
 using Koan.Core.Hosting.Bootstrap;
@@ -23,6 +27,19 @@ public sealed class McpModule : KoanModule
         // WEB-0069: map MCP endpoints via the typed endpoint-contributor seam (replaces KoanWebStartupFilter's
         // reflection into this assembly). Self-gates on the explicit HTTP transport switches.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Koan.Web.Hosting.IKoanEndpointContributor, McpEndpointContributor>());
+    }
+
+    // ARCH-0155: every tool the host lists is an exposure, under the gate its call is judged by. This builds the three tool
+    // registries at composition, earlier than their first caller does; none reads anything but the loaded assemblies.
+    public override void ReportComposition(KoanCompositionBuilder composition, IServiceProvider services)
+    {
+        if (services.GetService<McpEntityRegistry>() is { } entities
+            && services.GetService<McpCustomToolRegistry>() is { } custom
+            && services.GetService<IAccessGateCache>() is { } gates)
+        {
+            var fallback = services.GetService<IOptions<AuthorizeOptions>>()?.Value.DefaultDecision ?? AuthorizeDefault.Allow;
+            McpToolExposure.Report(composition, entities, custom, services.GetService<McpAiWorkRegistry>(), gates, fallback);
+        }
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)

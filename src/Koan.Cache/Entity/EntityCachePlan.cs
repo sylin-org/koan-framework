@@ -76,6 +76,13 @@ internal sealed class EntityCachePlan(
             return "its stored representation is transformed before the Data facade restores it";
         }
 
+        // SEC-0045 §3: an entry holds the restored Entity, so a member that may not leave to a cache keeps it out.
+        if (Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var descriptor)
+            && descriptor.Withholds(Koan.Data.Abstractions.Annotations.Egress.Cache) is { } withheld)
+        {
+            return $"member '{withheld}' may not leave to a cache in the clear";
+        }
+
         if (!ManagedFieldRegistry.IsEmpty)
         {
             var managed = ManagedFieldRegistry.ForType(entityType);

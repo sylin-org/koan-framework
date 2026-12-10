@@ -34,7 +34,8 @@ public class KoanLockfileSpec
                 ["data:postgres"] = new[] { "query.linq", "write.bulkUpsert" },
             },
             ConfigKeys: new[] { "Koan:Data:Postgres:ConnectionString" },
-            Entities: new[] { new KoanLockEntity("Anime", new[] { "Embedding" }) });
+            Entities: new[] { new KoanLockEntity("Anime", new[] { "Embedding" }) },
+            Exposure: new[] { new KoanExposure(KoanExposure.Http, "DELETE /api/anime/{id}", "Anime", "remove", KoanExposure.OpenGate) });
 
         var json = KoanLockfileSerializer.Serialize(original);
         var back = KoanLockfileSerializer.Deserialize(json);
@@ -48,6 +49,7 @@ public class KoanLockfileSpec
         back.Capabilities!["data:postgres"].Should().Contain("write.bulkUpsert");
         back.ConfigKeys.Should().ContainSingle().Which.Should().Be("Koan:Data:Postgres:ConnectionString");
         back.Entities!.Single().Traits.Should().Contain("Embedding");
+        back.Exposure.Should().ContainSingle().Which.IsOpenRemove.Should().BeTrue();
     }
 
     [Fact]
@@ -55,7 +57,7 @@ public class KoanLockfileSpec
     {
         // The build-time file carries app + modules + direct references; runtime sections stay absent.
         var buildTime = new KoanLockfile(
-            KoanLockfile.CurrentSchema,
+            KoanLockfile.BuildTimeSchema,
             App,
             new[] { new KoanLockModule("Koan.Core", "0.17") },
             DirectReferences: new[] { new KoanLockReference("project", "Koan.Data.Core") });
@@ -103,7 +105,7 @@ public class KoanLockfileSpec
         var parsed = KoanLockfileSerializer.Deserialize(golden);
 
         parsed.Should().NotBeNull();
-        parsed!.Schema.Should().Be(KoanLockfile.CurrentSchema);
+        parsed!.Schema.Should().Be(KoanLockfile.BuildTimeSchema);
         parsed.App.Should().Be(new KoanLockApp("S0.ConsoleJsonRepo", "0.17", "net10.0"));
         parsed.Modules.Select(m => m.Id).Should().Equal("Koan.Core", "Koan.Data.Core");
         parsed.DirectReferences.Should().ContainSingle().Which.Id.Should().Be("Koan.Core");

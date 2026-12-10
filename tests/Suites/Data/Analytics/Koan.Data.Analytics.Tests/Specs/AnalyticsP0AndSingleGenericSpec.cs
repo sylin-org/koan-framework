@@ -279,7 +279,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
                 HttpContext = new DefaultHttpContext { RequestServices = services }
             }
         };
-        var recipesJson = System.Text.Json.JsonSerializer.Serialize(((ObjectResult)controller.Recipes()).Value!);
+        var recipesJson = System.Text.Json.JsonSerializer.Serialize(((ObjectResult)await controller.Recipes()).Value!);
         recipesJson.Should().Contain(q1).And.Contain(q2);
 
         var controllerResult = (AnalyticsResult)((ObjectResult)await controller.Results(q1, n: 10)).Value!;

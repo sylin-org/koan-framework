@@ -214,7 +214,7 @@ public sealed class GeminiCliStreamSpec : IDisposable
         => Adapter(new ScriptedCliRunner(new CliScript(0, ""))).Should().BeAssignableTo<IChatStream>().And.NotBeAssignableTo<INativeSchema>();
 
     private GeminiCliAdapter Adapter(ICliProcessRunner runner)
-        => new(new GeminiCliOptions { Executable = _gemini.Path }, Key, runner);
+        => new(new GeminiCliOptions { Executable = _gemini.Path, AllowImagine = true }, Key, runner);
 
     private async Task<(List<string> Yielded, AdapterFailureException Failure)> Fail(ICliProcessRunner runner)
     {

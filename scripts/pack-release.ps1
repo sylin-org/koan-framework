@@ -55,14 +55,22 @@ if ($selected.Count -eq 0) {
     return
 }
 
-$hasSolutionProjects = @($selected | Where-Object { ([string]$_.projectPath).Replace('\', '/') -notmatch '^templates/' }).Count -gt 0
+# Published packages must not ship with a known high or critical vulnerable dependency (NU1903, NU1904).
+$auditArgs = [string[]]@(
+    '-p:NuGetAudit=true',
+    '-p:NuGetAuditMode=all',
+    '-p:NuGetAuditLevel=high',
+    '-p:WarningsAsErrors=NU1903%3BNU1904'
+)
+
+$hasSolutionProjects =@($selected | Where-Object { ([string]$_.projectPath).Replace('\', '/') -notmatch '^templates/' }).Count -gt 0
 if ($hasSolutionProjects) {
     Write-Host "BUILD|Koan.sln|$Configuration"
     & dotnet build (Join-Path $repository 'Koan.sln') `
         --configuration $Configuration `
         "-p:PublicRelease=true" `
         "-p:KoanReleaseVersionsProps=$propsFile" `
-        '-p:NuGetAudit=false' `
+        @auditArgs `
         --nologo
     if ($LASTEXITCODE -ne 0) {
         throw 'Solution build failed prior to release pack.'
@@ -93,9 +101,9 @@ foreach ($package in $selected) {
         '--output', $outputPath,
         '-p:PublicRelease=true',
         "-p:KoanReleaseVersionsProps=$propsFile",
-        '-p:NuGetAudit=false',
         '--nologo'
     )
+    $packArgs.AddRange($auditArgs)
     if ($relativeProject -notmatch '^templates/') {
         $packArgs.Add('--no-build')
     }

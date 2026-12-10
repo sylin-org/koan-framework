@@ -24,6 +24,18 @@ public sealed record AiProfile
     /// </summary>
     public KoanMagic? Gate { get; init; }
 
+    /// <summary>What the source can reach besides its answer (AI-0050); <see cref="AiReach.Model"/> unless the adapter
+    /// declares otherwise.</summary>
+    public AiReach Reach { get; init; }
+
+    /// <summary>
+    /// For a <see cref="AiReach.HostAgent"/> source, what taking a prompt a remote caller wrote risks, and its options'
+    /// consent to it (<c>AllowCallerPrompts</c>; AI-0050). Unlike <see cref="Gate"/> it is off in every environment until
+    /// <see cref="KoanMagic.Consent"/> is given: the router reads the consent alone. Null: the source takes no caller's
+    /// prompt.
+    /// </summary>
+    public KoanMagic? CallerPrompts { get; init; }
+
     /// <summary>
     /// Where the source is, in the order a call tries its servers: each an address, a path or an executable. One route
     /// is the common case; <c>auto</c> discovers it, when discovery is allowed, and is allowed only alone. Empty when

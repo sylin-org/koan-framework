@@ -448,8 +448,15 @@ internal sealed class CouchDbClient(Func<AdapterHttp> getHttp, string? userId, F
 
     private Uri DocumentUri(string db, string id)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        RequireDocumentId(id);
         return new(BaseUri, $"{Uri.EscapeDataString(db)}/{Uri.EscapeDataString(id)}");
+    }
+
+    internal static void RequireDocumentId(string id)
+    {
+        const string Rule = "A CouchDB document id must be non-empty, must not start with '_' (reserved for _design/, _local/ and other system documents), and must not be or contain a '.' or '..' path segment; choose an id without those forms.";
+        if (string.IsNullOrWhiteSpace(id) || id[0] == '_' || id.Split('/').Any(static s => s is "." or ".."))
+            throw new ArgumentException($"Document id '{id}' is refused. {Rule}", nameof(id));
     }
 
     private static Uri EnsureTrailingSlash(Uri uri)

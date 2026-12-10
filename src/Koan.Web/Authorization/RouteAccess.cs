@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
-using Koan.Core.Infrastructure;
+using Koan.Core.Composition;
+using Koan.Data.Abstractions;
 using Koan.Data.Core.Lifecycle;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -43,15 +44,40 @@ internal static class RouteAccess
         return false;
     }
 
-    private static bool IsEntityOperation(MethodInfo action) => EntityOperation.IsEntityOperation(action);
+    internal static bool IsEntityOperation(MethodInfo action) => EntityOperation.IsEntityOperation(action);
+
+    /// <summary>The gate action (<see cref="EntityAuthorizeActions"/>) an Entity operation is asked for: the read, write and remove split every door shares.</summary>
+    public static string ActionOf(MethodInfo action) => action.Name switch
+    {
+        nameof(EntityBulkController<IEntity>.DeleteMany)
+            or nameof(EntityBulkController<IEntity>.DeleteByQuery)
+            or nameof(EntityBulkController<IEntity>.DeleteAll)
+            or nameof(EntityWriteController<IEntity>.Delete) => EntityAuthorizeActions.Remove,
+        nameof(EntityReadController<IEntity>.GetCollection)
+            or nameof(EntityReadController<IEntity>.Query)
+            or nameof(EntityReadController<IEntity>.GetNew)
+            or nameof(EntityReadController<IEntity>.Search)
+            or nameof(EntityReadController<IEntity>.GetById) => EntityAuthorizeActions.Read,
+        _ => EntityAuthorizeActions.Write,
+    };
+
+    /// <summary>The gate action an action that is no Entity operation is asked for, by the HTTP method that reaches it.</summary>
+    public static string ActionOf(string httpMethod) => httpMethod.ToUpperInvariant() switch
+    {
+        "GET" or "HEAD" or "OPTIONS" => EntityAuthorizeActions.Read,
+        "DELETE" => EntityAuthorizeActions.Remove,
+        _ => EntityAuthorizeActions.Write,
+    };
 }
 
 /// <summary>ARCH-0146 — stops the host at start, where the application turned it on (<see cref="AuthorizeOptions.RoutesDeclareAccess"/>), over
 /// a routed action of its own that says nothing of who may reach it, since a route that forgets its gate would answer everyone. A controller a
-/// Koan module brings, whose assembly names its module identity, answers for itself.</summary>
+/// Koan module brings answers for itself: a module is told from the application by composition, as an assembly that contributes an active
+/// <c>KoanModule</c> and is not the application (ARCH-0155), not by a stamp every project that references Koan carries.</summary>
 internal sealed class RouteAccessStartCheck(
     IOptions<AuthorizeOptions> options,
     IActionDescriptorCollectionProvider actions,
+    IServiceProvider services,
     IEnumerable<IEntityStateMachineCatalog>? stateMachines = null) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
@@ -89,7 +115,7 @@ internal sealed class RouteAccessStartCheck(
 
         if (!options.Value.RoutesDeclareAccess) return Task.CompletedTask;
         var undeclared = actions.ActionDescriptors.Items.OfType<ControllerActionDescriptor>()
-            .Where(action => !IsKoanModule((Controllers.CommandEndpointRegistry.CommandTypeOf(action.ControllerTypeInfo.AsType()) ?? action.ControllerTypeInfo.AsType()).Assembly)
+            .Where(action => !KoanApplicationAssembly.IsModule(services, (Controllers.CommandEndpointRegistry.CommandTypeOf(action.ControllerTypeInfo.AsType()) ?? action.ControllerTypeInfo.AsType()).Assembly)
                              && !RouteAccess.Declared(action.MethodInfo, action.ControllerTypeInfo.AsType()))
             .Select(action => $"{action.ControllerTypeInfo.Name}.{action.MethodInfo.Name}")
             .Distinct(StringComparer.Ordinal)
@@ -102,8 +128,4 @@ internal sealed class RouteAccessStartCheck(
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    private static bool IsKoanModule(Assembly assembly)
-        => assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Any(metadata => metadata.Key == Constants.Composition.ModuleIdentityMetadataName && !string.IsNullOrEmpty(metadata.Value));
 }

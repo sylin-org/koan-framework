@@ -69,6 +69,6 @@ Prefer a capability the framework owns over hand-rolling equivalent behavior.
 
 Koan publishes three coding skills — `koan` to build, extend, repair, and prove; `koan-explain` for
 read-only explanation; `koan-upgrade` for framework migration. Where they are available, prefer them:
-they carry more than this file does. `.claude/settings.json` enables them for Claude Code once you
-trust the folder. This file is the portable fallback for every other harness.
+they carry more than this file does. In Claude Code add them once with `/plugin marketplace add sylin-org/koan-framework` and
+`/plugin install koan@koan`. This file is the portable fallback for every other harness.
 

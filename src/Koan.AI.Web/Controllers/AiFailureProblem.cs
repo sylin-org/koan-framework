@@ -1,6 +1,7 @@
 using Koan.Core.Failures;
 using System.Globalization;
 using Koan.AI.Resilience;
+using Koan.AI.Routing;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -46,6 +47,31 @@ internal static class AiFailureProblem
         }
 
         return null;
+    }
+
+    /// <summary>The reach refusal inside <paramref name="exception"/> (itself or an inner exception), or null.</summary>
+    public static AiReachRefusedException? FindRefusal(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is AiReachRefusedException refusal) return refusal;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// AI-0050: a caller's prompt the router would not send to a source that can act on its host is 403 in every
+    /// environment, with the refusal's sentence: it names a setting and a source, never a credential or the prompt.
+    /// </summary>
+    public static IActionResult ToResult(AiReachRefusedException refusal)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return new Problem(
+            StatusCodes.Status403Forbidden,
+            refusal.Message,
+            Word: Constants.ReachProblem.Word,
+            Errors: new Dictionary<string, string[]> { [Constants.ReachProblem.Source] = [refusal.SourceId] }).ToResult();
     }
 
     /// <summary>

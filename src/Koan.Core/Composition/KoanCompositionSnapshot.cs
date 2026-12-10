@@ -80,7 +80,8 @@ internal static class KoanCompositionSnapshot
             Elections: elections,
             Capabilities: capabilities,
             ConfigKeys: configKeys,
-            Entities: entities);
+            Entities: entities,
+            Exposure: builder.Exposure);
         return new KoanCompositionResult(lockfile, facts);
     }
 
@@ -117,21 +118,7 @@ internal static class KoanCompositionSnapshot
         return string.IsNullOrWhiteSpace(fallback) ? "app" : fallback;
     }
 
-    private static Assembly? ResolveApplicationAssembly(IServiceProvider services)
-    {
-        var applicationName = (services.GetService(typeof(IHostEnvironment)) as IHostEnvironment)?.ApplicationName;
-        if (!string.IsNullOrWhiteSpace(applicationName))
-        {
-            var applicationAssembly = AppDomain.CurrentDomain.GetAssemblies()
-                .FirstOrDefault(assembly => string.Equals(
-                    assembly.GetName().Name,
-                    applicationName,
-                    StringComparison.Ordinal));
-            if (applicationAssembly is not null) return applicationAssembly;
-        }
-
-        return Assembly.GetEntryAssembly();
-    }
+    private static Assembly? ResolveApplicationAssembly(IServiceProvider services) => KoanApplicationAssembly.Of(services);
 
     /// <summary>Write the resolved twin to <c>{contentRoot}/obj/koan.lock.resolved.json</c>. Best-effort.</summary>
     public static void TryWriteResolvedTwin(KoanLockfile lockfile, string? contentRootPath)

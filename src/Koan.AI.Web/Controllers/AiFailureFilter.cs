@@ -22,6 +22,14 @@ internal sealed class AiFailureFilter(
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        if (!context.ExceptionHandled && AiFailureProblem.FindRefusal(context.Exception) is { } refusal)
+        {
+            _logger.LogInformation("A caller's AI prompt was not sent to '{Source}': {Message}", refusal.SourceId, refusal.Message);
+            context.Result = AiFailureProblem.ToResult(refusal);
+            context.ExceptionHandled = true;
+            return;
+        }
+
         if (context.ExceptionHandled || AiFailureProblem.Find(context.Exception) is not { } failure)
         {
             return;

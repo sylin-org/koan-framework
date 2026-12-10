@@ -55,6 +55,15 @@ public static class Ai
         return new Reset(() => _override.Value = prev);
     }
 
+    /// <summary>
+    /// AI-0050: marks every prompt the calling flow makes, until the result is disposed, as written by a remote caller
+    /// (<see cref="AiAuthor.Caller"/>), whatever its request says. A source that can act on its host then takes it only
+    /// when its options consent, and runs no other verb for it. Koan's MCP projection wraps the AI work it runs for a
+    /// caller in it; an application's own endpoint that passes a user's text to AI work can do the same. Nothing inside
+    /// the flow marks it back as the application's.
+    /// </summary>
+    public static IDisposable AsCaller() => AiAuthorScope.Enter();
+
     // ========================================================================
     // Traced
     // ========================================================================
@@ -566,8 +575,6 @@ public static class Ai
         {
             Input = new() { text },
             Model = options.Model,
-            OverrideUrl = options.OverrideUrl,
-            OverrideProvider = options.OverrideProvider,
         }, ct).ConfigureAwait(false);
         return response.Vectors.FirstOrDefault() ?? [];
     }
@@ -2158,8 +2165,13 @@ public static class Ai
         var graph = AppHost.GetRequiredService<AdapterGraph>(AdapterSelectionOperation);
         var election = AppHost.GetRequiredService<AiElection>(AdapterSelectionOperation);
         var (source, _) = AiCategoryScope.ResolveMerged(capability, sourceOverride);
+        var verb = ProtocolAdapterResolver.Verb(capability);
+        var adapter = ProtocolAdapterResolver.Resolve<TAdapter>(graph, election, verb, source);
 
-        return ProtocolAdapterResolver.Resolve<TAdapter>(graph, election, ProtocolAdapterResolver.Verb(capability), source);
+        // AI-0050: a verb other than chat never runs on a source that can act on its host for a caller's flow.
+        if (AiAuthorScope.IsCaller && adapter.Ai.Reach == AiReach.HostAgent)
+            throw AiCallerReach.NeverForCaller(adapter, verb);
+        return adapter;
     }
 
     private static bool TryFindAdapter<TAdapter>(string capability, string? sourceOverride, out TAdapter? adapter)

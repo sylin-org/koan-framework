@@ -307,6 +307,34 @@ public sealed class StreamChangesSseSpec
         }
     }
 
+    [Fact]
+    public async Task StreamChanges_refuses_a_signed_in_caller_the_entity_does_not_admit_and_a_signed_out_one_is_challenged()
+    {
+        var dbRoot = CreateTempDbRoot();
+        try
+        {
+            using var host = await StartTestHost(dbRoot);
+            using var scope = AppHost.PushScope(host.Services);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(10));
+
+            using var anonClient = host.GetTestClient();
+            using var anon = await anonClient.GetAsync("/sse/admin-docs", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            anon.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+            using var aliceClient = host.GetTestClient();
+            aliceClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Test", "alice");
+            using var alice = await aliceClient.GetAsync("/sse/admin-docs", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            alice.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+            await host.StopAsync(CancellationToken.None);
+        }
+        finally
+        {
+            CleanupTempDir(dbRoot);
+        }
+    }
+
     private static async Task<IHost> StartTestHost(
         string dbRoot,
         Action<IServiceCollection>? configureExtraServices = null)
@@ -474,7 +502,16 @@ public sealed class GuardedStreamDocument : Entity
     public string AdminNote { get; set; } = "";
 }
 
-public sealed class GuardedStreamDocumentAccess : EntityAccess<GuardedStreamDocument>
+[StreamChanges(Route = "/sse/admin-docs")]
+[HostScoped]
+[DataAdapter("sqlite")]
+[Access(read: "is:admin")]
+public sealed class AdminOnlyStreamDocument : Entity
+{
+    public string Title { get; set; } = "";
+}
+
+public sealed class GuardedStreamDocumentAccess: EntityAccess<GuardedStreamDocument>
 {
     public override IAccessFilter<GuardedStreamDocument> Constrain(IAccessFilter<GuardedStreamDocument> q, AccessAction action)
         => q.Where(d => d.OwnerId == CurrentUserId);

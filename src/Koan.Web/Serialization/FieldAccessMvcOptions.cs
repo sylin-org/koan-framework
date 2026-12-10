@@ -36,6 +36,9 @@ internal sealed class FieldAccessMvcOptions(IOptions<JsonOptions> json, ILoggerF
                 .Build(new QueryOptions(), context.HttpContext.RequestAborted, context.HttpContext);
             var access = await FieldAccess.Prepare(context.ModelType, context.HttpContext.RequestServices,
                 effective.User, context.HttpContext.RequestAborted).ConfigureAwait(false);
+            // SEC-0044: an intake body only creates, so a server-owned member it names is refused while it is bound.
+            if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IntakeAttribute>() is { } intake)
+                access.AsIntake(intake.ServerAssignsIdentity);
             if (!access.RequiresGuardedSerialization
                 && (original.GetType() != typeof(SystemTextJsonInputFormatter)
                     || !FieldAccess.UsesStandardResolver(json.JsonSerializerOptions.TypeInfoResolver)))

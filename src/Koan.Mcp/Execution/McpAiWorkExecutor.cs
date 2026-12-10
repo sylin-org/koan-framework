@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Koan.AI;
+using Koan.AI.Routing;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
@@ -178,6 +179,8 @@ public sealed class McpAiWorkExecutor
             }
         }
 
+        // AI-0050: what an MCP caller sent is the caller's prompt, so every prompt the work makes for it is too.
+        using var author = Ai.AsCaller();
         try
         {
             object? result = tool.Kind switch
@@ -207,6 +210,17 @@ public sealed class McpAiWorkExecutor
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (AiReachRefusedException refusal)
+        {
+            _logger.LogInformation("AI work tool '{Tool}' was not sent to '{Source}': {Message}", tool.Name, refusal.SourceId, refusal.Message);
+            return ProblemResult(
+                tool,
+                McpErrorCodes.Forbidden,
+                new Problem(
+                    StatusCodes.Status403Forbidden,
+                    refusal.Message,
+                    Errors: new Dictionary<string, string[]> { ["source"] = [refusal.SourceId] }));
         }
         catch (Exception ex)
         {
@@ -288,7 +302,15 @@ public sealed class McpAiWorkExecutor
         }
         else
         {
-            entity = await Data<TEntity, TKey>.Get(key, ct).ConfigureAwait(false);
+            // SEC-0043: with no endpoint service the tool reaches the row only through the entity gate's read admission.
+            var admission = await provider.GetRequiredService<IEntityGate>()
+                .Admit<TEntity>(caller, EntityAuthorizeActions.Read, ct).ConfigureAwait(false);
+            if (admission.Admitted is not { } admitted)
+            {
+                return (null, AccessDeniedResult(tool, admission.Decision!, caller));
+            }
+
+            entity = await admitted.Get(key, ct).ConfigureAwait(false);
         }
 
         if (entity is null)

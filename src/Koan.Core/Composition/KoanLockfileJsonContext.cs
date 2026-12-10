@@ -13,4 +13,5 @@ namespace Koan.Core.Composition;
     WriteIndented = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(KoanLockfile))]
+[JsonSerializable(typeof(KoanExposureDocument))]
 internal sealed partial class KoanLockfileJsonContext : JsonSerializerContext;

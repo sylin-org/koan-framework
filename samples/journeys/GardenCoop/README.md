@@ -11,6 +11,8 @@ GardenCoop is Koan's capability-addition journey. It starts with a real cooperat
 
 Each chapter is independently runnable and testable. A later chapter graduates only when its cumulative contract proves every earlier business result before proving the new one. That makes capability growth visible as meaningful, small steps: references add mechanics; application code adds business intent.
 
+Access control arrives in chapter 03. Chapters 01 and 02 declare no `[Access]` on any entity, so their entities resolve to `Koan:Web:Authorization:DefaultDecision`, which defaults to `Allow`: anyone who can reach the host can read and write them over REST, and in chapter 02 over HTTP MCP (`Koan:Mcp:EnableStreamableHttpTransport` is on, `Koan:Mcp:RequireAuthentication` is not set). Chapters 03 and 04 gate entities with `[Access]` (authenticated reads, role-based writes) and sign in through the development persona floor (`/auth/dev`), which is not a production identity. None of the chapters sets `DefaultDecision` to `Forbid`. Before exposing any chapter, follow the [security hardening checklist](../../../docs/guides/security-hardening.md).
+
 Every chapter also references `Koan.Web.Admin` and `Koan.Web.OpenApi`, exposing in Development:
 
 - `GET /_koan` — Unified Development Studio (live endpoint explorer, typed client preview, and runtime facts);

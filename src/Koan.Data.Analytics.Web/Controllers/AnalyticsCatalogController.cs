@@ -5,9 +5,9 @@ using Koan.Data.Analytics;
 using Koan.Data.Analytics.Runtime;
 using Koan.Web.Attributes;
 using Koan.Web.Authorization;
-using Koan.Web.Hooks;
+using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
+
 
 namespace Koan.Data.Analytics.Web.Controllers;
 
@@ -22,17 +22,15 @@ public sealed class AnalyticsCatalogController : ControllerBase
     [HttpGet("catalog")]
     [Tool(Name = "analytics_list_questions")]
     [Description("List the analytics questions this application has declared, with each question's measure, grouping, and bounds.")]
-    public IActionResult Catalog()
+    public async Task<IActionResult> Catalog(CancellationToken cancellationToken = default)
     {
-        var context = AnalyticsAccessGuard.BuildContext(HttpContext, CancellationToken.None);
-        if (context.AuthenticationRejected)
-            return AnalyticsAccessGuard.DeniedResult(HttpContext, AuthorizeDecision.Challenged());
+        // A question whose Entity the gate refuses to this caller is absent from the catalog.
+        var admitted = new List<AnalyticsQuestion>();
+        foreach (var question in AnalyticsCatalog.All())
+            if ((await AnalyticsAdmission.Admit(HttpContext, question.EntityType, EntityAuthorizeActions.Read, cancellationToken)).Refused is null)
+                admitted.Add(question);
 
-        var authorize = HttpContext.RequestServices.GetService<IAuthorize>();
-        var entries = AnalyticsCatalog.All()
-            .Where(question => EntityAuthorization.Decide(
-                authorize, context.User, EntityAuthorizeActions.Read, question.EntityType, CancellationToken.None)
-                .GetAwaiter().GetResult() is null)
+        var entries = admitted
             .Select(static question => new
             {
                 question.Name,
@@ -66,8 +64,9 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
-        if (denied is not null) return denied;
+        var read = await AnalyticsAdmission.Admit(HttpContext, question.EntityType, EntityAuthorizeActions.Read, cancellationToken);
+        if (read.Refused is { } refused) return this.Refused(refused);
+        var scopeFilter = read.Rows;
 
         var (error, bound) = BindParameters(parametersJson);
         if (error is not null)
@@ -98,8 +97,9 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
-        if (denied is not null) return denied;
+        var read = await AnalyticsAdmission.Admit(HttpContext, question.EntityType, EntityAuthorizeActions.Read, cancellationToken);
+        if (read.Refused is { } refused) return this.Refused(refused);
+        var scopeFilter = read.Rows;
 
         try
         {
@@ -126,8 +126,9 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
-        if (denied is not null) return denied;
+        var read = await AnalyticsAdmission.Admit(HttpContext, question.EntityType, EntityAuthorizeActions.Read, cancellationToken);
+        if (read.Refused is { } refused) return this.Refused(refused);
+        var scopeFilter = read.Rows;
 
         try
         {
@@ -153,8 +154,9 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
-        if (denied is not null) return denied;
+        var read = await AnalyticsAdmission.Admit(HttpContext, question.EntityType, EntityAuthorizeActions.Read, cancellationToken);
+        if (read.Refused is { } refused) return this.Refused(refused);
+        var scopeFilter = read.Rows;
 
         var (error, values) = BindParameters(parametersJson);
         if (error is not null)
@@ -177,8 +179,9 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
-        if (denied is not null) return denied;
+        var read = await AnalyticsAdmission.Admit(HttpContext, question.EntityType, EntityAuthorizeActions.Read, cancellationToken);
+        if (read.Refused is { } refused) return this.Refused(refused);
+        var scopeFilter = read.Rows;
 
         if (question.Projection is null)
             return BadRequest(new { Error = "not-materialized", Message = $"Question '{name}' is an on-demand question; it has never refreshed and never will." });
@@ -196,7 +199,7 @@ public sealed class AnalyticsCatalogController : ControllerBase
     [HttpGet("shape/{name}")]
     [Tool(Name = "analytics_shape")]
     [Description("A declared analytics question's answer shape — output columns, parameters, bounds, and materialization posture.")]
-    public IActionResult Shape(string name)
+    public async Task<IActionResult> Shape(string name, CancellationToken cancellationToken = default)
     {
         if (!AnalyticsCatalog.TryGet(name, out var question))
         {
@@ -204,9 +207,8 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        if (AnalyticsAccessGuard.AuthorizeAction(HttpContext, question.EntityType, EntityAuthorizeActions.Read, CancellationToken.None)
-            .GetAwaiter().GetResult() is { } denied)
-            return denied;
+        var read = await AnalyticsAdmission.Admit(HttpContext, question.EntityType, EntityAuthorizeActions.Read, cancellationToken);
+        if (read.Refused is { } refused) return this.Refused(refused);
 
         return Ok(Analytics.Shape(name));
     }

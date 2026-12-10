@@ -1,8 +1,10 @@
 using Koan.Core;
+using Koan.Core.Composition;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
 using Koan.Data.Core.Pipeline;
+using Koan.Web.Authorization;
 using Koan.Web.Hosting;
 using Koan.Web.Sse.Infrastructure;
 using Koan.Web.Sse.Options;
@@ -10,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Sse.Initialization;
 
@@ -24,6 +27,17 @@ public sealed class SseModule : KoanModule
         services.TryAddSingleton<SseEntityChangeHub>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityChangeSink, SseEntityChangeSink>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IKoanEndpointContributor, StreamChangesEndpointContributor>());
+    }
+
+    // ARCH-0155: each [StreamChanges] Entity's stream is an exposure, under the Entity's read gate.
+    public override void ReportComposition(KoanCompositionBuilder composition, IServiceProvider services)
+    {
+        if (services.GetService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>() is { } actions
+            && services.GetService<IAccessGateCache>() is { } gates)
+        {
+            var fallback = services.GetService<IOptions<AuthorizeOptions>>()?.Value.DefaultDecision ?? AuthorizeDefault.Allow;
+            StreamChangesExposure.Report(composition, actions, gates, fallback);
+        }
     }
 
     public override void Report(

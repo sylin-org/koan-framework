@@ -3,15 +3,22 @@ using System.Runtime.CompilerServices;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.Core;
 using Koan.Core.Security;
 
 namespace Koan.AI.Web.Tests.Support;
 
 /// <summary>
 /// A chat + embedding adapter (an unkeyed one cannot serve) that records every request the AI pipeline hands it (after routing stamped the member
-/// connection string and the effective model) and answers through replaceable delegates.
+/// connection string and the effective model) and answers through replaceable delegates. It declares the
+/// <paramref name="reach"/> and <paramref name="callerPrompts"/> consent a connector's profile would (AI-0050).
 /// </summary>
-internal sealed class StubAiAdapter(string id, int priority = 50, bool keyed = true) : IChatStream, IEmbed
+internal sealed class StubAiAdapter(
+    string id,
+    int priority = 50,
+    bool keyed = true,
+    AiReach reach = AiReach.Model,
+    KoanMagic? callerPrompts = null) : IChatStream, IEmbed
 {
     private readonly ConcurrentQueue<AiChatRequest> _chatRequests = new();
     private readonly ConcurrentQueue<AiChatRequest> _streamRequests = new();
@@ -26,6 +33,8 @@ internal sealed class StubAiAdapter(string id, int priority = 50, bool keyed = t
     {
         Transport = AiTransport.Local,
         Priority = priority,
+        Reach = reach,
+        CallerPrompts = callerPrompts,
         Routes = [AiWebTestSources.MemberUrl(id)],
         DefaultModels = new Dictionary<AiVerb, string>
         {

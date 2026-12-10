@@ -12,6 +12,7 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
+using Koan.Web.Authorization;
 using Koan.Web.Hooks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -199,14 +200,14 @@ internal static class GovernedRelationshipExpander
         where TChild : class, IEntity<TChildKey>
         where TChildKey : notnull
     {
-        var relatedContext = await ResolveVisibilityContext<TChild>(services, rootContext, ct);
-        if (relatedContext is null)
+        if (await AdmitRead<TChild>(services, rootContext, ct) is not { } admitted)
         {
-            // The child type's options pipeline short-circuited (denied) — the whole edge is walled.
+            // The entity gate refused the caller for the child type, or its read scope is closed — the whole edge is walled.
             return new Dictionary<TParentKey, IReadOnlyList<object>>();
         }
 
-        var visibility = relatedContext.Options.Filter;
+        var relatedContext = admitted.Context;
+        var visibility = admitted.Rows;
         var options = services.GetRequiredService<IOptions<EntityEndpointOptions>>().Value;
         var policy = new RelationshipQueryPolicy
         {
@@ -247,12 +248,12 @@ internal static class GovernedRelationshipExpander
         where TParentKey : notnull
     {
         if (rawParentIds.Count == 0) return new Dictionary<object, object>();
-        var relatedContext = await ResolveVisibilityContext<TParent>(services, rootContext, ct);
-        if (relatedContext is null)
+        if (await AdmitRead<TParent>(services, rootContext, ct) is not { } admitted)
         {
             return new Dictionary<object, object>();
         }
 
+        var relatedContext = admitted.Context;
         var parentDescriptor = EntityDescriptor.For<TParent>();
         var parentIds = rawParentIds
             .Select(id => id is TParentKey typed ? typed : (TParentKey)parentDescriptor.CoerceKey(id))
@@ -260,7 +261,7 @@ internal static class GovernedRelationshipExpander
             .ToArray();
 
         var filter = Filter.And(Filter.In(nameof(IEntity<TParentKey>.Id), parentIds.Cast<object?>().ToArray()),
-            relatedContext.Options.Filter);
+            admitted.Rows);
         var query = QueryDefinition.All.Where(Filter.Snapshot(filter)).WithPagination(1, parentIds.Length);
         var proof = EndpointReadProof<TParent, TParentKey>.Prepare(relatedContext, query);
         var result = await Data<TParent, TParentKey>.QueryWithoutCount(query, ct);
@@ -271,29 +272,33 @@ internal static class GovernedRelationshipExpander
     }
 
     /// <summary>
-    /// Runs the related type's <see cref="IRequestOptionsHook{TEntity}"/>s for THIS request (same
-    /// principal + headers) so its WEB-0068 visibility predicates are produced. Returns <c>null</c> when
-    /// the options pipeline short-circuits (a denial) — the edge is then treated as fully walled.
+    /// SEC-0043: asks the entity gate whether this request's caller may read the related type, and under which row filter
+    /// (the request-option hooks with the Entity's read constraint). Answers <c>null</c> when the gate refuses or the read
+    /// scope is closed — the edge is then treated as fully walled.
     /// </summary>
-    private static async Task<EntityRequestContext?> ResolveVisibilityContext<TRelated>(
+    private static async Task<RelatedRead<TRelated>?> AdmitRead<TRelated>(
         IServiceProvider services,
         EntityRequestContext rootContext,
         CancellationToken ct)
-        where TRelated : class
+        where TRelated : class, IEntity
     {
-        var options = new QueryOptions();
-        var relatedContext = new EntityRequestContext(
-            services, options, ct, rootContext.HttpContext, rootContext.User);
-        // WEB-0089: every hook of one request, a related type's among them, reads the operation the request runs.
-        relatedContext.Operation = rootContext.Operation;
+        // The gate's ladder, asked on this request's own connection: the related type's hooks see the request (its
+        // headers, its grants) and, per WEB-0089, the operation the request runs.
+        var context = new EntityRequestContext(services, new QueryOptions(), ct, rootContext.HttpContext, rootContext.User)
+        {
+            Operation = rootContext.Operation
+        };
+        var admission = await EntityGate.Issue<TRelated>(
+            context, services.GetService<IAuthorize>(), EntityAuthorizeActions.Read, prepareFields: true);
+        if (admission.Admitted is not { } related) return null;
 
-        var pipeline = services.GetRequiredService<IEntityHookPipeline<TRelated>>();
-        var hookContext = pipeline.CreateContext(relatedContext);
-
-        var allowed = await pipeline.BuildOptions(hookContext, options);
-        options.Filter = Filter.Snapshot(options.Filter);
-        return allowed ? relatedContext : null;
+        var rows = await related.ReadScope();
+        return rows.Open ? new RelatedRead<TRelated>(related.Context, rows.Filter) : null;
     }
+
+    /// <summary>A related type the caller may read: the request context its evidence is proven against, and the row filter.</summary>
+    private readonly record struct RelatedRead<TRelated>(EntityRequestContext Context, Filter? Rows)
+        where TRelated : class, IEntity;
 
     private static object? ReadForeignKey(object entity, string propertyName)
     {

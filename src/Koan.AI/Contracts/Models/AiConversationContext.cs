@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace Koan.AI.Contracts.Models;
 
@@ -28,4 +29,12 @@ public sealed record AiConversationContext
     /// Optional references to external resources that augmentations may hydrate (e.g., document IDs).
     /// </summary>
     public IList<string>? GroundingReferences { get; init; }
+
+    /// <summary>
+    /// Who wrote the prompt (AI-0050); <see cref="AiAuthor.Application"/> by default. A projection that binds a request
+    /// from the wire sets <see cref="AiAuthor.Caller"/> after binding. It is never read from a body: a caller cannot
+    /// claim to be the application.
+    /// </summary>
+    [JsonIgnore]
+    public AiAuthor Author { get; init; }
 }

@@ -8,6 +8,9 @@ namespace Koan.AI.Cli;
 /// <summary>
 /// Process invocation specification for a sandboxed CLI AI adapter. Every non-null value in
 /// <paramref name="EnvironmentVariables"/> is a secret of this run: it never leaves the run unredacted.
+/// <paramref name="DeclaredEnvironment"/>, when given, is the child's whole environment before
+/// <paramref name="EnvironmentVariables"/> is laid over it: nothing else of this process's environment reaches the child
+/// (AI-0050). Null inherits this process's environment.
 /// </summary>
 public sealed record CliProcessRequest(
     string FileName,
@@ -15,7 +18,8 @@ public sealed record CliProcessRequest(
     string WorkingDirectory,
     string? StandardInput = null,
     IReadOnlyDictionary<string, string?>? EnvironmentVariables = null,
-    TimeSpan? Timeout = null);
+    TimeSpan? Timeout = null,
+    IReadOnlyDictionary<string, string>? DeclaredEnvironment = null);
 
 /// <summary>
 /// How a CLI process ended: its exit code, its stderr, and its stdout when it failed, each bounded at
@@ -174,6 +178,12 @@ public sealed class SystemCliProcessRunner : ICliProcessRunner
         foreach (var argument in request.Arguments)
         {
             startInfo.ArgumentList.Add(argument);
+        }
+
+        if (request.DeclaredEnvironment is { } declared)
+        {
+            startInfo.Environment.Clear();
+            foreach (var (key, value) in declared) startInfo.Environment[key] = value;
         }
 
         foreach (var (key, value) in request.EnvironmentVariables ?? new Dictionary<string, string?>())

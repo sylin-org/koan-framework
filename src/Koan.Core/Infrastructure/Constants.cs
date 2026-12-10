@@ -9,6 +9,9 @@ public static class Constants
         public const string ReferenceManifestResourceName = "koan.references.manifest";
         public const string ReferenceManifestRequiredMetadataName = "KoanSemanticActivationManifest";
         public const string ModuleIdentityMetadataName = "KoanModuleIdentity";
+
+        /// <summary>The checked-in exposure the host compares itself with at boot, beside <c>koan.lock.json</c> (ARCH-0155).</summary>
+        public const string ExposureFileName = "koan.exposure.json";
     }
 
     public static class Semantics
@@ -40,6 +43,9 @@ public static class Constants
             public const string LockfileMatched = "koan.composition.lockfile.matched";
             public const string LockfileDrifted = "koan.composition.lockfile.drifted";
             public const string LockfileMissing = "koan.composition.lockfile.missing";
+            public const string ExposureObserved = "koan.composition.exposure";
+            public const string ExposureMatched = "koan.composition.exposure.matched";
+            public const string ExposureDrifted = "koan.composition.exposure.drifted";
             public const string ServiceDiscovery = "koan.discovery.service";
         }
 
@@ -50,6 +56,9 @@ public static class Constants
             public const string LockfileMatched = "lockfile-matched";
             public const string LockfileDrifted = "lockfile-drifted";
             public const string LockfileMissing = "lockfile-missing";
+            public const string ExposureObserved = "exposure-observed";
+            public const string ExposureMatched = "exposure-matched";
+            public const string ExposureDrifted = "exposure-drifted";
             public const string DiscoverySelected = "discovery-selected";
             public const string DiscoveryFailed = "discovery-failed";
             public const string DiscoveryAdapterMissing = "discovery-adapter-missing";
@@ -66,6 +75,12 @@ public static class Constants
         public static class Koan
         {
             public const string AllowMagicInProduction = "Koan:AllowMagicInProduction";
+
+            /// <summary>The consent a Production host gives to an Entity's removal any caller may reach (ARCH-0155).</summary>
+            public const string AllowOpenRemove = "Koan:Web:Authorization:AllowOpenRemove";
+
+            /// <summary>Environment names this application adds to the recognised lower environments (a list).</summary>
+            public const string EnvironmentLower = "Koan:Environment:Lower";
         }
 
         public static class Orchestration

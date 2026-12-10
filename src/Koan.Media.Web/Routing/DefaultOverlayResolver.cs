@@ -41,6 +41,18 @@ public sealed class DefaultOverlayResolver : IOverlayResolver
             return null;
         }
 
+        // SEC-0043: a composition is cached and served under its base row, so media whose Entity declares a read
+        // restriction is never an overlay input. Composed onto an open base it would reach callers its declaration forbids.
+        var head = await _source.Head(source.MediaId, ct).ConfigureAwait(false);
+        if (head is null) return null;
+        if (head.Private)
+        {
+            _logger.LogWarning(
+                "Overlay '{Id}' is media with a declared read restriction; it cannot be composed onto other media.",
+                source.MediaId);
+            return null;
+        }
+
         var handle = await _source.Open(source.MediaId, ct).ConfigureAwait(false);
         if (handle is null) return null;
 
