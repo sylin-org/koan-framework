@@ -121,8 +121,20 @@ public sealed class InMemoryLedgerSpec(ITestOutputHelper output)
         // machine load land on both sides: claims beside 20,000 rows that are not due against the same claims alone.
         const int claims = 200;
         await TimeClaims(claims, backlog: 0);   // warm-up: JIT and first-use costs land here, not in either side
-        var alone = await TimeClaims(claims, backlog: 0);
-        var beside = await TimeClaims(claims, backlog: 20_000);
+
+        // The fastest of several rounds on each side, interleaved: a stall from a shared, loaded machine lands in a
+        // slow round and is discarded, while a claim that visited the backlog is slow in every round (it costs
+        // orders of magnitude more, far beyond the bound).
+        var alone = TimeSpan.MaxValue;
+        var beside = TimeSpan.MaxValue;
+        for (var round = 0; round < 5; round++)
+        {
+            var a = await TimeClaims(claims, backlog: 0);
+            var b = await TimeClaims(claims, backlog: 20_000);
+            if (a < alone) alone = a;
+            if (b < beside) beside = b;
+        }
+
         output.WriteLine($"{claims} claims: alone {alone.TotalMilliseconds:F1}ms, beside the backlog {beside.TotalMilliseconds:F1}ms");
 
         (beside.TotalMilliseconds / Math.Max(alone.TotalMilliseconds, 1)).Should().BeLessThan(5,

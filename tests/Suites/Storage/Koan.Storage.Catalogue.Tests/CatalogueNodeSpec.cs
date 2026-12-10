@@ -122,7 +122,22 @@ public sealed class CatalogueNodeSpec : IAsyncDisposable
                 services.AddKoan();
             })
             .Start(Ct);
+        await Serving(_host);
         return _host;
+    }
+
+    // The catalogue keeps rows only while data's default source serves; a write that arrives before that is missed by
+    // design and recovered by a rebuild a forward-only store cannot have. Wait for the source on the wall clock (the
+    // fake clock drives the catalogue, not the host's start), so a loaded runner starts the spec at the same point.
+    private static async Task Serving(IntegrationHost host)
+    {
+        var catalogue = host.Services.GetRequiredService<StorageCatalogue>();
+        var until = Environment.TickCount64 + 60_000;
+        while (!catalogue.Active)
+        {
+            if (Environment.TickCount64 > until) throw new TimeoutException("Data's default source did not serve within a minute.");
+            await Task.Delay(25, Ct);
+        }
     }
 
     private IStorageService Storage() => _host!.Services.GetRequiredService<IStorageService>();

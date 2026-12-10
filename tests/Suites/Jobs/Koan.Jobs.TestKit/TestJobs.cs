@@ -714,7 +714,15 @@ public sealed class ParallelJob : Entity, IKoanJob<ParallelJob>
     {
         var state = Flow.Value;
         Probe.Max(ref state.Peak, Interlocked.Increment(ref state.Current));
-        try { await Task.Delay(TimeSpan.FromMilliseconds(60), ct); }
+        try
+        {
+            // Each action holds until the other is running, so two actions that may overlap do overlap however loaded
+            // the runner is; serialized, the wait runs out and the peak stays at one.
+            var until = Environment.TickCount64 + 5_000;
+            while (Volatile.Read(ref state.Current) < 2 && Environment.TickCount64 < until)
+                await Task.Delay(5, ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(20), ct);
+        }
         finally { Interlocked.Decrement(ref state.Current); }
     }
 
