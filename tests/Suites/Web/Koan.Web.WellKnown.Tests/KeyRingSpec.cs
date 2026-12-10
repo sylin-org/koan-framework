@@ -282,7 +282,17 @@ public sealed class KeyRingSpec
     private static Action DenyWritesByRule(string folder)
     {
         var directory = new DirectoryInfo(folder);
-        var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.CreateFiles, AccessControlType.Deny);
+        var user = WindowsIdentity.GetCurrent().User!;
+        var rule = new FileSystemAccessRule(user, FileSystemRights.CreateFiles, AccessControlType.Deny);
+
+        // The folder inherits whatever ACL the scratch location carries, which may not be in canonical form and then
+        // cannot be modified. The spec owns this folder, so it gets a fresh canonical ACL of its own.
+        var own = new DirectorySecurity();
+        own.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        own.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        directory.SetAccessControl(own);
+
         Apply(directory, security => security.AddAccessRule(rule));
         return () => Apply(directory, security => security.RemoveAccessRule(rule));
     }
