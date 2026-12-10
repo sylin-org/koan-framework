@@ -15,8 +15,8 @@ public sealed class PostgresDirectEntityQuerySpec(PostgresFixture fixture, ITest
     protected override string FailsPastFiveRows
         => "SELECT CASE WHEN x > 5 THEN 1 / (x - x) ELSE x END AS v FROM generate_series(1, 1000000) AS g(x)";
 
-    protected override string ThirtyMillionRows
-        => "SELECT a.x AS v FROM generate_series(1, 6000) AS a(x) CROSS JOIN generate_series(1, 5000) AS b(y)";
+    protected override string ThreeBillionRows
+        => "SELECT a.x AS v FROM generate_series(1, 60000) AS a(x) CROSS JOIN generate_series(1, 50000) AS b(y)";
 
     [Fact(DisplayName = "Postgres: a bounded Direct read that writes is never cancelled: a SELECT then an INSERT under a Write effect runs the INSERT")]
     public async Task A_bounded_write_completes()

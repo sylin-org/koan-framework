@@ -15,8 +15,8 @@ public sealed class SqlServerDirectEntityQuerySpec(SqlServerFixture fixture, ITe
     protected override string FailsPastFiveRows
         => "SELECT CASE WHEN n > 5 THEN 1 / (n - n) ELSE n END AS v FROM (SELECT TOP 1000000 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS t";
 
-    protected override string ThirtyMillionRows
-        => "SELECT TOP 30000000 a.object_id AS v FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b CROSS JOIN sys.all_columns AS c";
+    protected override string ThreeBillionRows
+        => "SELECT TOP 3000000000 a.object_id AS v FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b CROSS JOIN sys.all_columns AS c";
 
     [Fact(DisplayName = "SqlServer: a bounded Direct read that writes is never cancelled: an UPDATE ... OUTPUT over 100 rows (bound 3) updates every row")]
     public async Task A_bounded_write_completes()
