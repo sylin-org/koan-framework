@@ -43,7 +43,8 @@
   </ItemGroup>
 
   <!-- The test process's temp directory (<repo>/.ignored/test-temp/<assembly>-<pid>), set before any test code runs. -->
-  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+  <!-- A self-executing test lane (IsTestProject false, so solution-wide `dotnet test` skips it) opts in with KoanSelfHostedTests. -->
+  <ItemGroup Condition="'$(IsTestProject)' == 'true' or '$(KoanSelfHostedTests)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)Shared\KoanTestScratch.cs" Link="Shared\KoanTestScratch.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared\KoanTestFolder.cs" Link="Shared\KoanTestFolder.cs" />
   </ItemGroup>

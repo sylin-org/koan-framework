@@ -8,6 +8,7 @@
     <!-- Explicit facts can still initialize class fixtures under VSTest. Keep this self-executing lane
          out of solution-wide `dotnet test`; scripts/test-bootstrap.ps1 is its only execution entry. -->
     <IsTestProject>false</IsTestProject>
+    <KoanSelfHostedTests>true</KoanSelfHostedTests>
   </PropertyGroup>
 
   <ItemGroup>
