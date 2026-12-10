@@ -274,6 +274,8 @@
       href: ARCH-0155-exposure-is-a-composition-fact.md
     - name: ARCH-0156 A carried context value from a peer is admitted before it is restored; a carried tenant must exist on the receiving host
       href: ARCH-0156-carried-context-is-admitted-before-restore.md
+    - name: ARCH-0157 An open remove is warned of at start, in every environment, and never refuses the host
+      href: ARCH-0157-an-open-remove-is-warned-of-never-refused.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries

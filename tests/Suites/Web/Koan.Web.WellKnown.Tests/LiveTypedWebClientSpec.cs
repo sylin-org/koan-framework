@@ -22,9 +22,6 @@ namespace Koan.Web.WellKnown.Tests;
 
 public sealed class LiveTypedWebClientSpec
 {
-    // ARCH-0155: this assembly's controllers include Entities that declare nothing, and a Production host consents to their open removal.
-    private const string OpenRemoveConsent = "Koan:Web:Authorization:AllowOpenRemove";
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -56,7 +53,7 @@ public sealed class LiveTypedWebClientSpec
         // Production -> 404 NotFound by default
         await using (var prodHost = await KoanWebTestHost.Start(
             environment: "Production",
-            settings: new Dictionary<string, string?> { [OpenRemoveConsent] = "true", ["Koan:Data:AllowUnencryptedClassified"] = "true" },
+            settings: new Dictionary<string, string?> { ["Koan:Data:AllowUnencryptedClassified"] = "true" },
             ct: Ct))
         {
             (await prodHost.Client.GetAsync("/_koan/client.mjs", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -66,7 +63,7 @@ public sealed class LiveTypedWebClientSpec
         // Production with ExposeTypedClient = true -> 200 OK
         await using (var prodOptInHost = await KoanWebTestHost.Start(
             environment: "Production",
-            settings: new Dictionary<string, string?> { ["Koan:Web:ExposeTypedClient"] = "true", [OpenRemoveConsent] = "true", ["Koan:Data:AllowUnencryptedClassified"] = "true" },
+            settings: new Dictionary<string, string?> { ["Koan:Web:ExposeTypedClient"] = "true",["Koan:Data:AllowUnencryptedClassified"] = "true" },
             ct: Ct))
         {
             (await prodOptInHost.Client.GetAsync("/_koan/client.mjs", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);

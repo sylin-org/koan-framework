@@ -101,7 +101,6 @@ public sealed class EntityTiersAndExplicitEndpointsSpec
                 ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"memory://tiers-{Guid.NewGuid():N}",
                 ["Koan:BackgroundServices:Enabled"] = "false",
-                ["Koan:Web:Authorization:AllowOpenRemove"] = "true", // ARCH-0155: this assembly's open Entity controllers are consented to in Production
                 ["Koan:Data:AllowUnencryptedClassified"] = "true", // SEC-0045: so are its classified fixtures
                 ["Koan:Web:ExposeObservabilitySnapshot"] = exposeObservability ? "true" : "false",
             }));

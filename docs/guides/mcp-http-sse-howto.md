@@ -181,8 +181,12 @@ judges as each route's does. For a production edge:
    person's cookie; `/mcp` also takes `application/json` alone, which such a page cannot send without a preflight;
 4. set `RequireAuthentication` only to close the door to visitors, who are then answered as the
    application's authentication answers anyone signed out;
-5. configure `AllowedOrigins` when browser clients are permitted;
-6. keep operational toolsets disabled unless explicitly needed and grant-gated.
+5. keep the Host guard in mind: the request's `Host` must be one the application is known by (its base URL's
+   host, a loopback name, or the host of an `AllowedOrigins` entry). In Production, with no base URL
+   named, an unknown host is refused, so name the application's base URL;
+6. configure `AllowedOrigins` when browser clients on another origin are permitted;
+7. set `MaxConcurrentCalls`, and keep `CallTimeoutSeconds` and `MaxRequestBodyBytes` at a bound you accept;
+8. keep operational toolsets disabled unless explicitly needed and grant-gated.
 
 A bearer from Koan's OAuth server is the caller at `/mcp` when Web Auth's resource edge is on
 (`Koan:Web:Auth:ResourceServer:Enabled`), for the application's own resource (SEC-0025).
@@ -199,7 +203,14 @@ See [OAuth server](oauth-server-howto.md) for token acquisition and
 | `HttpRoute` | `/mcp` | Shared base route for MCP over HTTP |
 | `RequireAuthentication` | `false` | Close the door to anyone the application's authentication did not find |
 | `EnableCors` | `false` | Enable the MCP CORS policy |
-| `AllowedOrigins` | empty | Origins admitted when CORS is enabled |
+| `AllowedOrigins` | empty | Origins a browser may send besides the application's own base URL. Also the CORS origins when CORS is enabled, and each entry's host counts as a known `Host` |
+| `MaxRequestBodyBytes` | `1048576` | Largest POST body; zero or less removes the cap |
+| `CallTimeoutSeconds` | `120` | Longest one call may run; zero or less leaves only the client's disconnect as the bound |
+| `MaxConcurrentCalls` | `0` | Most calls dispatched at once; zero or less sets no limit. Read once, when the transport is built |
+
+A request is refused when its `Host` is not one the application is known by, or when its `Origin` is
+neither the base URL's nor one `AllowedOrigins` names. A request with no `Origin` passes the second check.
+Loopback hosts always pass the Host check.
 
 ## Failure interpretation
 
@@ -207,7 +218,10 @@ See [OAuth server](oauth-server-howto.md) for token acquisition and
 |---|---|---|
 | `400` after negotiation | Unsupported protocol contract | Send the negotiated `MCP-Protocol-Version` |
 | `401` | The credential was refused, or the door is closed to visitors | Sign in as the application asks, or fix the credential |
-| `403` or a structured short-circuit | Caller lacks business authority | Correct grants; do not retry unchanged |
+| `403` or a structured short-circuit | Caller lacks business authority, or the `Host` or `Origin` is not the application's | Correct grants, or name the base URL or `AllowedOrigins`; do not retry unchanged |
+| `413` | The POST body is over `MaxRequestBodyBytes` | Send a smaller message |
+| `429` with `Retry-After: 1` | `MaxConcurrentCalls` calls are already running | Retry after a pause |
+| `504` | The call ran past `CallTimeoutSeconds` | Shorten the work or raise the limit |
 | `405` on `GET` or `DELETE /mcp` | There is no stream and no session | POST each request on its own |
 | `406` | POST does not accept the supported response media types | Send both JSON and event-stream in `Accept` |
 | Tool absent from `tools/list` | Not composed, disabled, or not permitted for this caller | Inspect `koan://self`, `koan://facts`, and access configuration |

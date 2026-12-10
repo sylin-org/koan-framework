@@ -109,7 +109,8 @@ stamped, never filtered.
 
 **Recipe.** Add `[HostScoped]`. For framework/infrastructure entities that must not take a `Koan.Tenancy`
 dependency (e.g. a job ledger), implement the dependency-free `IAmbientExempt` marker instead — it earns the same
-exemption.
+exemption. An exempt Entity served over HTTP or MCP is closed until it declares access with an
+`EntityAccess<T>` ([SEC-0046](../decisions/SEC-0046-framework-and-exempt-entities-are-closed-until-declared.md)).
 
 **Sample.**
 

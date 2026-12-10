@@ -38,7 +38,7 @@ recovery, and publish postures, then record what evidence still does not exist.
 | Step | Evidence before moving on |
 |---|---|
 | Graduate the store | cutover plan, verified receipt, and conformance on the real target engine |
-| Close trust posture | no development identity, unscoped tenant work, or unowned production key custody; verify `[Secret]` (`WirePolicy.WriteOnly`), `[Privileged]` redaction, `EntityAccess<T>` cross-surface parity, and `Koan:OpenApi` auth posture |
+| Close trust posture | no development identity, unscoped tenant work, or unowned production key custody; verify `[Secret]` (`WirePolicy.WriteOnly`), `[Privileged]` redaction, `EntityAccess<T>` cross-surface parity, `Koan:OpenApi` auth posture, and the undeclared case: an entity or verb nothing declares is open unless `Koan:Web:Authorization:DefaultDecision` is `Forbid` (the `koan.web.authorization.default` fact reads `Forbid`, or every exposed entity declares `[Access]` on read, write and remove); see [security hardening](../../guides/security-hardening.md) |
 | Move secrets | no literals or user-secrets in the shipped deployment |
 | Export observability | OTLP reaches an owned destination and readiness describes external topology |
 | Set publish shape | published artifact starts and serves the meaningful Entity journey |

@@ -59,25 +59,15 @@ public sealed class ExposureSectionSpec
     }
 
     [Fact]
-    public async Task A_host_in_production_with_an_open_remove_refuses_to_start_without_consent_and_starts_with_it()
+    public async Task A_host_in_production_with_an_open_remove_starts_and_reports_it_in_the_exposure()
     {
-        // This assembly's classified fixtures are consented to, so the one refusal left is the open remove.
-        var refused = async () => await KoanWebTestHost.Start(
+        // This assembly's classified fixtures are consented to; an open remove needs no consent (ARCH-0157).
+        await using var host = await KoanWebTestHost.Start(
             environment: "Production",
             settings: new Dictionary<string, string?> { ["Koan:Data:AllowUnencryptedClassified"] = "true" },
             ct: Ct);
-        (await refused.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Contain("anonymous removal on").And.Contain("Koan:Web:Authorization:AllowOpenRemove");
 
-        await using var consented = await KoanWebTestHost.Start(
-            environment: "Production",
-            settings: new Dictionary<string, string?>
-            {
-                ["Koan:Web:Authorization:AllowOpenRemove"] = "true",
-                ["Koan:Data:AllowUnencryptedClassified"] = "true",
-            },
-            ct: Ct);
-        consented.Exposure().Entries.Should().Contain(entry => entry.IsOpenRemove);
+        host.Exposure().Entries.Should().Contain(entry => entry.IsOpenRemove);
     }
 }
 

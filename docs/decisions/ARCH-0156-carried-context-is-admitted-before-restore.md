@@ -26,7 +26,7 @@ writes, under a tenant this host has never created. Only Communication restores 
 cache eviction, embedding and media work, held transactions) restores at `HostTrusted` what this
 host captured itself.
 
-The assessment raised further concerns, checked against the code before this decision:
+Further concerns were raised and checked against the code before this decision:
 
 - The explicit host token needs no new rule. On Transport and Events, `ScopeContextPlan.Restore`
   re-binds the subject's scope, and binding a non-`[HostScoped]` subject under host scope already

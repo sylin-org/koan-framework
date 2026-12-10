@@ -26,6 +26,13 @@ provider resolves to `AuthorizeOptions.DefaultDecision`, which defaults to `Allo
 (`src/Koan.Data.Core/Authorization/AuthorizeOptions.cs`). Anyone who can reach an `EntityController<T>`
 route, or an MCP tool for that entity, can read and write it.
 
+Two kinds of Entity are the exception. An Entity marked `[FrameworkEntity]` (on the type or any base type)
+or implementing `IAmbientExempt` is closed until it declares access with an `EntityAccess<T>`, an
+entity-level `[Access]` or a floor attribute. A controller's bare `[Authorize]` does not count. Every
+route, tool and stream answers 403 for it, whatever the caller's role, until then
+([SEC-0046](../decisions/SEC-0046-framework-and-exempt-entities-are-closed-until-declared.md),
+`src/Koan.Web/Authorization/AccessGateCache.cs`).
+
 To make the undeclared case closed, set:
 
 ```json
@@ -39,9 +46,10 @@ is reported as the composition fact `koan.web.authorization.default`. See
 An open default is visible, not silent. The exposure fact lists every route and tool the host serves
 with the gate it resolved, and `koan.exposure.json` (ARCH-0155) records the same list so a review diff
 shows a newly open route. An open removal (an Entity whose `remove` any caller, anonymous included, may
-reach) is announced at start in every environment, and in Production the host refuses to start unless
-the application consents with `Koan:Web:Authorization:AllowOpenRemove=true` (`src/Koan.Core/Composition/KoanOpenRemove.cs`).
-Declaring `[Access(remove: ...)]` on the Entity clears it.
+reach) is reported at start as one warning that names each Entity, in every environment
+(`src/Koan.Core/Composition/KoanOpenRemove.cs`, ARCH-0157). The host always starts: whether removal stays
+open is the application's choice. Declaring `[Access(remove: ...)]` on the Entity narrows it and clears
+the warning.
 
 `Koan:Web:Authorization:RoutesDeclareAccess` (default `false`) additionally makes the host stop at start
 when a routed action of the application's declares neither a gate nor `[Open("why")]`.
@@ -59,6 +67,14 @@ Set `ASPNETCORE_ENVIRONMENT` (or `DOTNET_ENVIRONMENT`) on every deployment; `Koa
 environment name, then those two variables (`src/Koan.Core/KoanEnv.cs`).
 
 The environment name is a closed vocabulary (ARCH-0154, [decision](../decisions/ARCH-0154-posture-is-a-closed-vocabulary.md)). Only `Development`, `Test`, `CI`, `Staging` and names listed under `Koan:Environment:Lower` are lower environments. `Production`, an unrecognised name (a misspelling, for example) and an absent name are all treated as Production, so a mistake fails toward the stricter posture. Name the production environment `Production`; list a custom non-production name under `Koan:Environment:Lower`.
+
+In Production, automatic discovery drops loopback, `localhost` and `host.docker.internal` candidates, and
+the Postgres and SQL Server connectors refuse their built-in default accounts. Both need
+`Koan:Discovery:AllowLocalInProduction=true` (or `Koan:AllowMagicInProduction`). Lower environments
+still allow them, with a one-time notice outside Development. Configure the endpoint and credentials explicitly instead
+(`src/Koan.Core/Orchestration/ServiceDiscoveryAdapterBase.cs`,
+`src/Connectors/Data/Postgres/Discovery/PostgresDiscoveryAdapter.cs`,
+`src/Connectors/Data/SqlServer/Discovery/SqlServerDiscoveryAdapter.cs`).
 
 ## 3. Keep `Koan:AllowMagicInProduction` false
 
@@ -132,7 +148,8 @@ are `Remote` or `Internal`, never `Local`: `origin:local` is reachable over STDI
 
 ## 10. Compose the limits Koan does not ship
 
-Koan ships no general request rate limiter, no HSTS header and no AI or MCP cost ceiling. These belong to
+Koan ships no general request rate limiter, no HSTS header and no per-caller AI or MCP cost budget. It does bound the size of one AI web request and
+the size, time and concurrency of MCP calls (table below). The rest belongs to
 the application: register ASP.NET's rate limiter and call `services.WithRateLimit()` so Koan places it
 after routing (where `[EnableRateLimiting]` metadata applies), add `UseHsts()` at your gateway or host,
 and put your own budget in front of AI and MCP callers. The secure-headers middleware
@@ -147,6 +164,9 @@ What Koan does bound, with the real option names and defaults:
 | Media render concurrency | `Koan:Media:Web:MaxConcurrentRenders` (over the limit answers `429`; `0` is no limit) | processor count, at least `2` |
 | Media stored variants per source | `Koan:Media:Web:MaxDerivationsPerSource` (a further variant is served but not stored; `0` is no cap) | `64` |
 | Media render input | `MaxOutputEdge`, `MaxSourceMegapixels`, `MaxFrameCount`, `MaxSourceBytes`, `MaxOutputMegapixels` | `4096`, `100`, `600`, 256 MiB, `256` |
+| AI chat output tokens | `Koan:AI:Web:MaxOutputTokens` (a request that omits it or asks for more runs with the cap; `0` is no bound) | `8192` |
+| AI chat and embeddings input | `Koan:AI:Web:MaxInputCharacters` (`413`; `0` is no bound) | `200000` |
+| AI embeddings inputs | `Koan:AI:Web:MaxEmbeddingInputs` (`413`; `0` is no bound) | `256` |
 | MCP request body | `Koan:Mcp:MaxRequestBodyBytes` (`413`) | 1 MiB |
 | MCP call time | `Koan:Mcp:CallTimeoutSeconds` (`504`) | `120` |
 | MCP concurrent calls | `Koan:Mcp:MaxConcurrentCalls` (`429`) | `0`, no limit |

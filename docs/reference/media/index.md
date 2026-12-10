@@ -238,9 +238,8 @@ Routes are currently fixed under `/media`.
 
 ### Raw storage controller
 
-`StorageMediaController<TEntity>` (route `api/media`) serves raw bytes by storage key. Its response headers come from `StorageMediaOptions`, which Koan does not bind to
-configuration: an application sets them in code, for example
-`services.Configure<StorageMediaOptions>(o => o.Public = true)`, and without that the defaults below apply:
+`StorageMediaController<TEntity>` (route `api/media`) serves raw bytes by storage key. Its response headers come from `StorageMediaOptions`, which Koan binds from the
+`Koan:Media:Web:Storage` configuration section, for example `Koan:Media:Web:Storage:Public=true`. Keys left out keep the defaults below:
 
 | Option | Default | Meaning |
 |---|---:|---|

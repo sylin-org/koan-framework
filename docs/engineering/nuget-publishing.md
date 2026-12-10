@@ -33,8 +33,9 @@ A push to `main` that changed no packable source produces `publish=0` and is a g
 - **NuGet OIDC (preferred)** via `vars.NUGET_USER` + NuGet Trusted Publishing policy on `release.yml`
   under environment `nuget-production`, **or** fallback secret `NUGET_API_KEY`. Only the isolated
   `publish` job receives credentials.
-- `main` requires linear or PR-reviewed merge history (no fast-forward-only `dev` branch trap needed;
-  any merge commit's Git DAG ancestry diffs accurately).
+- `main` is moved by fast-forward to the `dev` commit that `contract-nightly` tested. The release refuses to
+  start without a green `contract-nightly` run from the last 72 hours that tested a commit the release contains
+  (an ancestor of the released `HEAD`), so a merge commit that was never tested does not release.
 
 ## Release or dry-run
 

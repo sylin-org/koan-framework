@@ -43,7 +43,7 @@ For the settings an application should choose before it is exposed to a network,
 | Per-entity capability configuration no longer matches | Re-key it by full type name. See [Capability policy](#capability-policy). |
 | AI endpoints answer 413 or 400, or ignore `route` and vendor `options` in Production | See [AI web](#ai-web). |
 | Context-scoped users no longer see jobs submitted before the upgrade | Expected. See [Jobs](#jobs). |
-| A Production host fails at start with an open-remove refusal | Fix the composition failure shown in the facts, or consent with `Koan:AllowOpenRemove`. See [Startup checks](#startup-checks). |
+| The log warns of an open remove at start | Expected: an Entity's removal is open to any caller. Declare `[Access(remove: ...)]` to narrow it, or keep it. See [Startup checks](#startup-checks). |
 | Code no longer compiles after the upgrade | See [Public API changes](#public-api-changes). |
 
 ## Web
@@ -370,9 +370,12 @@ gets the certificate trust automatically unless the connection string already de
 
 ### Startup checks
 
+A host that serves an Entity whose removal any caller may reach logs one warning at start that names each
+such Entity. It does so in every environment and always starts (ARCH-0157). Declare
+`[Access(remove: ...)]` on the Entity to narrow the removal and clear the warning.
+
 `KoanExposureRecord` gains a public `Failed` property. When composition fails to resolve the exposure, the
-open-remove start check treats removals as open: in Production it refuses to start unless
-`Koan:AllowOpenRemove` is `true`, and elsewhere it warns. Fix the composition failure shown in the facts, or consent with the existing key.
+start check warns that open removals are unknown. Fix the composition failure shown in the facts.
 
 ### Redaction
 
@@ -578,6 +581,9 @@ validation errors.
 | `RoleManagementController`, `IdentityAccessController` and `PermissionOverwriteController` (sealed) constructors take `RoleAdministration`. | Update manual constructions. |
 | `AccessGateRegistrar.Validate()` takes the `EntityAccessRegistry`. | Update callers of this internal method. |
 | `CanonModelRules` constructor takes a required `holdOnUnion`. | Pass the new argument. |
+| `DevAuthController` no longer takes `IHostEnvironment` and `IOptions<AuthOptions>`; its constructor is parameterless. | Update manual constructions. |
+| `JobsContextPlan` constructor takes a `KoanContextCarrierRegistry` after the `ScopeContextPlan`. | Pass the registry. |
+| `MediaEntitySource<TEntity>` constructor takes an optional third parameter, `IOptions<MediaWebOptions>? options`. | No action unless you construct it by hand and want the configured derivation cap. |
 | `RabbitMqCommunicationAdapter` constructor requires `IHostEnvironment`. | Pass it when constructing by hand. |
 | `KoanContextCarrierException.FailureKind` gains `AdmissionRefused`. | Add a case where you switch over it. |
 | `SvgValidationKind` gains `ReferenceBudgetExceeded`. | Add a case where you switch over it. |

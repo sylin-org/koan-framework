@@ -47,7 +47,7 @@ and the consumers disagreed about inheritance.
   and remove that its abstract base's `[Authorize(Roles = "admin")]` closed, and an inherited `[AllowAnonymous]` opened a
   root's own `[Authorize]`.
 
-The assessment also listed a severity preference about classified realizations (the `ClassifiedRealization` boot gate
+Three further points were checked: a severity preference about classified realizations (the `ClassifiedRealization` boot gate
 already refuses that host), a missing test, and two registrations each gated on its own; none is a defect, and this record
 changes nothing there.
 

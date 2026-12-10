@@ -156,7 +156,6 @@ public sealed class BaseUrlPathBaseSpec
                         ["Koan:Environment"] = environment,
                         ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
                         ["Koan:BackgroundServices:Enabled"] = "false",
-                        ["Koan:Web:Authorization:AllowOpenRemove"] = "true", // ARCH-0155: this assembly's open Entity controllers are consented to in Production
                         ["Koan:Data:AllowUnencryptedClassified"] = "true", // SEC-0045: so are its classified fixtures
                         ["Koan:Web:ExposeObservabilitySnapshot"] = "true",
                         ["Logging:LogLevel:Default"] = "Warning",

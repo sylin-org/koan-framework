@@ -143,6 +143,7 @@ Storage, variant routing, transform pipeline, and the recipe-based rendering sur
 | ARCH-0154 | [Environment posture is a closed vocabulary; an unrecognised or absent name is Production](ARCH-0154-posture-is-a-closed-vocabulary.md) | Accepted | Amends ARCH-0128: `Development`, `Test`, `CI`, `Staging` plus `Koan:Environment:Lower` are the lower environments; anything else, including no name, is Production posture |
 | AI-0050 | [A prompt carries who authored it, a source declares what it can reach, and the route is not a wire field](AI-0050-a-prompt-carries-its-author-and-a-source-declares-its-reach.md) | Accepted | Removes `OverrideUrl`/`OverrideProvider` from request types; `AiProfile.Reach` (`Model`, `HostAgent`); `AiConversationContext.Author`; a caller-authored prompt does not elect a host-agent source without consent |
 | ARCH-0155 | [What a host exposes, and under which gate, is a composition fact that can be diffed](ARCH-0155-exposure-is-a-composition-fact.md) | Accepted | `AddExposure` composition section in facts and the resolved lock (schema 3); optional checked-in `koan.exposure.json`; open remove announced and consented in Production; `RoutesDeclareAccess` tells application from module by composition |
+| ARCH-0157 | [An open remove is warned of at start, in every environment, and never refuses the host](ARCH-0157-an-open-remove-is-warned-of-never-refused.md) | Accepted | Supersedes the Production consent in ARCH-0155 decision 5: one start warning naming each Entity, no consent key, the host always starts |
 
 ## Authoring Principles
 

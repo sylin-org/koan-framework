@@ -63,7 +63,7 @@ caller. A boot warning said so; nothing stopped it.
    scope or claim). With the declaration refused, the per-row projection's fallback for a missing realization, which
    advertised `write` and `remove` on all rows, can no longer be reached.
 
-The partition refusal for a terse `[McpEntity]` named in the same assessment (a caller's `set` on a tool no entity
+The partition refusal for a terse `[McpEntity]` (a caller's `set` on a tool no entity
 controller realizes) was already deny-by-default at one owner, `McpPartitions.Refusal`, read by both MCP entry points;
 this record changes nothing there.
 

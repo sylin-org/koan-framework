@@ -86,23 +86,40 @@ public sealed class KoanExposureSpec
     [InlineData("Development")]
     [InlineData("Staging")]
     [InlineData("Test")]
-    public void An_open_remove_is_announced_and_allowed_below_production(string environment)
+    [InlineData("Production")]
+    public async Task An_open_remove_is_warned_of_by_name_and_the_host_starts_in_every_environment(string environment)
     {
-        var open = KoanOpenRemove.Apply([OpenRemove, GatedRemove], Posture(environment), consent: false, logger: null);
+        _ = Posture(environment); // the announcement does not read the environment: the same warning everywhere
+        var log = new RecordingLogger();
+        var record = new KoanExposureRecord();
+        record.Set([OpenRemove, GatedRemove]);
 
-        open.Should().ContainSingle().Which.Entity.Should().Be("Order");
+        await new KoanExposureStartCheck(record, log).StartAsync(CancellationToken.None);
+
+        log.Warnings.Should().ContainSingle().Which.Should().Contain("Order").And.Contain("[Access(remove: ...)]");
     }
 
     [Fact]
-    public void An_open_remove_in_production_is_refused_without_consent_and_runs_with_it()
+    public void A_gated_removal_is_not_announced()
     {
-        var refuse = () => KoanOpenRemove.Apply([OpenRemove], Posture(Environments.Production), consent: false, logger: null);
-        refuse.Should().Throw<InvalidOperationException>()
-            .WithMessage("*anonymous removal on Order*")
-            .WithMessage($"*{Constants.Configuration.Koan.AllowOpenRemove}*");
+        var log = new RecordingLogger();
 
-        KoanOpenRemove.Apply([OpenRemove], Posture(Environments.Production), consent: true, logger: null).Should().ContainSingle();
-        KoanOpenRemove.Apply([GatedRemove], Posture(Environments.Production), consent: false, logger: null).Should().BeEmpty("a gated removal is not open");
+        KoanOpenRemove.Announce([GatedRemove], log).Should().BeEmpty("a gated removal is not open");
+        log.Warnings.Should().BeEmpty();
+    }
+
+    private sealed class RecordingLogger : Microsoft.Extensions.Logging.ILogger<KoanExposureStartCheck>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) Warnings.Add(formatter(state, exception));
+        }
     }
 
     private static KoanEnvironmentSnapshot Posture(string environment)

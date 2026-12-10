@@ -101,8 +101,9 @@ try {
     Get-ChildItem -LiteralPath $fixture -Force | Copy-Item -Destination $consumerRoot -Recurse -Force
 
     # NuGet resolves the LOWEST version satisfying a range, so a changed dependency is not pulled in
-    # merely by being on the feed: Sylin.Koan.App pins Core >= 1.0.0 and would restore the published
-    # 1.0.0 while the release under proof sits unused beside it. Reference every publishable library
+    # merely by being on the feed: Sylin.Koan.App depends on Core through a bounded range that starts at
+    # the Core version it was packed against (build/compat-ranges.targets), so it would restore that lowest
+    # published version while the release under proof sits unused beside it. Reference every publishable library
     # explicitly at its planned version so the proof exercises the set actually being shipped.
     # Sylin.Koan.App is excluded deliberately: the fixture already declares it, pinned through
     # KoanTrainVersion to this plan's App version. Injecting it again produces two PackageReference

@@ -76,9 +76,6 @@ public static class Constants
         {
             public const string AllowMagicInProduction = "Koan:AllowMagicInProduction";
 
-            /// <summary>The consent a Production host gives to an Entity's removal any caller may reach (ARCH-0155).</summary>
-            public const string AllowOpenRemove = "Koan:Web:Authorization:AllowOpenRemove";
-
             /// <summary>Environment names this application adds to the recognised lower environments (a list).</summary>
             public const string EnvironmentLower = "Koan:Environment:Lower";
         }
