@@ -160,6 +160,11 @@ try {
 
     if (-not $SkipTests) {
         Invoke-Leg "A'. test" {
+            # Every default host watches its appsettings files for change. Thousands of short-lived test hosts in
+            # parallel exhaust the Linux inotify instance limit on a CI runner, and no spec edits a settings file
+            # under a running host, so the standard .NET host switch turns the watchers off for the test processes.
+            $env:DOTNET_hostBuilder__reloadConfigOnChange = 'false'
+
             $testProjects = @(
                 Get-ChildItem -Path "$root/tests" -Recurse -Filter '*.csproj' -File |
                     Where-Object {

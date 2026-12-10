@@ -546,7 +546,9 @@ public sealed class AdapterHttp : IDisposable
         ArgumentNullException.ThrowIfNull(route);
         if (!route.IsAbsoluteUri || (route.Scheme != Uri.UriSchemeHttp && route.Scheme != Uri.UriSchemeHttps))
         {
-            throw new ArgumentException($"A route is an absolute http or https address; '{route.GetLeftPart(UriPartial.Path)}' is not.", nameof(route));
+            // GetLeftPart is defined for an absolute address only; a relative one is named as what it is.
+            var named = route.IsAbsoluteUri ? $"'{route.GetLeftPart(UriPartial.Path)}'" : "a relative address";
+            throw new ArgumentException($"A route is an absolute http or https address; {named} is not.", nameof(route));
         }
 
         return route;

@@ -13,6 +13,12 @@ namespace Koan.Testing.Containers;
 /// </summary>
 public sealed class MongoFixture : KoanContainerFixture
 {
+    /// <summary>
+    /// The MongoDB image every Mongo-backed spec runs against. MongoDB 8.3.0 to 8.3.8 exit at start on Linux kernel
+    /// 6.19 and newer, and releases before 8.3.16 do so on Ubuntu's 7.0 kernels, so the pin stays at or above 8.3.16.
+    /// </summary>
+    public const string Image = "mongo:8.3.18";
+
     private MongoDbContainer? _container;
 
     public override string Engine => "mongo";
@@ -23,7 +29,7 @@ public sealed class MongoFixture : KoanContainerFixture
 
     protected override async Task<string> StartContainer()
     {
-        _container = new MongoDbBuilder("mongo:8.3.4").Build();
+        _container = new MongoDbBuilder(Image).Build();
         await _container.StartAsync().ConfigureAwait(false);
         return _container.GetConnectionString();
     }

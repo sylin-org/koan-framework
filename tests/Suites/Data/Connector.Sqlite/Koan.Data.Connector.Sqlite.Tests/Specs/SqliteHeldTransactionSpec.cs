@@ -1145,7 +1145,11 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         RequireBackingStore();
         var path = TempDatabase("routes");
         var archive = TempDatabase("routes-archive");
-        var spelledDifferently = Path.Combine(Path.GetDirectoryName(path)!.ToUpperInvariant(), Path.GetFileName(path));
+        // Upper case is the same directory only where the file system folds case; elsewhere a redundant segment.
+        var directory = Path.GetDirectoryName(path)!;
+        var spelledDifferently = Koan.Core.Routes.LocalRoute.FoldsCase
+            ? Path.Combine(directory.ToUpperInvariant(), Path.GetFileName(path))
+            : Path.Combine(directory, ".", Path.GetFileName(path));
         try
         {
             await using var host = await Boot(new Dictionary<string, string?>(Settings(path), StringComparer.Ordinal)

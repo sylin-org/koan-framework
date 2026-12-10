@@ -18,7 +18,7 @@ var todo = await new Todo { Title = "Ship" }.Save();
 var open = await Todo.Query(item => !item.Done, ct);
 ```
 
-The zero-configuration target is `.koan/data/Koan.sqlite`. SQLite creates it on first elected use; merely loading
+The zero-configuration target is `.koan/data/koan.sqlite`. SQLite creates it on first elected use; merely loading
 the connector does not touch disk. File, private-memory, and named shared-memory connection strings are supported.
 
 ## Posture

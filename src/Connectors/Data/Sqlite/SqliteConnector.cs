@@ -25,7 +25,7 @@ namespace Koan.Data.Connector.Sqlite;
 /// </summary>
 public sealed class SqliteConnector : IRelationalConnector, IDisposable, IAsyncDisposable
 {
-    private const string DefaultLocalPath = "data/Koan.sqlite";
+    private const string DefaultLocalPath = "data/koan.sqlite";
 
     private readonly ILogger<SqliteConnector> _logger;
     private readonly IOptions<SqliteOptions> _options;
@@ -200,7 +200,7 @@ public sealed class SqliteConnector : IRelationalConnector, IDisposable, IAsyncD
             return null;
         return Koan.Data.Core.DataSourceRegistry.IdentityOf(IsUri(builder.DataSource)
             ? "uri\n" + builder.DataSource
-            : "file\n" + AnchorDataSource(builder.DataSource).ToUpperInvariant());
+            : "file\n" + LocalRoute.Of(builder.DataSource, DefaultLocalPath, _contentRoot).Identity);
     }
 
     internal string AnchorDataSource(string dataSource)

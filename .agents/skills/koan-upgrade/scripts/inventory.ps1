@@ -95,7 +95,7 @@ $scanGlobArguments = @(
     "-g", "*.csproj", "-g", "*.props", "-g", "*.targets", "-g", "*.cs", "-g", "*.fs", "-g", "*.vb",
     "-g", "*.md", "-g", "*.json", "-g", "*.yaml", "-g", "*.yml",
     "-g", "!**/.git/**", "-g", "!**/bin/**", "-g", "!**/obj/**", "-g", "!**/node_modules/**", "-g", "!**/artifacts/**",
-    "-g", "!**/.scratch*/**", "-g", "!**/.vs/**", "-g", "!**/.Koan/**",
+    "-g", "!**/.scratch*/**", "-g", "!**/.vs/**", "-g", "!**/.Koan/**", "-g", "!**/.koan/**",
     "-g", "!**/attic/**", "-g", "!**/shelved/**", "-g", "!**/tmp/**",
     "-g", "!.agents/skills/koan/**", "-g", "!.agents/skills/koan-explain/**", "-g", "!.agents/skills/koan-upgrade/**"
 )
@@ -117,7 +117,7 @@ if ($ripgrep) {
             if (Test-Path -LiteralPath $fullPath -PathType Leaf) { [IO.FileInfo]::new($fullPath) }
         } | Sort-Object FullName)
 
-        $assetNames = @(& $ripgrep.Source --files --hidden --no-ignore -g "project.assets.json" -g "!**/.git/**" -g "!**/bin/**" -g "!**/node_modules/**" -g "!**/artifacts/**" -g "!**/.scratch*/**" -g "!**/.vs/**" -g "!**/.Koan/**" -g "!**/attic/**" -g "!**/shelved/**" -g "!**/tmp/**" ".")
+        $assetNames = @(& $ripgrep.Source --files --hidden --no-ignore -g "project.assets.json" -g "!**/.git/**" -g "!**/bin/**" -g "!**/node_modules/**" -g "!**/artifacts/**" -g "!**/.scratch*/**" -g "!**/.vs/**" -g "!**/.Koan/**" -g "!**/.koan/**" -g "!**/attic/**" -g "!**/shelved/**" -g "!**/tmp/**" ".")
         if ($LASTEXITCODE -notin @(0, 1)) { throw "rg asset discovery failed with exit code $LASTEXITCODE" }
         $assetFiles = @($assetNames | ForEach-Object {
             $fullPath = [IO.Path]::GetFullPath((Join-Path $root $_))
@@ -130,7 +130,7 @@ if ($ripgrep) {
 }
 else {
     $skippedDirectoryNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    @(".git", "bin", "node_modules", "artifacts", ".vs", ".Koan", "attic", "shelved", "tmp") | ForEach-Object { $skippedDirectoryNames.Add($_) | Out-Null }
+    @(".git", "bin", "node_modules", "artifacts", ".vs", ".Koan", ".koan", "attic", "shelved", "tmp") | ForEach-Object { $skippedDirectoryNames.Add($_) | Out-Null }
     $discoveredFiles = [Collections.Generic.List[IO.FileInfo]]::new()
     $discoveredAssets = [Collections.Generic.List[IO.FileInfo]]::new()
     $pendingDirectories = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()

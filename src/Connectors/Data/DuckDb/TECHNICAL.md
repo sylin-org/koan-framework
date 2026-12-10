@@ -15,7 +15,7 @@ move in lockstep with the engine (1.5.5 at adoption).
 
 DuckDB engines are shared per (path + config) within a process: two connections on byte-identical
 connection strings join one engine. `DuckDbConnector` therefore (a) anchors relative paths via
-`LocalRoute.Of` to the content root (`data/Koan.duckdb`), (b) folds `DuckDbOptions` engine settings
+`LocalRoute.Of` to the content root (`data/koan.duckdb`), (b) folds `DuckDbOptions` engine settings
 into every string (`memory_limit`, `threads`, `extension_directory`, `autoinstall_known_extensions=false`
 by default), and (c) strips SQLite-only keys (`Mode`, `Cache`, `Pooling` — with `Mode=Memory` selecting
 the per-source scratch store). Splitting is quote-aware: a `;` inside a quoted value (a secret)

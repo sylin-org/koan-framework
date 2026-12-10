@@ -62,7 +62,8 @@ public sealed class CanonStageEngineSpec
         }
         result.Outcome.Should().Be(CanonizationOutcome.Parked);
 
-        var staged = await CanonStage<Poke>.Query(s => s.Status == CanonStageStatus.Pending);
+        // The engine may already have picked the stage up, so it is found whatever its status: it is this host's only one.
+        var staged = await CanonStage<Poke>.Query(s => s.Status != CanonStageStatus.Parked);
         var stage = staged.Should().ContainSingle().Subject;
 
         var completed = await WaitUntil(

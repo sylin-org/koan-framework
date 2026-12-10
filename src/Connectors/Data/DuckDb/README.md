@@ -24,7 +24,7 @@ var todo = await new Todo { Title = "Ship" }.Save();
 var open = await Todo.Query(item => !item.Done, ct);
 ```
 
-The zero-configuration target is `.koan/data/Koan.duckdb`. DuckDB creates it on first elected use;
+The zero-configuration target is `.koan/data/koan.duckdb`. DuckDB creates it on first elected use;
 merely loading the connector does not touch disk. In-memory sources are served from an ephemeral
 scratch store under `.koan/tmp/duckdb/` that dies with the host.
 
@@ -45,7 +45,7 @@ Pre-install the extension, or explicitly enable `AutoInstallExtensions` to insta
 ```csharp
 // via raw instruction on any DuckDB-routed source
 await Data.Source("analytics").Execute(
-    "ATTACH '.koan/data/Koan.sqlite' AS app (TYPE sqlite)");
+    "ATTACH '.koan/data/koan.sqlite' AS app (TYPE sqlite)");
 var rows = await Data.Source("analytics").Query<long>(
     "SELECT COUNT(*) FROM app.todos");
 ```

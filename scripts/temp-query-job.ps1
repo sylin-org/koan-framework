@@ -1,6 +1,6 @@
 ﻿Add-Type -Path 'C:/Windows/Microsoft.NET/assembly/GAC_MSIL/System.Data.SQLite/v4.0_1.0.118.0__db937bc2d44ff139/System.Data.SQLite.dll'
 
-$dbPath = '.koan/data/Koan.sqlite'
+$dbPath = '.koan/data/koan.sqlite'
 if (-not (Test-Path $dbPath)) {
     Write-Error "Database file not found at $dbPath"
     exit 1

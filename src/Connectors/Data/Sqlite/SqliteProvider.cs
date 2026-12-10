@@ -74,7 +74,7 @@ public sealed partial class SqliteProvider :
         if (!memory && !builder.DataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
             var root = services.GetService<IHostEnvironment>()?.ContentRootPath;
-            var path = LocalRoute.Of(builder.DataSource, "data/Koan.sqlite", root).Path;
+            var path = LocalRoute.Of(builder.DataSource, "data/koan.sqlite", root).Path;
             if (!File.Exists(path))
             {
                 var parent = Path.GetDirectoryName(path);

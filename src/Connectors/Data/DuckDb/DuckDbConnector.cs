@@ -24,7 +24,7 @@ namespace Koan.Data.Connector.DuckDb;
 /// </summary>
 public sealed class DuckDbConnector : IRelationalConnector, IDisposable, IAsyncDisposable
 {
-    private const string DefaultLocalPath = "data/Koan.duckdb";
+    private const string DefaultLocalPath = "data/koan.duckdb";
 
     private readonly ILogger<DuckDbConnector> _logger;
     private readonly IOptions<DuckDbOptions> _settings;
@@ -158,7 +158,7 @@ public sealed class DuckDbConnector : IRelationalConnector, IDisposable, IAsyncD
         }
 
         var local = LocalRoute.Of(path, DefaultLocalPath, _contentRoot);
-        var fileKey = DataSourceRegistry.IdentityOf($"file\n{local.Path.ToUpperInvariant()}");
+        var fileKey = DataSourceRegistry.IdentityOf($"file\n{local.Identity}");
         return new RelationalRoute(source, connectionString, fileKey, access, storageLifecycle)
         {
             Local = local

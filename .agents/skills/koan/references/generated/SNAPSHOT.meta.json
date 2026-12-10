@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "generatedUtc": "2026-12-10T13:53:30Z",
-  "sourceCommit": "a97afbe71d257925663a83755ae29deea6fff2e1",
+  "generatedUtc": "2026-12-10T16:37:38Z",
+  "sourceCommit": "845447e94d1d24aedcf5e9a2639bb3c8a3f569fa",
   "note": "Verbatim copies of the named docs at main. Relative links inside a snapshot may point back into docs/reference and can 404 from this location; treat paths as repo-relative text.",
   "files": [
     ".agents/skills/koan/references/generated/capability-map.md",

@@ -177,9 +177,10 @@ public sealed class SqliteTransferPlaceSpec
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={primary}")
             .WithSetting("Koan:Data:Sources:Preview:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Preview:ConnectionString", $"Data Source={preview}")
-            // The same file, spelled differently: another option, and the path's own letter case changed.
+            // The same file, spelled differently: another option, and the path's letter case changed where the file
+            // system folds case, or a redundant segment where letter case names a different file (ARCH-0159).
             .WithSetting("Koan:Data:Sources:Alias:Adapter", "sqlite")
-            .WithSetting("Koan:Data:Sources:Alias:ConnectionString", $"Data Source={primary.ToUpperInvariant()};Pooling=False")
+            .WithSetting("Koan:Data:Sources:Alias:ConnectionString", $"Data Source={Respelled(primary)};Pooling=False")
             .WithSetting("Koan:Data:Sources:Orphan:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Spelled:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Spelled:ConnectionString", $"Data Source={OtherSpelling(primary)}")
@@ -187,6 +188,10 @@ public sealed class SqliteTransferPlaceSpec
             .Start();
         return new TransferHost(host, primary, preview);
     }
+
+    private static string Respelled(string path) => Koan.Core.Routes.LocalRoute.FoldsCase
+        ? path.ToUpperInvariant()
+        : Path.Combine(Path.GetDirectoryName(path)!, ".", Path.GetFileName(path));
 
     private static string OtherSpelling(string path)
     {

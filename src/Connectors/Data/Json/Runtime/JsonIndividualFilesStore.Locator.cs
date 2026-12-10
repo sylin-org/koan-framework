@@ -11,9 +11,7 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>
     /// <summary>Compiles one safe individual-file path template for one physical Entity storage name.</summary>
     private sealed class FileLocator
     {
-        private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
+        private static readonly StringComparison PathComparison = Koan.Core.Routes.LocalRoute.PathComparison;
 
         private readonly string _root;
         private readonly string _prefix;

@@ -17,7 +17,8 @@ public sealed class MongoJobsFixture : IAsyncLifetime
         var cs = Environment.GetEnvironmentVariable("Koan_MONGO__CONNECTION_STRING");
         if (string.IsNullOrWhiteSpace(cs))
         {
-            _container = new MongoDbBuilder("mongo:8.3.4").Build();
+            // Same pin as Koan.Testing.Containers.MongoFixture.Image, which this project does not reference.
+            _container = new MongoDbBuilder("mongo:8.3.18").Build();
             await _container.StartAsync();
             cs = _container.GetConnectionString();
         }

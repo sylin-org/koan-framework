@@ -179,8 +179,12 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     {
         RequireBackingStore();
         var path = Path.Combine(Path.GetTempPath(), $"koan-sqlite-one-store-{Guid.CreateVersion7():n}.db");
-        // The same file through a directory spelled in upper case: one store, one ConnectionIdentity, two sources.
-        var spelledDifferently = Path.Combine(Path.GetDirectoryName(path)!.ToUpperInvariant(), Path.GetFileName(path));
+        // The same file spelled another way: one store, one ConnectionIdentity, two sources. Upper case is the same
+        // directory only where the file system folds case, so elsewhere the spelling differs by a redundant segment.
+        var directory = Path.GetDirectoryName(path)!;
+        var spelledDifferently = Koan.Core.Routes.LocalRoute.FoldsCase
+            ? Path.Combine(directory.ToUpperInvariant(), Path.GetFileName(path))
+            : Path.Combine(directory, ".", Path.GetFileName(path));
         try
         {
             await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)

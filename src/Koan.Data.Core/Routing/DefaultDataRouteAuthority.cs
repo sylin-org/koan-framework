@@ -508,15 +508,7 @@ public sealed class DefaultDataRouteAuthority
     }
 
     private static string ResolveStatePath(string? configured, string contentRoot)
-    {
-        var path = string.IsNullOrWhiteSpace(configured)
-            ? Path.Combine(
-                Infrastructure.Constants.Defaults.DataRouteStateDirectory,
-                Infrastructure.Constants.Defaults.DataRouteStateSubdirectory,
-                Infrastructure.Constants.Defaults.DataRouteStateFile)
-            : configured.Trim();
-        return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(contentRoot, path));
-    }
+        => Koan.Core.Routes.LocalRoute.Of(configured, Infrastructure.Constants.Defaults.DataRouteStatePath, contentRoot).Path;
 
     private static InvalidOperationException InvalidRecord(string reason) => new(
         $"The durable Data route control record is inconsistent: {reason} " +

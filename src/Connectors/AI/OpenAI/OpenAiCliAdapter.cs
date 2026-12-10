@@ -339,7 +339,7 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IChatStream, IN
             try
             {
                 var full = Path.GetFullPath(candidate);
-                if (roots.Any(root => full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) && File.Exists(full)) return full;
+                if (roots.Any(root => full.StartsWith(root, Koan.Core.Routes.LocalRoute.PathComparison)) && File.Exists(full)) return full;
             }
             catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
             {

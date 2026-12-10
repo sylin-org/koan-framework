@@ -72,7 +72,8 @@ public class AdapterResolveStorageSpec
         INamingProvider factory = new JsonAdapterFactory();
         var sp = BuildSpWithOptions(s => s.Configure<JsonDataOptions>(_ => { }));
 
-        factory.ResolveStorage(typeof(Widget), partition: "tenant-7", sp).Should().Be("Widget#tenant-7");
+        // The JSON adapter names files, and every file Koan emits is lower case (ARCH-0159).
+        factory.ResolveStorage(typeof(Widget), partition: "tenant-7", sp).Should().Be("widget#tenant-7");
     }
 
     [Fact]

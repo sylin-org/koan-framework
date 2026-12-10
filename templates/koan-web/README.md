@@ -34,7 +34,7 @@ The template registers no plugin marketplace and pre-allows no network fetches. 
 and `/plugin install koan@koan` in Claude Code. The skills are referenced rather than copied, so they
 follow the framework.
 
-SQLite is elected from the package reference and defaults to `.koan/data/Koan.sqlite`. No provider registration,
+SQLite is elected from the package reference and defaults to `.koan/data/koan.sqlite`. No provider registration,
 connection setting, schema script, repository, or endpoint mapping is required. Startup output and
 `/.well-known/Koan/facts` explain the resulting composition.
 

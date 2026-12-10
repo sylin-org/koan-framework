@@ -8,7 +8,7 @@ namespace Koan.Data.Connector.DuckDb.Runtime;
 
 /// <summary>
 /// The elected engine's materialization store: a per-host DuckDB file at
-/// <c>.koan/analytics/Koan.duckdb</c>, one table per projection plus a refresh-state table. Per-host is
+/// <c>.koan/analytics/koan.duckdb</c>, one table per projection plus a refresh-state table. Per-host is
 /// the posture, not a limitation — the engine is single-writer per file, and a derived store that
 /// rebuilds from the record store wants exactly that topology. Rows are replaced wholesale on refresh;
 /// the refresh stamp rides alongside, so a stale answer is a labeled answer, never a mystery.

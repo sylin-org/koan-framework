@@ -27,7 +27,7 @@ namespace Koan.Data.Connector.Mongo;
 
 [ProviderPriority(Constants.Provider.Priority)]
 [KoanService(ServiceKind.Database, shortCode: "mongo", name: "MongoDB",
-    ContainerImage = "mongo", DefaultTag = "8.3.4", DefaultPorts = [27017],
+    ContainerImage = "mongo", DefaultTag = "8.3.18", DefaultPorts = [27017],
     Capabilities = ["protocol=mongodb"], Volumes = ["./Data/mongo-8.3:/data/db"],
     AppEnv = ["Koan__Data__Mongo__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Mongo__Database=Koan"],
     Scheme = "mongodb", Host = "mongo", EndpointPort = 27017, UriPattern = "mongodb://{host}:{port}",

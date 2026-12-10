@@ -46,7 +46,7 @@ dotnet new koan-web -o KitchenPrep
 
 Three code files, two references. Entities become classes, flows become controller methods or agent
 sentences, and storage starts as local SQLite. Koan provisions on demand: on first run the SQLite
-adapter creates `.koan/data/Koan.sqlite` with the schema for every entity - there is no database
+adapter creates `.koan/data/koan.sqlite` with the schema for every entity - there is no database
 setup in this recipe because none is needed. Saves index themselves; embedding width is measured
 from the first document. The one deliberate exception is the ONNX model artifacts further down.
 

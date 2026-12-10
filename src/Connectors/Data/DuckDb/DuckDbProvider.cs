@@ -256,13 +256,13 @@ public sealed partial class DuckDbProvider :
     }
 
     /// <summary>
-    /// The resolved connection, which names the database file. The value is a one-way digest; a file spelled two ways
-    /// yields two values, so a Move between them is refused (DATA-0143).
+    /// The resolved connection, which names the database file. The value is a one-way digest of the route's identity
+    /// (<see cref="Koan.Core.Routes.LocalRoute.Identity"/>): spellings the platform treats as one file yield one value.
     /// </summary>
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source).Route;
-        return DataSourceRegistry.IdentityOf($"{Provider}\n{route.Local?.Path ?? route.ConnectionString}");
+        return DataSourceRegistry.IdentityOf($"{Provider}\n{route.Local?.Identity ?? route.ConnectionString}");
     }
 
     internal ResolvedRoute ResolveRoute(IServiceProvider services, string source)

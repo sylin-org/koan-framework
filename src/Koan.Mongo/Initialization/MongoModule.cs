@@ -18,7 +18,7 @@ namespace Koan.Mongo.Initialization;
 [KoanService(ServiceKind.Other, "mongo", "MongoDB",
     Subtype = "shared-backend",
     ContainerImage = "mongo",
-    DefaultTag = "8.3.4",
+    DefaultTag = "8.3.18",
     DefaultPorts = [27017],
     Capabilities = ["protocol=mongodb"],
     Volumes = ["./Data/mongo-8.3:/data/db"],

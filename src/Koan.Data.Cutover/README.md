@@ -104,7 +104,7 @@ maintenance-window checklist, blocker handling, durable-state preservation, and 
 
 ## Guarantees and boundaries
 
-The active pointer is persisted outside both databases at `.Koan/data/active-route.json` beneath the host content root;
+The active pointer is persisted outside both databases at `.koan/data/active-route.json` beneath the host content root;
 override it with `Koan:Data:Route:StatePath`. Preserve that file with the deployment. After activation, unqualified
 Entity and Direct calls use the target, retained default-derived repositories fail as stale, and explicit
 `EntityContext.Source("Default")` access still addresses the old configured source; a `Copy`, `Move` or `Mirror` endpoint

@@ -324,7 +324,8 @@ public class KoanEntityClient<TEntity>
     private static string NormalizeRoute(string route)
     {
         var trimmed = route.Trim();
-        if (Uri.TryCreate(trimmed, UriKind.Absolute, out _))
+        // A rooted path such as /api/todos is a route under the base address on every platform.
+        if (Koan.Core.Http.HttpAddress.IsAbsolute(trimmed))
         {
             return trimmed.TrimEnd('/');
         }

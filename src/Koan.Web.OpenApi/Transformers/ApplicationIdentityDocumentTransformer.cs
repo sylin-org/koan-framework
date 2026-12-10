@@ -36,7 +36,9 @@ internal sealed class ApplicationIdentityDocumentTransformer : IOpenApiDocumentT
                 document.Info.Contact.Email = identity.ContactEmail;
             }
 
-            if (!string.IsNullOrWhiteSpace(identity.SupportUrl) && Uri.TryCreate(identity.SupportUrl, UriKind.Absolute, out var url))
+            // Any absolute address serves (https, mailto), except the file address Unix reads a rooted path as.
+            if (!string.IsNullOrWhiteSpace(identity.SupportUrl)
+                && Uri.TryCreate(identity.SupportUrl, UriKind.Absolute, out var url) && !url.IsFile)
             {
                 document.Info.Contact.Url = url;
             }

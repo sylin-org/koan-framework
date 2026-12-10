@@ -5,9 +5,7 @@ namespace Koan.Data.Connector.Json.Runtime;
 /// <summary>Owns each Koan host's admission bound and shares live file snapshots across this process.</summary>
 internal sealed class JsonFileRegistry : IDisposable
 {
-    internal static StringComparer PathComparer { get; } = OperatingSystem.IsWindows()
-        ? StringComparer.OrdinalIgnoreCase
-        : StringComparer.Ordinal;
+    internal static StringComparer PathComparer { get; } = Koan.Core.Routes.LocalRoute.PathComparer;
 
     private static readonly Dictionary<string, JsonFileSlot> PhysicalFiles = new(PathComparer);
     private static readonly object PhysicalAdmission = new();

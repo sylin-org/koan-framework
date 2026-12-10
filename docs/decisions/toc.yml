@@ -278,6 +278,8 @@
       href: ARCH-0157-an-open-remove-is-warned-of-never-refused.md
     - name: ARCH-0158 The environment name is the host's; Production is the name Production, and first-run surfaces ship a Development launch profile
       href: ARCH-0158-the-environment-name-is-the-hosts.md
+    - name: ARCH-0159 Every path Koan emits is lower case, and one owner answers whether two paths are the same place
+      href: ARCH-0159-koan-emitted-paths-are-lower-case.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries

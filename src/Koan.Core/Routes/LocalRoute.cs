@@ -15,6 +15,9 @@ namespace Koan.Core.Routes;
 /// base directory (the process working directory unless one is given). A configured relative path resolves against the
 /// same base; an absolute one is taken as written.</item>
 /// <item><see cref="Combine"/> places a file or directory under the route and refuses one that would leave it.</item>
+/// <item>What Koan emits is lower case (<see cref="Spell"/>): the default location and every segment placed under a
+/// route. A configured location is used as written. <see cref="Identity"/> and <see cref="SamePath"/> are the one
+/// answer to "are these the same place", by the platform's own rule.</item>
 /// <item><see cref="Replace"/> commits a file written beside its target, so a reader sees the old file or the new one.</item>
 /// <item><see cref="InMemory"/> names a store that lives in memory; it has no path, and lives as long as whatever the
 /// route holder keeps open for it.</item>
@@ -60,11 +63,47 @@ public sealed partial class LocalRoute : IEquatable<LocalRoute>
         }
 
         var koan = new LocalRoute(System.IO.Path.Combine(root, DefaultRoot), inMemory: false);
-        if (System.IO.Path.IsPathRooted(defaultPath) || !koan.Contains(System.IO.Path.GetFullPath(defaultPath, koan.Path)))
+        var emitted = Spell(defaultPath);
+        if (System.IO.Path.IsPathRooted(emitted) || !koan.Contains(System.IO.Path.GetFullPath(emitted, koan.Path)))
             throw new ArgumentException(
                 $"The default local route '{defaultPath}' must be a relative path under '{DefaultRoot}'.", nameof(defaultPath));
-        return new LocalRoute(System.IO.Path.GetFullPath(defaultPath, koan.Path), inMemory: false);
+        return new LocalRoute(System.IO.Path.GetFullPath(emitted, koan.Path), inMemory: false);
     }
+
+    /// <summary>
+    /// The spelling of a name Koan itself puts on disk: lower case. Everything Koan emits (a default location, a file
+    /// or directory placed under a route) is spelled this way, so one logical name is one file on every file system,
+    /// including those that tell <c>Todo.json</c> from <c>todo.json</c>. A location the operator configured is not
+    /// emitted by Koan and is never respelled: it names a place that already exists as written.
+    /// </summary>
+    public static string Spell(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return name.ToLowerInvariant();
+    }
+
+    /// <summary>Whether this platform's file systems treat two spellings that differ only by letter case as one path.</summary>
+    public static bool FoldsCase => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
+    /// <summary>Whether two full paths name the same place on this platform, ignoring a trailing separator.</summary>
+    public static bool SamePath(string? left, string? right)
+    {
+        if (left is null || right is null) return left is null && right is null;
+        return string.Equals(
+            System.IO.Path.TrimEndingDirectorySeparator(left),
+            System.IO.Path.TrimEndingDirectorySeparator(right),
+            Comparison);
+    }
+
+    /// <summary>The comparer that agrees with <see cref="SamePath"/>, for a dictionary or set keyed by full path.</summary>
+    public static StringComparer PathComparer => FoldsCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>
+    /// The text that stands for this place when two routes are asked whether they are one store: the path as written
+    /// where letter case tells files apart, and one folded spelling where it does not. Every adapter derives a
+    /// file-backed store's identity from this, so none decides the platform's rule for itself.
+    /// </summary>
+    public string Identity => IsInMemory ? MemoryPrefix + Path : FoldsCase ? Path.ToUpperInvariant() : Path;
 
     /// <summary>A store that lives in memory under <paramref name="name"/>.</summary>
     /// <param name="name">The name that shares one store between everything that opens it.</param>
@@ -89,7 +128,7 @@ public sealed partial class LocalRoute : IEquatable<LocalRoute>
         foreach (var segment in segments)
         {
             if (string.IsNullOrEmpty(segment)) continue;
-            path = System.IO.Path.Combine(path, segment);
+            path = System.IO.Path.Combine(path, Spell(segment));
         }
 
         var full = System.IO.Path.GetFullPath(path);
@@ -186,10 +225,11 @@ public sealed partial class LocalRoute : IEquatable<LocalRoute>
     /// <summary>The path, or <c>memory:{name}</c>; a route holder's key.</summary>
     public override string ToString() => IsInMemory ? MemoryPrefix + Path : Path;
 
-    private static StringComparison Comparison
-        => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
+    /// <summary>The comparison that agrees with <see cref="SamePath"/>, for a prefix or suffix test on a full path.</summary>
+    public static StringComparison PathComparison
+        => FoldsCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static StringComparison Comparison => PathComparison;
 
     /// <summary>Windows' rename with POSIX semantics (<c>FileRenameInfoEx</c>, replace if it exists).</summary>
     [SupportedOSPlatform("windows")]

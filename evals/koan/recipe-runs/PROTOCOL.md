@@ -13,7 +13,7 @@ the recipe. The next cold agent will hit the same wall without your patience.
 ## Mental model: Koan provisions on demand
 
 The framework creates most of what it needs at first use. Reference the SQLite adapter and the
-database file (`.koan/data/Koan.sqlite`) plus its schema appear on first run. Vectors index on
+database file (`.koan/data/koan.sqlite`) plus its schema appear on first run. Vectors index on
 save; embedding width is measured from the first document; modules activate from package
 references alone. **Do not pre-create databases, schemas, wiring, or configuration files "to be
 safe"** - that is wasted time and usually wrong. Recipes call out the deliberate exceptions

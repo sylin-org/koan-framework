@@ -154,7 +154,7 @@ Invoke-RestMethod http://localhost:5000/api/todos
 ```
 
 No adapter registration, repository, mapping, or endpoint wiring was written. SQLite was elected from
-the package reference and the database landed at `.koan/data/Koan.sqlite`. `/health/live` and
+the package reference and the database landed at `.koan/data/koan.sqlite`. `/health/live` and
 `/health/ready` answer `200`, and `/.well-known/Koan/facts` reports what composed.
 
 The template registers no plugin marketplace. To give an agent `$koan`, `$koan-explain`, and

@@ -15,7 +15,7 @@ public sealed class JsonCanonicalFileSpec
         {
             Directory.CreateDirectory(root);
             var oldRecord = EntityJsonSerialization.SerializeDocumentObject(new AliasProbe { Id = "legacy", Value = "kept" });
-            await File.WriteAllTextAsync(Path.Combine(root, "AliasProbe.json"), "[" + oldRecord.ToJsonString() + "]");
+            await File.WriteAllTextAsync(Path.Combine(root, "aliasprobe.json"), "[" + oldRecord.ToJsonString() + "]");
             await using var host = await KoanIntegrationHost.Configure()
                 .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
                 {

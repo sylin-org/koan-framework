@@ -139,7 +139,7 @@ becomes infrastructure.
 reason are in the envelope — silent staleness, the documented #1 trust-killer of this feature
 class, is impossible because the answer always says what it is.
 
-The materialization store is a per-host file, `.koan/analytics/Koan.duckdb`. It is derived state:
+The materialization store is a per-host file, `.koan/analytics/koan.duckdb`. It is derived state:
 deleting it loses nothing that a refresh cannot rebuild. Per-host is the topology the engine's
 single-writer model wants; per-tenant isolation composes with Database-mode routing (one file per
 routed tenant).
@@ -267,7 +267,7 @@ controller, plus the questions. Every analytics action enforces `EntityAuthoriza
 |---|---|---|
 | `Koan:Data:Analytics:RowCap` | `1000` | Default row ceiling for answers. |
 | `Koan:Data:Analytics:TimeoutSeconds` | `5` | Wall-clock ceiling for one ask. |
-| `Koan:Data:Analytics:MaterializationConnectionString` | `.koan/analytics/Koan.duckdb` | Where the elected engine stores materializations. Per-host by design. |
+| `Koan:Data:Analytics:MaterializationConnectionString` | `.koan/analytics/koan.duckdb` | Where the elected engine stores materializations. Per-host by design. |
 | `Koan:Data:Analytics:RefreshLoopEnabled` | `true` | The in-host scheduled refresh loop. Disable when an external scheduler drives freshness exclusively, or in tests where each host must own its refresh timing. |
 | `Koan:Data:Analytics:AllowHttpRefreshTrigger` | `false` | The HTTP trigger door (`POST /analytics/refresh/{name}`). Fail-closed: enable when the route is gated and an external scheduler should drive freshness. |
 

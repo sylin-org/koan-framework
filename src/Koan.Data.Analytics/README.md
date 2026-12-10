@@ -46,7 +46,7 @@ between what is declared and what is asked becomes visible instead of silent.
 ## Projections
 
 A materialized question's answer is stored in the elected engine (per-host DuckDB file at
-`.koan/analytics/Koan.duckdb`), refreshed by cadence, by boot catch-up, by read-backfill, or through
+`.koan/analytics/koan.duckdb`), refreshed by cadence, by boot catch-up, by read-backfill, or through
 the trigger door — `POST /analytics/refresh/{name}` and `question.Refresh(...)`. Materialized rows
 are served through the read-model door: `GET /analytics/{name}/rows?limit=&offset=&format=csv`, with
 equality filters on declared columns. On-demand questions have no rows — the door refuses and points

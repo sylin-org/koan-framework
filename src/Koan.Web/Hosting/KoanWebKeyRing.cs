@@ -349,10 +349,7 @@ public sealed class KoanWebKeyRing : IConfigureOptions<KeyManagementOptions>, IA
             element.Name.LocalName == KeyElement && Guid.TryParse((string?)element.Attribute(KeyIdAttribute), out var id) && id == key);
     }
 
-    private static bool SamePath(string left, string right) => string.Equals(
-        Path.TrimEndingDirectorySeparator(left),
-        Path.TrimEndingDirectorySeparator(right),
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    private static bool SamePath(string left, string right) => Koan.Core.Routes.LocalRoute.SamePath(left, right);
 
     private static void Discard(string file)
     {

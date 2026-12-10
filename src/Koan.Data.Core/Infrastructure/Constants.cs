@@ -73,9 +73,8 @@ public static class Constants
         public const int DoctorTimeoutSeconds = 10;
         public const int DataRouteDrainTimeoutSeconds = 30;
         public const int DataRouteTrackedRoutes = 256;
-        public const string DataRouteStateDirectory = ".Koan";
-        public const string DataRouteStateSubdirectory = "data";
-        public const string DataRouteStateFile = "active-route.json";
+        /// <summary>Where the active-route record lives under the Koan directory (<c>LocalRoute.DefaultRoot</c>).</summary>
+        public const string DataRouteStatePath = "data/active-route.json";
         public const int DataRouteStateSchema = 1;
         public const string SourceContinuationPrefix = "koan-source-v1.";
 

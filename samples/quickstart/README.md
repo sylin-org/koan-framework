@@ -13,7 +13,7 @@ dotnet run app.cs -- --urls http://localhost:5000
 
 `app.run.json` beside `app.cs` is the launch profile `dotnet run` picks up; it runs the app as `Development`. Without it, .NET names an unnamed host `Production`.
 
-SQLite is elected automatically from `#:package Sylin.Koan.Data.Connector.Sqlite@2.*` and stores data in `.koan/data/Koan.sqlite`.
+SQLite is elected automatically from `#:package Sylin.Koan.Data.Connector.Sqlite@2.*` and stores data in `.koan/data/koan.sqlite`.
 
 ## Try it in 60 seconds
 

@@ -57,7 +57,8 @@ public sealed class AuthorizeController(IOptionsSnapshot<TestProviderOptions> op
     }
 
     // Validate redirect_uri against whitelist
-    if (!Uri.TryCreate(redirect_uri, UriKind.Absolute, out var redirect))
+    // An absolute http or https address on every platform: a rooted path or a file address is not a redirect target.
+    if (!Koan.Core.Http.HttpAddress.TryAbsolute(redirect_uri, out var redirect))
     {
       logger.LogWarning("TestProvider authorize: invalid redirect_uri format for client_id '{ClientId}'", client_id);
       return BadRequest("invalid_redirect_uri");
@@ -69,7 +70,7 @@ public sealed class AuthorizeController(IOptionsSnapshot<TestProviderOptions> op
       foreach (var u in o.AllowedRedirectUris)
       {
         if (string.IsNullOrWhiteSpace(u)) continue;
-        if (Uri.TryCreate(u, UriKind.Absolute, out var allowedAbs))
+        if (Koan.Core.Http.HttpAddress.TryAbsolute(u, out var allowedAbs))
         {
           if (string.Equals(redirect.AbsoluteUri, allowedAbs.AbsoluteUri, StringComparison.Ordinal)) { isAllowed = true; break; }
         }

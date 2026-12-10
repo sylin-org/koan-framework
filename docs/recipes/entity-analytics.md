@@ -167,7 +167,7 @@ A parameterized projection refreshes through its **declared defaults**
 
 - On-demand asks compute over the record store — bounded by the question's row cap and the host
   timeout, but they are still scans. Promote hot questions to materializations.
-- The materialization store is a **per-host** engine file (`.koan/analytics/Koan.duckdb`). It
+- The materialization store is a **per-host** engine file (`.koan/analytics/koan.duckdb`). It
   rebuilds from the record store, so per-host is the topology, not a limitation.
 - The refresh loop is an in-host background service. Cron spelling arrives with the scheduler pillar;
   today's cadence is `Every(TimeSpan)`, and any external scheduler can drive

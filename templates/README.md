@@ -63,7 +63,7 @@ dotnet run
 | `koan-console` | `StartKoan()` + `Todo : Entity` save/get/`Where(...)` query over SQLite |
 
 Each generated project references the appropriate Koan entry bundle and the SQLite provider. SQLite is elected by
-reference priority and uses `.koan/data/Koan.sqlite`; there is no generated provider registration, schema script,
+reference priority and uses `.koan/data/koan.sqlite`; there is no generated provider registration, schema script,
 repository, or version prompt. `koan-semsearch` includes `appsettings.json` only for its local Ollama endpoint and
 embedding model. Add configuration only when the application intends to override a derived default.
 

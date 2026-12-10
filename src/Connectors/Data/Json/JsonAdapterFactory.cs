@@ -18,7 +18,9 @@ namespace Koan.Data.Connector.Json;
 [ProviderPriority(Infrastructure.Constants.Provider.Priority)]
 public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, IDataSourceNodeFactory
 {
-    private static readonly NameGrammar Grammar = new() { MaxBytes = 100 };
+    // A container name becomes a file name, and every file Koan emits is lower case (LocalRoute.Spell): the name is
+    // issued lower case here so that what the framework calls the container is what is on disk.
+    private static readonly NameGrammar Grammar = new() { MaxBytes = 100, Casing = NameCasing.Lower };
     private static readonly FailureMap NativeFailures = new FailureMap()
         .For<NodeNotReadyException>(
             static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
@@ -115,13 +117,13 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, I
     }
 
     /// <summary>
-    /// The source's resolved directory, upper-cased because two spellings of one path meet on a case-insensitive
-    /// file system. Both layouts write beneath it, so the directory is the store.
+    /// The source's resolved directory, by the route's own identity: spellings the platform treats as one directory
+    /// are one store. Both layouts write beneath it, so the directory is the store.
     /// </summary>
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source);
-        return DataSourceRegistry.IdentityOf("json\n" + route.DirectoryPath.ToUpperInvariant());
+        return DataSourceRegistry.IdentityOf("json\n" + route.Local.Identity);
     }
 
     /// <summary>
@@ -269,7 +271,9 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, I
     {
         Style = StorageNamingStyle.EntityType,
         PartitionSeparator = Infrastructure.Constants.Storage.PartitionSeparator,
-        Partition = PartitionTokenPolicy.Default
+        // A case-folding store, like the relational adapters that lower-case identifiers: a partition token is lower
+        // case, and a scope-axis value or routed source with an upper-case letter is refused by the name issuer.
+        Partition = PartitionTokenPolicy.Default with { Lowercase = true }
     };
 
     private JsonRoute ResolveRoute(IServiceProvider services, string source)

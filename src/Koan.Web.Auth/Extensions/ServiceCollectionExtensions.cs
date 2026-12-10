@@ -48,7 +48,10 @@ internal static class ServiceCollectionExtensions
                 "base path is added to; it names no host ('//' or '/\\'), no '.' or '..' segment and no backslash, and is printable " +
                 "ASCII. An absolute URL is accepted only under an entry of ReturnUrl:AllowList.")
             // SEC-0025: the resource a token's audience must name is an absolute URI.
-            .Validate(options => options.ResourceServer.Resource is null || Uri.TryCreate(options.ResourceServer.Resource, UriKind.Absolute, out _),
+            // An audience may be a URN or an api:// identifier, so any scheme but a file path counts: on Unix a rooted
+            // path parses as an absolute file address, and "/api" is not an audience.
+            .Validate(options => options.ResourceServer.Resource is null
+                    || (Uri.TryCreate(options.ResourceServer.Resource, UriKind.Absolute, out var resource) && !resource.IsFile),
                 $"{AuthOptions.SectionPath}:ResourceServer:Resource must be the absolute URI a token's audience names, such as https://www.example.com/app; " +
                 "remove it to use the application's base URL (Koan:Web:ApplicationUrl).");
         services.AddKoanOptions<AuthLifecycleOptions>(AuthLifecycleOptions.SectionPath);
@@ -262,7 +265,7 @@ internal static class ServiceCollectionExtensions
         if (!string.IsNullOrWhiteSpace(context.RedirectUri))
         {
             var redirectUri = context.RedirectUri;
-            if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var redirect))
+            if (!Koan.Core.Http.HttpAddress.TryAbsolute(redirectUri, out var redirect))
             {
                 // Treat as relative
                 if (!redirectUri.StartsWith('/'))
@@ -301,7 +304,9 @@ internal static class ServiceCollectionExtensions
             returnUrl = ApplicationPaths.Under(context.HttpContext, string.IsNullOrWhiteSpace(qs) ? path : path + qs);
         }
 
-        if (Uri.TryCreate(returnUrl, UriKind.Absolute, out var abs))
+        // A rooted path is already the application-relative form and is kept as written. On Unix .NET would parse it
+        // as an absolute file address, so only text that is not rooted is read as a possible absolute address.
+        if (!returnUrl.StartsWith('/') && Uri.TryCreate(returnUrl, UriKind.Absolute, out var abs))
         {
             if (string.Equals(abs.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) || string.Equals(abs.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             {

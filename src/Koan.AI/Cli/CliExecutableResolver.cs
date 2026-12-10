@@ -136,8 +136,7 @@ public static partial class CliExecutableResolver
 
     private static IReadOnlyList<string> GetSearchDirectories()
     {
-        var seen = new HashSet<string>(
-            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var seen = new HashSet<string>(Koan.Core.Routes.LocalRoute.PathComparer);
         var dirs = new List<string>();
 
         void AddDir(string? path)

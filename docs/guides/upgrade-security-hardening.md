@@ -289,6 +289,27 @@ write-only member. Embedding, understanding and vector-facet metadata use the sa
 override folding. Check templates that interpolate privileged fields, since those values now render empty
 or absent. `AiPromptEgress.MayLeave(MemberInfo, Type)` is the public predicate.
 
+**File names Koan writes are lower case** (ARCH-0159). The default SQLite and DuckDB files are now
+`.koan/data/koan.sqlite` and `.koan/data/koan.duckdb` (analytics: `.koan/analytics/koan.duckdb`), the
+active route record is `.koan/data/active-route.json`, and the JSON adapter writes `todo.json` rather
+than `Todo.json`. On Windows and macOS nothing needs doing: the old and new names are the same file. On
+Linux, stop the application and rename the existing files before starting the upgraded one, or it
+starts with new, empty ones. Each database moves with its sidecar files (`-wal`, `-shm`, `.wal`):
+
+```bash
+for f in .koan/data/Koan.sqlite* .koan/data/Koan.duckdb* .koan/analytics/Koan.duckdb*; do
+  [ -e "$f" ] && mv "$f" "$(dirname "$f")/$(basename "$f" | sed 's/^Koan\./koan./')"
+done
+[ -e .Koan/data/active-route.json ] && mkdir -p .koan/data && mv .Koan/data/active-route.json .koan/data/
+```
+
+A database file you configure (a `Data Source`, an absolute path) is used exactly as written, so setting
+it explicitly keeps an old name. A directory you configure is also used as written, but the files Koan
+places inside it are lower case: rename the JSON adapter's files (`Todo.json` to `todo.json`) on Linux.
+On every platform the JSON individual-files layout renames a container directory such as `%54odo` to
+`todo`, and a DuckDB store's identity digest changes, so a durable route record that names one is written
+again. Two files that differ only by letter case are now two separate stores on Linux.
+
 ## Cache
 
 Entity cache keys use the type's full name (generics render from the generic definition's full name)

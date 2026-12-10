@@ -43,7 +43,7 @@ is unassessed and shelved. It is not a greenfield application choice.
 | Selected Entity database | holds the business records |
 | Local Storage roots | hold Entity-owned bytes that database rows may reference |
 | Classification key custody | encrypted fields are unusable without retained keys |
-| `.Koan/data/active-route.json` when cutover is active | says which configured store is live |
+| `.koan/data/active-route.json` when cutover is active | says which configured store is live |
 | Provider configuration and secret references | reconnect the restored application without copying secrets into docs |
 
 ## Leaves

@@ -16,7 +16,7 @@ namespace Koan.Tests.Data.Core.Specs.Configuration;
 public sealed class AdapterConnectionResolverRoutingSpec
 {
     private const string Provider = "Sqlite";
-    private const string Discovered = "Data Source=.koan/data/Koan.sqlite";
+    private const string Discovered = "Data Source=.koan/data/koan.sqlite";
     private const string Explicit = "Data Source=explicit.db";
 
     [Fact]

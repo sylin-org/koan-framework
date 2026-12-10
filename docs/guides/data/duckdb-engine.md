@@ -38,7 +38,7 @@ footprint. The native rider pins the engine version — DuckDB storage is backwa
 forward-compatible, so the pin is what keeps a shipped app's files readable.
 
 As an Entity store, DuckDB works with the ordinary bootstrap and zero configuration: the
-zero-configuration target is `.koan/data/Koan.duckdb`.
+zero-configuration target is `.koan/data/koan.duckdb`.
 
 ## The one-writer posture
 
@@ -70,7 +70,7 @@ builder.Services.AddKoan(koan =>
 {
     koan.Data.DuckDb(o =>
     {
-        o.ConnectionString = "Data Source=.koan/data/Koan.duckdb";
+        o.ConnectionString = "Data Source=.koan/data/koan.duckdb";
         o.MemoryLimit = "2GB";
         o.AutoInstallExtensions = false;   // the default; shown for clarity
     });
@@ -91,7 +91,7 @@ The sqlite scanner is built into the bundled engine, so the engine can ATTACH th
 existing SQLite database and aggregate over it without ingestion — the canonical pairing:
 
 ```csharp
-await Data.Source("analytics").Execute("ATTACH '.koan/data/Koan.sqlite' AS app (TYPE sqlite)");
+await Data.Source("analytics").Execute("ATTACH '.koan/data/koan.sqlite' AS app (TYPE sqlite)");
 var rows = await Data.Source("analytics").Query<long>("SELECT COUNT(*) FROM app.todos");
 ```
 
@@ -102,7 +102,7 @@ engine: a lane opens `BEGIN TRANSACTION READ ONLY`, so a lane cannot write.
 
 The connector declares the analytics engine capability and registers its projection sink. When
 `Sylin.Koan.Data.Analytics` is referenced, materialized projections land in
-`.koan/analytics/Koan.duckdb` — per-host derived state that rebuilds from the record store. See the
+`.koan/analytics/koan.duckdb` — per-host derived state that rebuilds from the record store. See the
 [Entity analytics how-to](entity-analytics.md).
 
 ## Storage format compatibility

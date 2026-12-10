@@ -213,7 +213,7 @@ public sealed class SqliteSourceNodeSpec
     {
         var root = Path.Combine(Path.GetTempPath(), $"koan-sqlite-fresh-{Guid.CreateVersion7():n}");
         Directory.CreateDirectory(root);
-        var databasePath = Path.Combine(root, ".koan", "data", "Koan.sqlite");
+        var databasePath = Path.Combine(root, ".koan", "data", "koan.sqlite");
         try
         {
             await using var host = await KoanIntegrationHost.Configure()
@@ -306,7 +306,7 @@ public sealed class SqliteSourceNodeSpec
                 .Start(TestContext.Current.CancellationToken);
 
             var connector = host.Services.GetRequiredService<SqliteConnector>();
-            var local = LocalRoute.Of(databasePath, "data/Koan.sqlite");
+            var local = LocalRoute.Of(databasePath, "data/koan.sqlite");
             var route = new RelationalRoute("Default", Connection(databasePath), local.Path, Local: local);
             local.EnsureDirectory(isFile: true);
 

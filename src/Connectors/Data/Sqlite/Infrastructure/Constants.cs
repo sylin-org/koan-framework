@@ -4,7 +4,7 @@ public static class Constants
 {
     public const string Provider = "sqlite";
     public const string DefaultSource = "Default";
-    public const string DefaultConnection = "Data Source=.koan/data/Koan.sqlite";
+    public const string DefaultConnection = "Data Source=.koan/data/koan.sqlite";
     public const int MaximumMemorySources = 256;
     public const int MaximumPlans = 512;
     internal const int PrimaryKeyConstraint = 1555;

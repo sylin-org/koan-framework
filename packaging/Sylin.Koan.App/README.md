@@ -68,7 +68,7 @@ For durable embedded storage, add one reference and change no application code o
 dotnet add package Sylin.Koan.Data.Connector.Sqlite
 ```
 
-SQLite's provider priority replaces the JSON floor and its local default writes `.koan/data/Koan.sqlite`. Explicit
+SQLite's provider priority replaces the JSON floor and its local default writes `.koan/data/koan.sqlite`. Explicit
 source or Entity routing still wins when the application states a narrower intent.
 
 ## Boundaries and corrections

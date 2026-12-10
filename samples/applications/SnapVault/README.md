@@ -28,7 +28,7 @@ Run [`start-mongo.bat`](start-mongo.bat) (or start `mongo` manually via Docker C
 samples\applications\SnapVault\start-mongo.bat
 ```
 
-This starts `mongo:8.3.4` on `localhost:5087` via [`docker/compose.yml`](docker/compose.yml) and launches `SnapVault` on
+This starts `mongo:8.3.18` on `localhost:5087` via [`docker/compose.yml`](docker/compose.yml) and launches `SnapVault` on
 the host with `Koan__Providers__Data=mongo`. Every entity (`PhotoAsset` BSON documents, `Event`, `Collection`,
 `AnalysisStyle`, `PhotoProcessingJob` ledger, `GalleryGrant`, `ProofSelection`) persists in MongoDB—flipping the Side
 Rail's **Active Pillar Providers** badge to `Data: mongo`—while keeping full access to your host-authenticated

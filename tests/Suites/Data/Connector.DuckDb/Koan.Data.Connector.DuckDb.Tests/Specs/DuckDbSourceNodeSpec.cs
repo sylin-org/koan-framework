@@ -210,7 +210,7 @@ public sealed class DuckDbSourceNodeSpec
     {
         var root = Path.Combine(Path.GetTempPath(), $"koan-duckdb-fresh-{Guid.CreateVersion7():n}");
         Directory.CreateDirectory(root);
-        var databasePath = Path.Combine(root, ".koan", "data", "Koan.duckdb");
+        var databasePath = Path.Combine(root, ".koan", "data", "koan.duckdb");
         try
         {
             await using var host = await KoanIntegrationHost.Configure()

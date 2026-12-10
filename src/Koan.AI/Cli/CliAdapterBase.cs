@@ -193,10 +193,7 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
     }
 
     private static bool PathsEqual(string left, string right)
-        => string.Equals(
-            Path.TrimEndingDirectorySeparator(left),
-            Path.TrimEndingDirectorySeparator(right),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        => LocalRoute.SamePath(left, right);
 
     /// <summary>Starts the CLI with <paramref name="arguments"/> in <paramref name="workingDirectory"/>, writing
     /// <paramref name="input"/> to its stdin and passing <see cref="ChildEnvironment"/> (and <see cref="Home"/> when it

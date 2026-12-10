@@ -45,7 +45,7 @@ public sealed class MongoDatabaseRoutingSpec : IAsyncLifetime
         MongoShardAmbient.Declare();
         try
         {
-            _container = new MongoDbBuilder("mongo:8.3.4").Build();
+            _container = new MongoDbBuilder(Koan.Testing.Containers.MongoFixture.Image).Build();
             await _container.StartAsync().ConfigureAwait(false);
         }
         catch (Exception ex)

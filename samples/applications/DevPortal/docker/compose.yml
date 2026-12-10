@@ -2,7 +2,7 @@ name: koan-devportal
 
 services:
   mongo:
-    image: mongo:8.3.4
+    image: mongo:8.3.18
     ports:
       - "127.0.0.1:5091:27017"
     environment:

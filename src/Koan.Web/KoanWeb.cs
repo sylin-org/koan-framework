@@ -87,7 +87,7 @@ public static class KoanWeb
                 .Replace("://0.0.0.0:", "://localhost:")
                 .Replace("://[::]:", "://localhost:");
 
-            if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out var baseUri))
+            if (!Koan.Core.Http.HttpAddress.TryAbsolute(normalizedUrl, out var baseUri))
             {
                 return "http://localhost:5000"; // Ultimate fallback
             }
@@ -116,7 +116,7 @@ public static class KoanWeb
 
         private static string NormalizeUrl(string url)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            if (!Koan.Core.Http.HttpAddress.TryAbsolute(url, out var uri))
             {
                 return url.TrimEnd('/'); // Return as-is if not parseable
             }

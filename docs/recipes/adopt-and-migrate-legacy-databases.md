@@ -387,7 +387,7 @@ var receipt = await transition.Run(ct);
 
 - **SQLite (`Columns`) to SQLite (`Document`)** is **CoreOnly-proven**: verified in the Docker-free
   suite (`ColumnsSourceCutoverSpec`), leaving the legacy file untouched (zero DDL, no `__koan_store`
-  marker table) and activating `Next` durably in `.Koan/data/active-route.json`.
+  marker table) and activating `Next` durably in `.koan/data/active-route.json`.
 - **SQLite (`Columns`) to MongoDB (`Document`) or PostgreSQL (`Document`)** uses the same
   `Layout: "Document"` and `ReadOnly: false` configuration on the `"Mongo"` or `"Postgres"` target
   source and is **Docker-lane-proven** (container suites). Note that MongoDB stores timestamps at

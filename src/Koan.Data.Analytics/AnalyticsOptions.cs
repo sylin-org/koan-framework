@@ -31,5 +31,5 @@ public sealed class AnalyticsOptions
     /// store wants exactly that topology.
     /// </summary>
     public string MaterializationConnectionString { get; set; } =
-        $"Data Source={Path.Combine(".koan", "analytics", "Koan.duckdb")}";
+        $"Data Source={Path.Combine(".koan", "analytics", "koan.duckdb")}";
 }

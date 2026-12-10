@@ -153,7 +153,7 @@ After success, unqualified Entity and Direct operations use the activated source
 and route generations live outside both databases at:
 
 ```text
-.Koan/data/active-route.json
+.koan/data/active-route.json
 ```
 
 The path is beneath the host content root and can be overridden with

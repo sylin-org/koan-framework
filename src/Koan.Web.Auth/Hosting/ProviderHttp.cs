@@ -54,7 +54,10 @@ internal static class ProviderHttp
         return string.IsNullOrWhiteSpace(endpoint) ? null : endpoint;
     }
 
-    /// <summary>True when <paramref name="endpoint"/> is set and is not an absolute URL.</summary>
+    /// <summary>
+    /// True when <paramref name="endpoint"/> is set and is not an absolute http or https URL. A rooted path such as
+    /// <c>/auth/token</c> is relative on every platform (<see cref="HttpAddress"/>).
+    /// </summary>
     public static bool Relative(string? endpoint)
-        => !string.IsNullOrWhiteSpace(endpoint) && !Uri.TryCreate(endpoint, UriKind.Absolute, out _);
+        => !string.IsNullOrWhiteSpace(endpoint) && !HttpAddress.IsAbsolute(endpoint);
 }

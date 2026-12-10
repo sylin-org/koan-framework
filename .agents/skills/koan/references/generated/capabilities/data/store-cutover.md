@@ -52,5 +52,5 @@ target while ordinary Entity calls remain unchanged.
 - **Package contract:** mechanics and active-pointer state:
   [Cutover README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.Cutover/README.md)
 
-Preserve `.Koan/data/active-route.json` with the deployment; activation state lives outside both
+Preserve `.koan/data/active-route.json` with the deployment; activation state lives outside both
 databases.

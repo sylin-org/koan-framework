@@ -41,6 +41,7 @@
 
 # All .Koan directories (volume data, cache, etc.)
 **/.Koan/
+**/.koan/
 
 # Logs
 **/logs/

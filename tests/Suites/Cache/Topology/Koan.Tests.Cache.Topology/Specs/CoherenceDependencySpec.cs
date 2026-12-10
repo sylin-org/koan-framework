@@ -48,7 +48,9 @@ public sealed class CoherenceDependencySpec
         var graph = host.Services.GetRequiredService<AdapterGraph>();
         var cache = graph.Node(CacheNode.Id);
 
-        await Eventually(() => cache.Status.State == expected && Settled(graph, carrier));
+        // The graph is ready once every required node has opened, which on a loaded machine is later than the cache node.
+        await Eventually(() => cache.Status.State == expected && Settled(graph, carrier)
+            && (carrier != Carrier.None || graph.IsReady == (expected != NodeState.Unavailable)));
 
         cache.Status.State.Should().Be(expected);
         cache.Status.Serves.Should().Be(expected != NodeState.Unavailable, "a degraded cache node still serves");

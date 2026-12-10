@@ -128,7 +128,7 @@ public sealed class DuckDbConfigurationTruthSpec
             .Start();
 
         host.Services.GetRequiredService<IOptions<DuckDbOptions>>()
-            .Value.ConnectionString.Should().Be("Data Source=.koan/data/Koan.duckdb");
+            .Value.ConnectionString.Should().Be("Data Source=.koan/data/koan.duckdb");
         File.Exists(lowerPath).Should().BeFalse();
     }
 

@@ -5,7 +5,7 @@ networks:
 
 services:
   mongo:
-    image: "mongo:8.3.4"
+    image: "mongo:8.3.18"
     ports:
       - "35500:27017"
     volumes:

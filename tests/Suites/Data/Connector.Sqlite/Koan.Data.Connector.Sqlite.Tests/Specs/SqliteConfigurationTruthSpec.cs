@@ -132,7 +132,7 @@ public sealed class SqliteConfigurationTruthSpec
             .Start();
 
         host.Services.GetRequiredService<IOptions<SqliteOptions>>()
-            .Value.ConnectionString.Should().Be("Data Source=.koan/data/Koan.sqlite");
+            .Value.ConnectionString.Should().Be("Data Source=.koan/data/koan.sqlite");
         File.Exists(lowerPath).Should().BeFalse();
     }
 

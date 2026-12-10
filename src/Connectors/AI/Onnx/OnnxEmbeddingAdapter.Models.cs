@@ -14,8 +14,7 @@ internal sealed partial class OnnxEmbeddingAdapter
         => Path.GetFullPath(path, AppContext.BaseDirectory);
 
     private static bool SameFile(string left, string right)
-        => !string.IsNullOrWhiteSpace(right) && string.Equals(Resolve(left), Resolve(right),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        => !string.IsNullOrWhiteSpace(right) && Koan.Core.Routes.LocalRoute.SamePath(Resolve(left), Resolve(right));
 
     private sealed class AssetFailure(string setting, string message, AdapterReason reason, Exception? cause = null)
         : IOException(message, cause)

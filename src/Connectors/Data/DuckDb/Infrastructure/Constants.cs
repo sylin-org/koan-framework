@@ -4,7 +4,7 @@ public static class Constants
 {
     public const string Provider = "duckdb";
     public const string DefaultSource = "Default";
-    public const string DefaultConnection = "Data Source=.koan/data/Koan.duckdb";
+    public const string DefaultConnection = "Data Source=.koan/data/koan.duckdb";
     public const int MaximumMemorySources = 256;
     public const int MaximumPlans = 512;
 
