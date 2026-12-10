@@ -58,7 +58,7 @@ public abstract class EntityConformanceSpecs<TEntity, TKey> : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _root = Path.Combine(Path.GetTempPath(), "Koan-Conformance", Guid.CreateVersion7().ToString("n"));
+        _root = Path.Combine(Path.GetTempPath(), "Koan-Conformance-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(_root);
 
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)

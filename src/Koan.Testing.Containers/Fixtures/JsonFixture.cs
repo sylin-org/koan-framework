@@ -23,7 +23,7 @@ public sealed class JsonFixture : KoanContainerFixture
 
     protected override Task<string> StartContainer()
     {
-        _baseRoot = Path.Combine(Path.GetTempPath(), "Koan-JsonConnector", Guid.CreateVersion7().ToString("n"));
+        _baseRoot = Path.Combine(Path.GetTempPath(), "Koan-JsonConnector-" + Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(_baseRoot);
         // Empty connection string → base omits Sources:Default:ConnectionString; DirectoryPath drives the adapter.
         return Task.FromResult(string.Empty);

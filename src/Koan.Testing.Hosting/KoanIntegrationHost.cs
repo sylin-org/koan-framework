@@ -246,8 +246,16 @@ public sealed class IntegrationHost : IAsyncDisposable
     internal static string CreateContentRoot()
     {
         var path = Path.Combine(Path.GetTempPath(), "koan-test-hosts", Guid.CreateVersion7().ToString("n"));
-        Directory.CreateDirectory(path);
-        return path;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.CreateDirectory(path);
+                return path;
+            }
+            // The last host out of the shared parent removes it (RemoveEmptyParent); creating a child in that instant retries.
+            catch (DirectoryNotFoundException) when (attempt < 5) { }
+        }
     }
 
     /// <summary>
@@ -256,16 +264,29 @@ public sealed class IntegrationHost : IAsyncDisposable
     /// </summary>
     internal static void DeleteContentRoot(string path)
     {
-        for (var attempt = 0; attempt < 3; attempt++)
+        for (var attempt = 0; attempt < 8; attempt++)
         {
             try
             {
                 if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+                RemoveEmptyParent(path);
                 return;
             }
             catch (IOException) { Thread.Sleep(50 * (attempt + 1)); }
             catch (UnauthorizedAccessException) { Thread.Sleep(50 * (attempt + 1)); }
         }
+    }
+
+    // The last host to leave removes the shared parent; one that other hosts still use is not empty and stays.
+    private static void RemoveEmptyParent(string path)
+    {
+        try
+        {
+            var parent = Path.GetDirectoryName(path);
+            if (parent is not null && Directory.Exists(parent)) Directory.Delete(parent, recursive: false);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private async ValueTask DisposeCore(bool stopHost)
