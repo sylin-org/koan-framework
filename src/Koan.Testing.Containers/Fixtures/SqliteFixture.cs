@@ -30,7 +30,12 @@ public sealed class SqliteFixture : KoanContainerFixture
     {
         if (_dbPath is not null)
         {
-            if (File.Exists(_dbPath)) File.Delete(_dbPath);
+            // SQLite keeps its write-ahead log and shared memory next to the file; sweep all of them.
+            foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+            {
+                var path = _dbPath + suffix;
+                if (File.Exists(path)) File.Delete(path);
+            }
         }
         return ValueTask.CompletedTask;
     }
