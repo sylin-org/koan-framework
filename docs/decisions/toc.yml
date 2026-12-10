@@ -276,6 +276,8 @@
       href: ARCH-0156-carried-context-is-admitted-before-restore.md
     - name: ARCH-0157 An open remove is warned of at start, in every environment, and never refuses the host
       href: ARCH-0157-an-open-remove-is-warned-of-never-refused.md
+    - name: ARCH-0158 The environment name is the host's; Production is the name Production, and first-run surfaces ship a Development launch profile
+      href: ARCH-0158-the-environment-name-is-the-hosts.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries

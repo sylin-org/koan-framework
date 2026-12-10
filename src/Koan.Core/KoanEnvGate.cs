@@ -13,9 +13,9 @@ public enum MagicVerdict
     Allowed,
 
     /// <summary>
-    /// A recognised or declared lower environment other than Development (Staging, Test, CI, or a name under
-    /// <c>Koan:Environment:Lower</c>). The convenience still runs, because refusing here breaks CI and staging for
-    /// no safety gain, but it announces itself so nobody discovers the posture by accident later.
+    /// Neither Development nor Production (Staging, Test, CI, or any other name the host runs under). The convenience
+    /// still runs, because refusing here breaks CI and staging for no safety gain, but it announces itself and names
+    /// the environment, so a production host running under another name is told (ARCH-0158).
     /// </summary>
     AllowedWithNotice,
 
@@ -129,7 +129,7 @@ public static partial class KoanEnv
                 return Decide(magic, ambient.IsProduction, ambient.IsDevelopment, allowMagicInProduction ?? ambient.AllowMagicInProduction);
             }
 
-            return Decide(magic, ResolveInjectedPosture(environment.EnvironmentName).IsProduction, environment.IsDevelopment(), allowMagicInProduction ?? false);
+            return Decide(magic, environment.IsProduction(), environment.IsDevelopment(), allowMagicInProduction ?? false);
         }
 
         /// <summary>
@@ -232,28 +232,16 @@ public static partial class KoanEnv
         /// </summary>
         /// <param name="environment">The injected host environment; omit only before DI exists.</param>
         public static bool LooksDeployed(IHostEnvironment? environment = null)
-            => environment is null ? IsProduction || InContainer : ResolveInjectedPosture(environment.EnvironmentName).IsProduction || ProcessInContainer;
+            => environment is null ? IsProduction || InContainer : environment.IsProduction() || ProcessInContainer;
 
         /// <summary>Whether the host with this <paramref name="posture"/> looks like a real deployment.</summary>
         public static bool LooksDeployed(in KoanEnvironmentSnapshot posture) => posture.IsProduction || posture.InContainer;
 
-        private static string Refusal(in KoanMagic magic, string environmentName)
-            => $"Koan refuses {magic.Capability} in Production. {PostureNote(environmentName)}{magic.Risk} " +
+        private static string Refusal(in KoanMagic magic)
+            => $"Koan refuses {magic.Capability} in Production. {magic.Risk} " +
                $"To allow it: {magic.Remedy}, or set {Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction}=true " +
-               $"to accept this class of risk framework-wide.";
-
-        private static string PostureNote(string environmentName)
-        {
-            var lower = Infrastructure.Constants.Configuration.Koan.EnvironmentLower;
-            return ResolveInjectedPosture(environmentName).Posture switch
-            {
-                PostureUnrecognised => $"The environment '{environmentName}' is not a recognised name, so it is treated as Production; " +
-                    $"use Development, Test, CI or Staging, or list '{environmentName}' under {lower}. ",
-                PostureAbsent => "No environment name is set, so the host is treated as Production; " +
-                    $"set DOTNET_ENVIRONMENT to Development, Test, CI or Staging, or list the name under {lower}. ",
-                _ => ""
-            };
-        }
+               $"to accept this class of risk framework-wide. A host that sets no environment name runs as Production; " +
+               $"set DOTNET_ENVIRONMENT=Development while developing.";
 
         private static MagicVerdict Decide(in KoanMagic magic, bool production, bool development, bool allowMagicInProduction)
         {
@@ -272,7 +260,7 @@ public static partial class KoanEnv
 
         private static void Act(in KoanMagic magic, MagicVerdict verdict, string environmentName, ILogger? logger)
         {
-            if (verdict == MagicVerdict.Refused) throw new InvalidOperationException(Refusal(magic, environmentName));
+            if (verdict == MagicVerdict.Refused) throw new InvalidOperationException(Refusal(magic));
             Notify(magic, verdict, environmentName, logger);
         }
 
@@ -303,7 +291,7 @@ public static partial class KoanEnv
             }
 
             logger.LogWarning(
-                "Koan is running {Capability} in environment '{Environment}'. {Risk} " +
+                "Koan is running {Capability} in environment '{Environment}', which is not named Production. {Risk} " +
                 "This is allowed outside Production; {Remedy} before this reaches it.",
                 magic.Capability, environmentName, magic.Risk, magic.Remedy);
         }

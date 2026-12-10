@@ -3,6 +3,7 @@ id: ARCH-0155
 slug: exposure-is-a-composition-fact
 domain: ARCH
 status: Accepted
+amended_by: ARCH-0157
 date: 2026-12-09
 title: What a host exposes, and under which gate, is a composition fact that can be diffed
 related:

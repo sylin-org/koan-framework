@@ -2,7 +2,8 @@
 id: ARCH-0154
 slug: posture-is-a-closed-vocabulary
 domain: ARCH
-status: Accepted
+status: Superseded
+superseded_by: ARCH-0158
 date: 2026-12-09
 title: Environment posture is a closed vocabulary; an unrecognised or absent name is Production
 related:
@@ -10,6 +11,8 @@ related:
 ---
 
 # ARCH-0154: Environment posture is a closed vocabulary; an unrecognised or absent name is Production
+
+> **Status: Superseded by [ARCH-0158](ARCH-0158-the-environment-name-is-the-hosts.md).** The environment name is the host's; there is no closed vocabulary. Content is unchanged.
 
 Amends ARCH-0128. Its law stands: Production is the gate, and a `KoanMagic` still runs in
 Development, Staging, Test and CI.

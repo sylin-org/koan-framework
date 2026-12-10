@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "KoanSemSearchApp": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

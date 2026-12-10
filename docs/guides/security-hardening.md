@@ -66,7 +66,9 @@ when its bytes are not meant for every caller.
 Set `ASPNETCORE_ENVIRONMENT` (or `DOTNET_ENVIRONMENT`) on every deployment; `KoanEnv` reads the host
 environment name, then those two variables (`src/Koan.Core/KoanEnv.cs`).
 
-The environment name is a closed vocabulary (ARCH-0154, [decision](../decisions/ARCH-0154-posture-is-a-closed-vocabulary.md)). Only `Development`, `Test`, `CI`, `Staging` and names listed under `Koan:Environment:Lower` are lower environments. `Production`, an unrecognised name (a misspelling, for example) and an absent name are all treated as Production, so a mistake fails toward the stricter posture. Name the production environment `Production`; list a custom non-production name under `Koan:Environment:Lower`.
+Koan reads the environment the way .NET hosting does (ARCH-0158, [decision](../decisions/ARCH-0158-the-environment-name-is-the-hosts.md)). The name `Production` is production, and a host that sets no name is named `Production` by .NET. Every other name is a lower environment, where development conveniences run and each one logs a notice naming the environment. Name the production environment exactly `Production`: a production host called `Prod` or `Live` is a lower environment to .NET and to Koan, and runs those conveniences with a warning.
+
+`dotnet run` uses a launch profile when the project has one. The Koan templates and the quickstart ship one that sets `Development`. A deployed host has no launch profile, so it is Production unless the deployment names another environment.
 
 In Production, automatic discovery drops loopback, `localhost` and `host.docker.internal` candidates, and
 the Postgres and SQL Server connectors refuse their built-in default accounts. Both need

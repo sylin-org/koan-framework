@@ -75,9 +75,6 @@ public static class Constants
         public static class Koan
         {
             public const string AllowMagicInProduction = "Koan:AllowMagicInProduction";
-
-            /// <summary>Environment names this application adds to the recognised lower environments (a list).</summary>
-            public const string EnvironmentLower = "Koan:Environment:Lower";
         }
 
         public static class Orchestration
